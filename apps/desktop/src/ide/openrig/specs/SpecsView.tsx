@@ -1,23 +1,27 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useRigPermissions, type OpenRigView, type RolesView as RolesData } from '@ledge/fleet/openrig';
 import type { RoleSummary, Session, SpecDetail, SpecEntry } from '@ledge/protocol';
+import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
 import { tilde } from '../../../openrig/roles/model';
+import { forgetRoleFiles } from '../../../openrig/roles/bits';
+import type { RoleDirt, RolePart } from '../../../openrig/roles/RoleDetailView';
 import { RolesView } from '../../../openrig/roles/RolesView';
 import type { NavAction } from '../../../nav/state';
 import { openUrl } from '../../../tauri/bridge';
 import { cls } from '../../../shell/cls';
+import { Dialog } from '../infra/dialogs';
 import { useOnScreen } from '../onScreen';
 import { DAEMON, prefAction, type DaemonPrefs } from '../prefs';
 import { AgentSpec } from './AgentSpec';
 import { Check } from './Check';
 import { Composition } from './Composition';
-import { agentRole, groupSpecs, recordedPlan, isShipped, repoFile, rolesLeft, sourceDir, teamOf, verdictOf, type Gap, type Verdict } from './model';
+import { agentRoles, groupSpecs, recordedPlan, isShipped, repoFile, rolesLeft, sourceDir, specOfRig, teamOf, verdictOf, type Gap, type Verdict } from './model';
 import { usePlan, useSpecList, useSpecReading } from './reading';
 import { SpecList } from './SpecList';
-import { RolesUnread, SpecRoles } from './SpecRoles';
+import { RolePage, RolesUnread, SpecRoles } from './SpecRoles';
 import { Broken, Yaml } from './Yaml';
 import '../../../styles/ide-openrig-infra.css';
 import '../../../styles/ide-openrig-specs.css';
@@ -36,15 +40,18 @@ export interface SpecsViewProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string; view: OpenRigView; prefs: DaemonPrefs; sessions: readonly Session[];
   /** The machine's roles: « Rôles », the agents' pages, and what a member's card says of its role. */ roles?: RolesData;
   /** A role to open, seen from a seat (`rig/logicalId`) when there is one: a link to it from elsewhere. */ link?: { role: string; seat?: string };
+  /** The link was followed: whoever gave it forgets it, so that the same one works again. */ onLinked?(): void;
   /** Where an older Ledge's roles send to. */ dispatch?(action: NavAction): void;
   slots?: SpecSlots;
 }
 
 const NO_ROLES: readonly RoleSummary[] = [];
+/** `entry`: the spec it was opened from, kept with it. */
+interface OpenRole { machine: string; from: 'agent' | 'roles'; entry: SpecEntry; role: RoleSummary; part?: RolePart; seat?: string }
 
 /** « Spécifications » (#164; docs/mockups/ledge-openrig-screens-complete.html `spec`): the machine's team specs, and what one holds
  *  beside the team that runs from it. */
-export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, dispatch, slots = {} }: SpecsViewProps): JSX.Element {
+export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, onLinked, dispatch, slots = {} }: SpecsViewProps): JSX.Element {
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.specs;
   const shown = machines.find(m => m.id === machine), label = shown?.label ?? machine;
@@ -65,24 +72,45 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const roles = library && library.status === 'ready' && !library.error ? library.roles : NO_ROLES;
   // A role the list of specs does not have is listed too, under an id of the screen's own.
   const listed: SpecEntry[] = [...list?.specs ?? [], ...(list ? rolesLeft(list.specs, roles) : []).map((r): SpecEntry => ({ id: `role:${r.id}`, name: r.name, group: 'agent', path: r.path }))];
-  const entry = (picked?.machine === machine ? listed.find(s => s.id === picked.id) : undefined) ?? groupSpecs(listed)[0]?.specs[0] ?? null;
+  // A role's whole page, and the spec « Retour » goes to: it stays while it is open, whatever the list or the roles become meanwhile.
+  const [open, setOpen] = useState<OpenRole | null>(null);
+  const onRole = open?.machine === machine ? open : null;
+  const entry = (picked?.machine === machine ? listed.find(s => s.id === picked.id) : undefined) ?? onRole?.entry ?? groupSpecs(listed)[0]?.specs[0] ?? null;
   const id = entry?.id ?? null;
   useEffect(() => { if (id !== null) setPicked(p => (p?.machine === machine && p.id === id ? p : { machine, id })); }, [machine, id]);
 
-  const role = entry?.group === 'agent' ? agentRole(entry, roles) : undefined, lone = !!id?.startsWith('role:');
+  const maybe = entry?.group === 'agent' ? agentRoles(entry, listed, roles) : [], lone = !!id?.startsWith('role:');
+  // Of several roles of one name, the one the person says it is.
+  const [chosen, setChosen] = useState<{ at: string; role: string } | null>(null), [member, setMember] = useState<{ at: string; id: string } | null>(null);
+  const at = `${machine} ${id}`, role = maybe.length === 1 ? maybe[0] : maybe.find(r => chosen?.at === at && r.id === chosen.role);
+
+  // A changed role.md is asked about before anything here leaves its page.
+  const dirt = useRef<RoleDirt | null>(null), [leaving, setLeaving] = useState<{ then(): void } | null>(null);
+  const onDirt = useCallback((d: RoleDirt | null) => { dirt.current = d; }, []);
+  const leave = (then: () => void) => { const go = () => { setOpen(null); then(); }; if (onRole && dirt.current) setLeaving({ then: go }); else go(); };
+  const pick = (next: string) => { if (next !== id || onRole) leave(() => setPicked({ machine, id: next })); };
+  const showRole = (from: OpenRole['from'], of: RoleSummary, part?: RolePart, seat?: string) => { if (entry) setOpen({ machine, from, entry, role: of, ...(part ? { part } : {}), ...(seat ? { seat } : {}) }); };
+
   // A link opens its role once, when both the list and the roles are there.
-  const [opened, setOpened] = useState<{ id: string; seat?: string } | null>(null);
-  const to = link && list ? listed.find(s => s.group === 'agent' && agentRole(s, roles)?.id === link.role)?.id : undefined;
-  const followed = useRef<string | null>(null), linked = to === undefined ? null : `${machine} ${to} ${link?.seat ?? ''}`, linkSeat = link?.seat;
+  const target = link && list ? roles.find(r => r.id === link.role) : undefined;
+  const to = target && listed.find(s => s.group === 'agent' && agentRoles(s, listed, roles).includes(target));
+  const linked = to && target ? `${machine} ${to.id} ${target.id} ${link?.seat ?? ''}` : null, followed = useRef<string | null>(null);
   useEffect(() => {
-    if (to === undefined || linked === followed.current) return;
+    if (!link) followed.current = null;
+    if (!link || !to || !target || linked === followed.current) return;
     followed.current = linked;
-    setPicked({ machine, id: to });
-    setOpened({ id: to, ...(linkSeat ? { seat: linkSeat } : {}) });
-  }, [machine, to, linked, linkSeat]);
-  const pick = (next: string) => { setPicked({ machine, id: next }); setOpened(null); };
-  // The roles are read once: again when OpenRig is back, and for an agent they do not have (one just added).
-  const reloadRoles = library?.reload, stoppedRoles = library?.error === 'daemon_stopped', unknownAgent = library?.status === 'ready' && !library.error && entry?.group === 'agent' && !role ? id : null;
+    const { seat } = link;
+    leave(() => { setPicked({ machine, id: to.id }); setChosen({ at: `${machine} ${to.id}`, role: target.id }); setOpen({ machine, from: 'agent', entry: to, role: target, ...(seat ? { seat } : {}) }); });
+    onLinked?.();
+  }, [link, linked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The roles and their files are read once: again with the screen back on show, « Réessayer », OpenRig back, or an agent they do not
+  // have (one just added).
+  const [refreshed, setRefreshed] = useState(0), reloadRoles = library?.reload;
+  const readRoles = useCallback(() => { forgetRoleFiles(); reloadRoles?.(); setRefreshed(n => n + 1); }, [reloadRoles]);
+  const shownBefore = useRef(onScreen);
+  useEffect(() => { if (onScreen && !shownBefore.current) readRoles(); shownBefore.current = onScreen; }, [onScreen, readRoles]);
+  const stoppedRoles = library?.error === 'daemon_stopped', unknownAgent = library?.status === 'ready' && !library.error && entry?.group === 'agent' && maybe.length === 0 ? id : null;
   useEffect(() => { if (stoppedRoles && running === true) reloadRoles?.(); }, [stoppedRoles, running, reloadRoles]);
   useEffect(() => { if (unknownAgent !== null) reloadRoles?.(); }, [unknownAgent, reloadRoles]);
 
@@ -106,19 +134,19 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
 
   const pending = view.pending !== null && view.pending !== undefined;
   const start = <button type="button" className="ide-orp-btn pri" disabled={pending} onClick={() => view.act(prefAction(DAEMON, 'start', prefs))}>{c.start}</button>;
-  const retry = () => { if (shown?.ready !== true) client.fleet?.retry(machine); view.refresh(); reload(); };
+  const retry = () => { if (shown?.ready !== true) client.fleet?.retry(machine); view.refresh(); reload(); readRoles(); };
   const retryButton = <button type="button" className="ide-orp-btn" onClick={retry}>{c.retry}</button>;
 
   const empty = (title: string, text: ReactNode, action?: ReactNode) => <div className="spc-pane"><div className="inf-empty"><b>{title}</b>{text && <p>{text}</p>}{action}</div></div>;
   const frame = (body: ReactNode) => <section ref={root} className="ide-orp-body s-specs" role="region" aria-label={c.title}>{body}</section>;
 
   if (!shown) return frame(<p className="ide-orp-note" role="status">{page.unknownMachine}</p>);
-  if (error === 'outdated') return frame(
-    <><div className="inf-bar" role="status"><span><b>{page.infra.outdatedTitle(label)}</b> {c.outdatedText}</span></div>{library && <div className="spc-old or-page ide-orp-roles"><OldRoles key={machine} client={client} machine={machine} label={label} roles={library} {...(link ? { link } : {})} {...(dispatch ? { dispatch } : {})} /></div>}</>
-  );
+  // The roles alone, as the former page showed them: what there is to show when the specs cannot be.
+  const oldRoles = library && <div className="spc-old or-page ide-orp-roles"><OldRoles key={machine} client={client} machine={machine} label={label} roles={library} refreshed={refreshed} {...(link ? { link } : {})} {...(onLinked ? { onLinked } : {})} {...(dispatch ? { dispatch } : {})} /></div>;
+  if (error === 'outdated') return frame(<><div className="inf-bar" role="status"><span><b>{page.infra.outdatedTitle(label)}</b> {c.outdatedText}</span></div>{oldRoles}</>);
   const bar = offline ? <div className="inf-bar" role="status"><i className="ide-orp-dot off" aria-hidden="true" /><span><b>{page.infra.offlineTitle(label)}</b> {list ? c.offlineText : c.offlineUnread}</span>{retryButton}</div>
     : error === 'failed' ? <div className="inf-bar" role="status"><span><b>{c.failedTitle(label)}</b>{list && ` ${c.offlineText}`}</span>{retryButton}</div> : null;
-  if (!list) return frame(bar ?? <p className="ide-orp-note" role="status">{c.loading}</p>);
+  if (!list) return frame(bar ? <>{bar}{error === 'failed' && !offline && oldRoles}</> : <p className="ide-orp-note" role="status">{c.loading}</p>);
 
   const whole = list.library === 'ok' && !list.unread?.length;
   const stopped = !!state && installed && running === false;
@@ -130,6 +158,13 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
         {entry ? <section className="spc-pane spc-main" role="region" aria-label={entry.name}>{main(entry)}</section>
           : whole ? empty(c.emptyTitle, c.emptyText) : empty(c.nothingTitle, '', stopped ? start : undefined)}
       </div>
+      {leaving && <Dialog title={`${t.routines.dirty} · role.md`} doc={root.current?.ownerDocument ?? document} keepFocus={() => false} onClose={() => setLeaving(null)}>
+        <div className="inf-dlg"><div className="inf-dlg-f">
+          <Button variant="primary" onClick={() => { setLeaving(null); void dirt.current?.save().then(ok => { if (ok) leaving.then(); }); }}>{t.routines.closeSave}</Button>
+          <Button onClick={() => { dirt.current?.discard(); setLeaving(null); leaving.then(); }}>{t.routines.closeDiscard}</Button>
+          <Button autoFocus onClick={() => setLeaving(null)}>{t.routines.cancel}</Button>
+        </div></div>
+      </Dialog>}
     </>
   );
 
@@ -142,39 +177,51 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
     return (
       <>
         <div className="spc-head"><h3 title={about.name}>{about.name}</h3><span className="inf-pill spc-src" title={about.path}>{source}</span><span className="ide-orp-sp" />{slots.head?.(about, detail, checked, role)}</div>
-        {detail && !about.unreadable && about.group !== 'agent' ? tabs(detail, lost)
-          : role && !about.unreadable ? <div className="spc-body">{lost}{agent(entry, role)}</div>
+        {onRole ? onRole.from === 'roles' && detail && tabBar('roles')
+          : detail && !about.unreadable && about.group !== 'agent' ? tabs(detail, lost)
+          : role && !about.unreadable ? <div className="spc-body">{lost}{agent(role)}</div>
           : <div className="spc-body">{lost}{!detail ? !lost && !offline && <p className="spc-note" role="status">{c.reading}</p>
-            : about.unreadable ? <Broken entry={about} yaml={detail.yaml} /> : <>{library && <RolesUnread roles={library} />}<Yaml text={detail.yaml} /></>}</div>}
+            : about.unreadable ? <Broken entry={about} yaml={detail.yaml} /> : <>
+              {library && <RolesUnread roles={library} />}
+              {maybe.length > 1 && <div className="spc-note">{c.agent.several}<div className="spc-several">{maybe.map(r => <button key={r.id} type="button" className="ide-orp-btn" onClick={() => setChosen({ at, role: r.id })}>{tilde(r.path)}</button>)}</div></div>}
+              <Yaml text={detail.yaml} />
+            </>}</div>}
+        {onRole && <div key="role" className="spc-body"><RolePage key={`${machine} ${onRole.role.id}`} client={client} machine={machine} summary={onRole.role} refreshed={refreshed} onDirt={onDirt} onBack={() => leave(() => {})}
+          {...(onRole.part ? { part: onRole.part } : {})} {...(onRole.seat ? { seat: onRole.seat } : {})} {...(library?.openrigVersion ? { openrigVersion: library.openrigVersion } : {})} /></div>}
       </>
     );
   }
 
-  function agent(entry: SpecEntry, role: RoleSummary): JSX.Element {
-    const open = opened?.id === entry.id ? opened : null;
-    return <AgentSpec key={`${role.id} ${open ? open.seat ?? 'open' : ''}`} client={client} machine={machine} role={role} {...(library?.openrigVersion ? { openrigVersion: library.openrigVersion } : {})}
-      {...(open ? { opened: open } : {})} specOf={rig => {
-        const teams = listed.filter(s => s.group !== 'agent'), spec = teams.find(s => teamOf(s, state)?.rig?.name === rig) ?? teams.find(s => s.name === rig);
-        return spec ? () => { pick(spec.id); setTab('composition'); } : null;
-      }} />;
+  function agent(role: RoleSummary): JSX.Element {
+    return <AgentSpec key={`${machine} ${role.id}`} client={client} machine={machine} role={role} refreshed={refreshed} onOpen={() => showRole('agent', role)} specOf={rig => {
+      const spec = specOfRig(listed, state, rig);
+      return spec ? () => { pick(spec.id); setTab('composition'); } : null;
+    }} />;
   }
 
-  function tabs(detail: SpecDetail, lost: ReactNode): JSX.Element {
+  function tabBar(on: TabId): JSX.Element {
     const ids: TabId[] = library ? ['composition', 'yaml', 'roles', 'check'] : ['composition', 'yaml', 'check'];
-    const on = ids.includes(tab) ? tab : 'composition';
+    const go = (x: TabId) => { if (x !== on || onRole) leave(() => setTab(x)); };
     const keys = (e: KeyboardEvent<HTMLElement>) => {
       const i = ids.indexOf(on), to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
       if (to === null) return;
       e.preventDefault();
       const next = ids[(to + ids.length) % ids.length]!;
-      setTab(next);
+      go(next);
       e.currentTarget.querySelector<HTMLElement>(`[data-tab=${next}]`)?.focus();
     };
     return (
+      <div className="spc-tabs" role="tablist" aria-label={c.tabsLabel} onKeyDown={keys}>
+        {ids.map(x => <button key={x} type="button" role="tab" data-tab={x} aria-selected={x === on} tabIndex={x === on ? 0 : -1} onClick={() => go(x)}>{c.tabs[x]}</button>)}
+      </div>
+    );
+  }
+
+  function tabs(detail: SpecDetail, lost: ReactNode): JSX.Element {
+    const on = tab === 'roles' && !library ? 'composition' : tab;
+    return (
       <>
-        <div className="spc-tabs" role="tablist" aria-label={c.tabsLabel} onKeyDown={keys}>
-          {ids.map(x => <button key={x} type="button" role="tab" data-tab={x} aria-selected={x === on} tabIndex={x === on ? 0 : -1} onClick={() => setTab(x)}>{c.tabs[x]}</button>)}
-        </div>
+        {tabBar(on)}
         <div className="spc-body" role="tabpanel" aria-label={c.tabs[on]}>
           {lost}
           {on === 'composition' ? <>
@@ -183,7 +230,8 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
             <Composition detail={detail} machine={machine} team={team} sessions={sessions} roles={roles} perms={perms.status === 'ready' && !perms.error ? perms.seats : null} permsFailed={perms.error ? 'all' : perms.seats.some(s => s.error) ? 'some' : null}
               {...(slots.align ? { align: (gaps: Gap[]) => slots.align!(detail, gaps, checked) } : {})} />
           </> : on === 'yaml' ? <Yaml text={detail.yaml} />
-            : on === 'roles' ? library && <SpecRoles key={`${machine} ${detail.entry.id}`} client={client} machine={machine} detail={detail} team={team} sessions={sessions} roles={library} />
+            : on === 'roles' ? library && <SpecRoles client={client} machine={machine} detail={detail} team={team} sessions={sessions} roles={library} specs={listed} refreshed={refreshed}
+              member={member?.at === at ? member.id : null} onMember={x => setMember({ at, id: x })} onOpen={(r, part, seat) => showRole('roles', r, part, seat)} />
             : <Check detail={detail} team={team} ready={ready} {...(read.valid ? { valid: read.valid } : {})} {...(read.unchecked ? { unchecked: read.unchecked } : {})} done={done} running={plan.running} onRun={plan.run} />}
         </div>
       </>
@@ -192,8 +240,9 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
 }
 
 /** The roles of a machine whose Ledge does not know the specs, as the former page showed them. */
-function OldRoles({ client, machine, label, roles, link, dispatch }: { client: DaemonClient; machine: string; label: string; roles: RolesData; link?: { role: string; seat?: string }; dispatch?(action: NavAction): void }): JSX.Element {
+function OldRoles({ client, machine, label, roles, refreshed, link, onLinked, dispatch }: { client: DaemonClient; machine: string; label: string; roles: RolesData; refreshed: number; onLinked?(): void; link?: { role: string; seat?: string }; dispatch?(action: NavAction): void }): JSX.Element {
   const [at, setAt] = useState<{ role?: string; seat?: string }>(link ?? {});
-  return <RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(at.role !== undefined ? { roleId: at.role } : {})} {...(at.seat !== undefined ? { seat: at.seat } : {})}
+  useEffect(() => { if (link) { setAt(link); onLinked?.(); } }, [link?.role, link?.seat]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <RolesView client={client} machine={machine} machineLabel={label} roles={roles} refreshed={refreshed} {...(at.role !== undefined ? { roleId: at.role } : {})} {...(at.seat !== undefined ? { seat: at.seat } : {})}
     dispatch={a => { if (a.type === 'openrig' && a.section === 'roles') setAt({ ...(a.role ? { role: a.role } : {}), ...(a.seat ? { seat: a.seat } : {}) }); else dispatch?.(a); }} />;
 }

@@ -205,6 +205,7 @@ export const en: Messages = {
     },
     roles: {
       edit: 'Edit', save: 'Save', saving: 'Saving…', cancel: 'Cancel',
+      draftOver: 'The file has changed since your edits: saving replaces it.',
       editErrors: { no_coordinator: 'The coordinator is not installed on this machine.', too_large: 'This role is too long: 512 KiB at most.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old to edit this role.', uncertain: 'The connection dropped while saving: read the role again before retrying.' } as Record<string, string>,
       views: 'Rigs or roles', rigs: 'Rigs', roles: 'Roles', crumb: 'Roles', readOnly: 'Read-only',
       searchPh: 'Role, skill, file…', searchLabel: 'Search a role',
@@ -1929,7 +1930,7 @@ export const en: Messages = {
           shared: 'It holds no seat: other roles use its resources.', detailFailed: 'Ledge couldn’t read this role.', failed: 'Ledge couldn’t read this machine’s roles.',
           daemon_stopped: 'Roles come from OpenRig’s library, which can’t be read while it is stopped.', not_installed: 'Roles come from OpenRig’s library, and it isn’t installed on this machine.'
         },
-        agent: { open: 'Open the role’s page', where: 'Where it is used', nowhere: 'No known team uses it.' },
+        agent: { open: 'Open the role’s page', where: 'Where it is used', nowhere: 'No known team uses it.', several: 'Several roles have this name, and Ledge doesn’t know which one is in this file:' },
         chosen: (what: string) => `Chosen at launch, not compared for the whole team: ${what}.`, choices: { model: 'the models', access: 'the access', seats: 'the number of seats' },
         members: (n: number) => pluralEn(n, '1 member', `${n} members`), noMember: 'This spec describes no member.', role: 'Role', model: 'Model', access: 'Access', byDefault: 'default',
         check: {

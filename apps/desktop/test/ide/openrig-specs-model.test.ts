@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenRigLaunched, OpenRigState, Rig, RigSeat, RigSeatPermission, RoleSummary, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
-import { cwdOf, excerptOf, agentRole, gapsOf, groupSpecs, liveOf, planOf, roleFor, rolesLeft, seatsRead, sourceDir, teamOf, wider } from '../../src/ide/openrig/specs/model';
+import { cwdOf, excerptOf, agentRoles, gapsOf, groupSpecs, liveOf, planOf, roleFor, rolesLeft, seatsRead, sourceDir, specOfRig, teamOf, wider } from '../../src/ide/openrig/specs/model';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 
 // #164: a spec beside the team that runs from it. What is not known is never a gap, and never a success.
@@ -185,29 +185,55 @@ describe('roles', () => {
   const role = (id: string, path: string, o: Partial<RoleSummary> = {}): RoleSummary => ({ id, name: id, source: 'user', path, importOnly: false, seats: 0, running: 0, skills: [], startupFiles: [], seatRefs: [], ...o });
   const lead = role('lead', '/home/me/ledge/openrig/agents/lead/agent.yaml');
   const m = (ref: string) => member('back', { ref });
+  const mine = (o: Partial<SpecEntry> = {}) => entry({ id: 'lib', group: 'user', path: '/home/me/.openrig/specs/openrig/rig.yaml', ...o });
   it('a member’s role is the one its ref names, from the spec’s folder or whole', () => {
-    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [lead])).toEqual({ role: lead });
-    expect(roleFor(entry(), 'dev.back', m('path:~/ledge/openrig/agents/lead'), null, [lead])).toEqual({ role: lead });
-    expect(roleFor(entry(), 'dev.back', m('local:agents/le'), null, [lead])).toBeNull();
-    expect(roleFor(entry(), 'dev.back', member('back'), null, [lead])).toBeNull();
+    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [lead], [])).toEqual({ role: lead });
+    expect(roleFor(entry(), 'dev.back', m('path:~/ledge/openrig/agents/lead'), null, [lead], [])).toEqual({ role: lead });
+    expect(roleFor(entry(), 'dev.back', m('local:agents/le'), null, [lead], [])).toBeNull();
+    expect(roleFor(entry(), 'dev.back', member('back'), null, [lead], [])).toBeNull();
   });
   it('else the one its running seat has, when the team is known to be this spec’s', () => {
     const run = role('run', '/x/agents/z/agent.yaml', { seatRefs: [{ rig: 'ledge-dev', logicalId: 'dev.back' }] }), team = { rig: rig([seat('dev.back')]), known: true };
-    expect(roleFor(entry(), 'dev.back', m('local:agents/other'), team, [run])).toEqual({ role: run });
-    expect(roleFor(entry(), 'dev.back', m('local:agents/other'), { ...team, known: false }, [run])).toBeNull();
+    expect(roleFor(entry(), 'dev.back', m('local:agents/other'), team, [run], [])).toEqual({ role: run });
+    expect(roleFor(entry(), 'dev.back', m('local:agents/other'), { ...team, known: false }, [run], [])).toBeNull();
   });
-  it('else the library’s copy of the same folder, told as a copy; two of them are none', () => {
+  it('else the copy beside the library’s spec of the same name, told as a copy', () => {
     const copy = role('copy', '/home/me/.openrig/specs/openrig/agents/lead/agent.yaml');
-    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [copy])).toEqual({ role: copy, copy: true });
-    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [copy, { ...copy, id: 'b', path: '/other/openrig/agents/lead/agent.yaml' }])).toBeNull();
+    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [copy], [entry(), mine()])).toEqual({ role: copy, copy: true });
+    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [copy], [entry()])).toBeNull();
+    // An agent of that name, or another repository's spec, is not the library's.
+    expect(roleFor(entry(), 'dev.back', m('local:agents/lead'), null, [copy], [mine({ group: 'agent' }), mine({ group: 'repo' })])).toBeNull();
+  });
+  it('two projects with their specs in `openrig/`: one never gets the other’s role', () => {
+    const copyOfB = role('b', '/home/me/.openrig/specs/openrig/agents/lead/agent.yaml');
+    const a = entry({ id: 'a', name: 'shop', path: '/home/me/shop/openrig/rig.yaml' }), b = entry({ id: 'b', name: 'blog', path: '/home/me/blog/openrig/rig.yaml' }), lib = mine({ name: 'blog' });
+    expect(roleFor(a, 'dev.back', m('local:agents/lead'), null, [copyOfB], [a, b, lib])).toBeNull();
+    expect(roleFor(b, 'dev.back', m('local:agents/lead'), null, [copyOfB], [a, b, lib])).toEqual({ role: copyOfB, copy: true });
   });
   it('an agent of the list and its role are one; a role the list lacks is left to add', () => {
     const agent = entry({ id: 'a', group: 'agent', name: 'lead', path: lead.path }), twin = role('twin', '/real/agents/qa/agent.yaml', { name: 'qa' });
-    expect(agentRole(agent, [twin, lead])).toBe(lead);
+    expect(agentRoles(agent, [agent], [twin, lead])).toEqual([lead]);
     // The list's path is the real one, the role's may go through a link.
     const linked = entry({ id: 'q', group: 'agent', name: 'qa', path: '/elsewhere/qa/agent.yaml' });
-    expect(agentRole(linked, [twin, lead])).toBe(twin);
-    expect(agentRole(linked, [twin, { ...twin, id: 'c' }])).toBeUndefined();
+    expect(agentRoles(linked, [linked], [twin, lead])).toEqual([twin]);
     expect(rolesLeft([agent], [twin, lead])).toEqual([twin]);
+  });
+  it('two roles of one name through a link: both are told, neither listed again; one another agent has is not this one’s', () => {
+    const one = role('1', '/real/a/qa/agent.yaml', { name: 'qa' }), two = role('2', '/real/b/qa/agent.yaml', { name: 'qa' });
+    const linked = entry({ id: 'q', group: 'agent', name: 'qa', path: '/elsewhere/qa/agent.yaml' }), exact = entry({ id: 'x', group: 'agent', name: 'qa', path: two.path });
+    expect(agentRoles(linked, [linked], [one, two])).toEqual([one, two]);
+    expect(rolesLeft([linked], [one, two])).toEqual([]);
+    expect(agentRoles(linked, [linked, exact], [one, two])).toEqual([one]);
+  });
+  it('the spec of a team is never a namesake from another file', () => {
+    const state = (...rigs: Rig[]) => ({ installed: true, daemon: { state: 'running' }, kernel: { state: 'absent' }, rigs, at: '' }) as OpenRigState;
+    const here = entry(), other = mine();
+    expect(specOfRig([here, other], state(rig([], { specPath: other.path })), 'ledge-dev')).toBe(other);
+    expect(specOfRig([here], state(rig([], { specPath: '/x/rig.yaml' })), 'ledge-dev')).toBeUndefined();
+    expect(specOfRig([here], state(rig([], { specPath: '/x/rig.yaml', status: 'stopped', running: 0, lifecycleState: 'stopped' })), 'ledge-dev')).toBeUndefined();
+    // Its file is not known: the only spec of its name, and none of two.
+    expect(specOfRig([here], null, 'ledge-dev')).toBe(here);
+    expect(specOfRig([here, other], state(rig([])), 'ledge-dev')).toBeUndefined();
+    expect(specOfRig([entry({ group: 'agent' })], null, 'ledge-dev')).toBeUndefined();
   });
 });

@@ -17,45 +17,74 @@ export function Loading({ label }: { label: string }) {
 export const isCoordinatorRole = (d: RoleDetail): boolean =>
   /\/ledge\/agents\/coordinator\/guidance\/role\.md$/.test(d.role?.absolutePath ?? '') || d.summary.seatRefs.some(s => s.rig === COORDINATOR_RIG && s.logicalId === COORDINATOR_ID);
 
+/** The role.md texts changed and not saved, with what the file held then: leaving the page by any way brings them back with it. */
+const drafts = new Map<string, { text: string; base: string }>();
+export const forgetRoleDrafts = (): void => drafts.clear();
+const draftKey = (machine: string, path: string): string => `${machine}\u0000${path}`;
+
+/** An open role.md that was changed, as its page tells it to what is about to leave it; `save`: true once it is written. */
+export interface RoleDirt { save(): Promise<boolean>; discard(): void }
+
 /** The coordinator's role.md in a text field: read when it opens, written whole by « Enregistrer ». */
-function RoleEditor({ client, machine, d, onClose }: { client: DaemonClient; machine: string; d: RoleDetail; onClose(saved: boolean): void }) {
+function RoleEditor({ client, machine, d, onClose, onDirt }: { client: DaemonClient; machine: string; d: RoleDetail; onClose(saved: boolean): void; onDirt?: ((dirt: RoleDirt | null) => void) | undefined }) {
   const { t } = useI18n();
   const r = t.openrig.roles;
-  const path = d.role!.absolutePath;
-  const [text, setText] = useState<string | null>(null);
+  const path = d.role!.absolutePath, key = draftKey(machine, path);
+  const [text, setText] = useState<string | null>(() => drafts.get(key)?.text ?? null);
+  const [file, setFile] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let live = true;
-    void readRoleFile(client, machine, d.summary.id, path).then(f => { if (!live) return; if (f.content !== undefined) setText(f.content); else setError(r.failed(f.error ?? '')); });
+    void readRoleFile(client, machine, d.summary.id, path).then(f => { if (!live) return; if (f.content !== undefined) { const read = f.content; setFile(read); setText(x => x ?? read); } else setError(r.failed(f.error ?? '')); });
     return () => { live = false; };
   }, [client, machine, d.summary.id, path]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
-    if (text === null) return;
+    if (text === null) return false;
     setSaving(true); setError(null);
     const w = await writeRole(client, machine, text);
     setSaving(false);
-    if (w.ok) onClose(true); else setError(r.editErrors[w.error ?? ''] ?? r.failed(w.error ?? ''));
+    if (w.ok) { drafts.delete(key); onClose(true); } else setError(r.editErrors[w.error ?? ''] ?? r.failed(w.error ?? ''));
+    return w.ok;
   };
+  const change = (next: string) => {
+    const base = drafts.get(key)?.base ?? file ?? '';
+    if (next === file) drafts.delete(key); else drafts.set(key, { text: next, base });
+    setText(next);
+  };
+  const discard = () => { drafts.delete(key); onClose(false); };
+  const kept = drafts.get(key), dirty = kept !== undefined;
+  const acts = useRef({ save, discard });
+  acts.current = { save, discard };
+  useEffect(() => {
+    if (!dirty || !onDirt) return;
+    onDirt({ save: () => acts.current.save(), discard: () => acts.current.discard() });
+    return () => onDirt(null);
+  }, [dirty, onDirt]);
   return (
     <div className="orr-edit">
       <div className="orr-rhead"><h4 className="mono">{d.role!.path}</h4><span className="orr-fill" /><span className="orr-muted mono">{tilde(path)}</span></div>
       {text === null && !error ? <Loading label={r.loadingRole} />
-        : text !== null && <textarea className="orr-edit-ta mono" aria-label={d.role!.path} value={text} spellCheck={false} disabled={saving} onChange={e => setText(e.target.value)} />}
+        : text !== null && <textarea className="orr-edit-ta mono" aria-label={d.role!.path} value={text} spellCheck={false} disabled={saving} onChange={e => change(e.target.value)} />}
+      {kept && file !== null && kept.base !== file && <p className="orr-muted" role="status">{r.draftOver}</p>}
       {error && <div className="orr-err-box" role="alert">{error}</div>}
       <div className="orr-acts">
         <button type="button" className="orr-btn orr-pri" disabled={text === null || saving} onClick={() => void save()}>{saving ? r.saving : r.save}</button>
-        <button type="button" className="orr-btn" disabled={saving} onClick={() => onClose(false)}>{r.cancel}</button>
+        <button type="button" className="orr-btn" disabled={saving} onClick={discard}>{r.cancel}</button>
       </div>
     </div>
   );
 }
 
+/** The role as last read, while its role.md is open. */
+const keptFor = (machine: string, d: RoleDetail | null, editing: boolean | null): RoleDetail | null =>
+  (d?.role && (editing ?? drafts.has(draftKey(machine, d.role.absolutePath))) ? d : null);
+
 /** What the role's page opens on: one of its tabs, or `skills`, what its profile uses, in the parameters. */
 export type RolePart = Tab | 'skills';
 
 /** One role, whole, seen from its spec or from one of its seats (`seat`, `rig/logicalId`); `onSeat` changes from where. Keyed by the role. */
-export function RoleDetailView({ client, machine, summary: listed, seat: seatKeyNav, refreshed = 0, openrigVersion, part = 'role', onSeat }: { client: DaemonClient; machine: string; summary: RoleSummary; seat?: string; refreshed?: number; openrigVersion?: string; part?: RolePart; onSeat(seat: string | undefined): void }) {
+export function RoleDetailView({ client, machine, summary: listed, seat: seatKeyNav, refreshed = 0, openrigVersion, part = 'role', onSeat, onDirt }: { client: DaemonClient; machine: string; summary: RoleSummary; seat?: string; refreshed?: number; openrigVersion?: string; part?: RolePart; onSeat(seat: string | undefined): void; /** Told of a changed role.md, and null once it no longer is. */ onDirt?(dirt: RoleDirt | null): void }) {
   const { t } = useI18n();
   const r = t.openrig.roles;
   const view = useOpenRigRole(client, machine, listed.id);
@@ -63,7 +92,11 @@ export function RoleDetailView({ client, machine, summary: listed, seat: seatKey
   const { reload } = view;
   const first = useRef(refreshed);
   useEffect(() => { if (refreshed !== first.current) reload(); }, [refreshed, reload]);
-  const d = view.role;
+  // An open role.md outlives a read that failed: its text is not lost for it.
+  const [editing, setEditing] = useState<boolean | null>(null);
+  const last = useRef(view.role);
+  if (view.role) last.current = view.role;
+  const d = view.role ?? keptFor(machine, last.current, editing);
   // Opened on its skills: what the profile uses, once it is drawn.
   const panel = useRef<HTMLDivElement>(null), read = d !== null;
   useEffect(() => { if (read && part === 'skills') panel.current?.querySelector('[data-part=uses]')?.scrollIntoView?.({ block: 'start' }); }, [read, part]);
@@ -75,7 +108,6 @@ export function RoleDetailView({ client, machine, summary: listed, seat: seatKey
   const [raw, setRaw] = useState(false);
   const [copy, setCopy] = useState<'library' | 'repo'>('library');
   const [diff, setDiff] = useState(false);
-  const [editing, setEditing] = useState(false);
   // Changing « Vu » keeps the tab; arriving from the Rigs page mounts the view afresh, on the role's words.
   const head = (
     <div className="orr-dtitle">
@@ -85,12 +117,13 @@ export function RoleDetailView({ client, machine, summary: listed, seat: seatKey
       {d?.error && <span className="or-pill or-err">{d.error.kind === 'missing' ? r.missingFile : r.invalid}</span>}
     </div>
   );
-  if (view.status !== 'ready') return <div className="orr-dhead">{head}<Loading label={r.loadingRole} /></div>;
+  if (view.status !== 'ready' && !d) return <div className="orr-dhead">{head}<Loading label={r.loadingRole} /></div>;
   if (!d) return <div className="orr-dhead">{head}<div className="orr-err-box">{view.error === 'role_not_found' ? r.missingFile : r.failed(view.error ?? '')}</div></div>;
   const editable = !!d.role && isCoordinatorRole(d);
-  if (editing && editable) return <>
+  // A text left unsaved opens again with the role.
+  if (editable && (editing ?? drafts.has(draftKey(machine, d.role!.absolutePath)))) return <>
     <div className="orr-dhead">{head}</div>
-    <RoleEditor client={client} machine={machine} d={d} onClose={saved => { setEditing(false); if (saved) { forgetRoleFiles(); reload(); } }} />
+    <RoleEditor client={client} machine={machine} d={d} onDirt={onDirt} onClose={saved => { setEditing(false); if (saved) { forgetRoleFiles(); reload(); } }} />
   </>;
   const profile = profileOf(d, profileName, seat);
   const ctx: TabCtx = { client, machine, detail: d, seat, profile, raw, setRaw };

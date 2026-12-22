@@ -66,6 +66,8 @@
 .spc-what { font-weight: 600; }
 .spc-roles .spc-words { max-width: none; max-height: 46vh; overflow: auto; font-size: inherit; line-height: inherit; }
 .spc-words .ledge-thread-md > :first-child { margin-top: 0; }
+.spc-several { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.spc-words:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: 6px; }
 .spc-back { padding: 12px 14px 0; }
 .spc-role .or-page { flex: none; gap: 0; padding: 0; overflow: visible; }
 .spc-role .orr-dhead { padding: 14px 14px 0; }

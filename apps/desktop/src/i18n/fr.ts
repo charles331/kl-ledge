@@ -233,6 +233,7 @@ export const fr = {
     /** The Roles view (docs/mockups/ledge-openrig-roles.html), read-only. */
     roles: {
       edit: 'Modifier', save: 'Enregistrer', saving: 'Enregistrement…', cancel: 'Annuler',
+      draftOver: 'Le fichier a changé depuis tes modifications : enregistrer le remplace.',
       editErrors: { no_coordinator: 'Le coordinateur n’est pas installé sur cette machine.', too_large: 'Ce rôle est trop long : 512 Kio au plus.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien pour modifier ce rôle.', uncertain: 'La connexion a coupé pendant l’enregistrement : relis le rôle avant de recommencer.' } as Record<string, string>,
       views: 'Rigs ou rôles', rigs: 'Rigs', roles: 'Rôles', crumb: 'Rôles', readOnly: 'Lecture seule',
       searchPh: 'Rôle, skill, fichier…', searchLabel: 'Chercher un rôle',
@@ -1995,7 +1996,7 @@ export const fr = {
           shared: 'Il ne tient aucun siège : d’autres rôles reprennent ses ressources.', detailFailed: 'Ledge n’a pas pu lire ce rôle.', failed: 'Ledge n’a pas pu lire les rôles de cette machine.',
           daemon_stopped: 'Les rôles viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.', not_installed: 'Les rôles viennent de la bibliothèque d’OpenRig, qui n’est pas installé sur cette machine.'
         },
-        agent: { open: 'Ouvrir la page du rôle', where: 'Où il sert', nowhere: 'Aucune équipe connue ne l’utilise.' },
+        agent: { open: 'Ouvrir la page du rôle', where: 'Où il sert', nowhere: 'Aucune équipe connue ne l’utilise.', several: 'Plusieurs rôles portent ce nom, et Ledge ne sait pas lequel est dans ce fichier :' },
         chosen: (what: string) => `Choisi au lancement, non comparé pour toute l’équipe : ${what}.`, choices: { model: 'les modèles', access: 'les accès', seats: 'le nombre de sièges' },
         members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
         check: {
