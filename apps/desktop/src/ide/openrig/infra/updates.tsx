@@ -222,7 +222,7 @@ function endTitle(run: OpenRigUpdateRun, view: OpenRigUpdateView, state: OpenRig
 
 /** « 21 décembre, 17:58 », with the year when it is another one. */
 function useDay(): (ms: number) => string {
-  const { t } = useI18n(), { locale } = t.time;
+  const { t, lang } = useI18n(), locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   return ms => {
     const d = new Date(ms), year = d.getFullYear() !== new Date().getFullYear();
     return t.ide.openrigPage.infra.updates.list.at(d.toLocaleDateString(locale, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) }), d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }));

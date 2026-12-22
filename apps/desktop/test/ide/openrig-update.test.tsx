@@ -147,6 +147,9 @@ describe('the card', () => {
   it('in English too', async () => {
     await mount({ view: NEW, lang: 'en' });
     expect(card()).toHaveTextContent('0.8.3 available');
+    // The hours are written as the rest of the screen writes them.
+    await userEvent.click(btn('Backups…'));
+    expect(within(dialog()).getAllByRole('listitem')[0]).toHaveTextContent('21 December, 17:58');
   });
 });
 
@@ -358,7 +361,7 @@ describe('the new version does not start', () => {
     expect(lines()).toEqual(['◐en coursRemise de la 0.8.1 et de la base sauvegardée…']);
     await m.f.changed(during({ ...FAILED_START, phase: 'returned', allowed: [], dataReturned: { aside: 'gone' } }, { running: '0.8.1' }));
     expect(dialog()).toHaveAccessibleName('OpenRig est revenu à la 0.8.1');
-    expect(dialog()).toHaveTextContent('Ce qu’il avait écrit depuis est gardé dans « Sauvegardes ».');
+    expect(dialog()).toHaveTextContent('Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes ».');
   });
   it('the new version answered: no way back is offered any more, even from the question already open', async () => {
     const m = await mount({ view: VIEW, state: STOPPED });
@@ -388,7 +391,7 @@ describe('the data went back to the backup', () => {
     await mount({ view: during(run({ phase: 'failed', reason: 'install_failed', backupId: 'ledge-0', dataReturned: { aside: 'aside-1' }, steps: steps(['done'], ['done'], ['done'], ['failed']) }), { running: '0.8.1', backups: [ASIDE, B0, B1] }) });
     await userEvent.click(btn('Voir le détail', card()));
     expect(dialog()).toHaveTextContent('OpenRig tourne en 0.8.1, avec la base sauvegardée à 14:12.');
-    expect(dialog()).toHaveTextContent('Ce qu’il avait écrit depuis est gardé dans « Sauvegardes », à la date du 22 décembre, 14:20.');
+    expect(dialog()).toHaveTextContent('Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes », à la date du 22 décembre, 14:20.');
     expect(dialog()).not.toHaveTextContent('Rien n’a changé');
   });
   it('nothing is said kept when nothing was', async () => {
@@ -572,7 +575,7 @@ it('a run that began and ended unseen takes the place of the question', async ()
 it('changed by hand after the data went back: that is still said', async () => {
   await mount({ view: during(run({ phase: 'failed', reason: 'changed_by_hand', detail: '0.8.2', backupId: 'ledge-0', dataReturned: { aside: 'a' }, steps: [] }), { installed: '0.8.2' }) });
   await userEvent.click(btn('Voir le détail', card()));
-  expect(dialog()).toHaveTextContent('La base sauvegardée à 14:12 a été remise. Ce qu’il avait écrit depuis est gardé dans « Sauvegardes ».');
+  expect(dialog()).toHaveTextContent('La base sauvegardée à 14:12 a été remise. Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes ».');
 });
 
 describe('a backup that fails once its dialog is closed', () => {

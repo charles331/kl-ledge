@@ -2108,15 +2108,15 @@ export const fr = {
           stopping: 'Ledge finit d’arrêter la nouvelle version ; les choix s’afficheront ensuite.',
           ask: {
             title: (from: string) => `Revenir à OpenRig ${from} ?`,
-            text: (at: string) => `La base sauvegardée${at} est remise, avec Studio et les plugins. Ce qu’OpenRig a écrit depuis est gardé à côté, dans « Sauvegardes », mais n’est plus utilisé.`,
+            text: (at: string) => `La base sauvegardée${at} est remise, avec Studio et les plugins. Ce qu’OpenRig a écrit depuis est gardé à côté, dans « Sauvegardes », mais n’est plus utilisé.`,
             skills: (to: string) => `Les skills que la ${to} a installés pour tes agents restent dans leur nouvelle version.`, go: (from: string) => `Revenir à ${from}`
           },
           returningTitle: (from: string) => `Retour à OpenRig ${from}`, returning: (from: string) => `Remise de la ${from} et de la base sauvegardée…`,
           returnedTitle: (from: string) => `OpenRig est revenu à la ${from}`, onBackup: (v: string, at: string) => `OpenRig tourne en ${v}, avec la base sauvegardée${at}.`, onBackupOff: (v: string, at: string) => `OpenRig est arrêté, en ${v}, avec la base sauvegardée${at}.`,
           onBackupSilent: (v: string, at: string) => `OpenRig est en ${v}, avec la base sauvegardée${at}, mais ne répond pas.`, dataBack: (at: string) => `La base sauvegardée${at} a été remise.`,
-          sinceKept: (day: string | null) => `Ce qu’il avait écrit depuis est gardé dans « Sauvegardes »${day ? `, à la date du ${day}` : ''}.`,
+          sinceKept: (day: string | null) => `Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes »${day ? `, à la date du ${day}` : ''}.`,
           byHandKept: 'Pour réparer à la main, dans le dossier des sauvegardes d’OpenRig :', keptBackup: 'la base d’avant : ', keptAside: 'ce que le retour a mis de côté : ',
-          doneTitle: (to: string) => `OpenRig ${to} est installé`, done: 'La sauvegarde faite avant reste dans « Sauvegardes ».',
+          doneTitle: (to: string) => `OpenRig ${to} est installé`, done: 'La sauvegarde faite avant reste dans « Sauvegardes ».',
           stuckTitle: 'OpenRig est arrêté', silentTitle: 'OpenRig ne répond pas', stuck: (from: string) => `La ${from} ne répond pas non plus. Ledge n’essaie plus rien : lis le journal, puis démarre OpenRig depuis la carte du daemon.`,
           repair: 'Cette commande réinstalle OpenRig ; démarre-le ensuite :',
           npmRunning: 'npm travaille encore sur OpenRig : Ledge n’y touche pas. Il regarde de nouveau toutes les 30 secondes et reprend seul quand npm a fini ; il ne relance pas OpenRig avant.',

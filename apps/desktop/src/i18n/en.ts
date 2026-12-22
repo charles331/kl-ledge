@@ -1971,7 +1971,7 @@ export const en: Messages = {
           returningTitle: (from) => `Return to OpenRig ${from}`, returning: (from) => `Putting back ${from} and the saved database…`,
           returnedTitle: (from) => `OpenRig is back on ${from}`, onBackup: (v, at) => `OpenRig runs ${v}, with the database backed up${at}.`, onBackupOff: (v, at) => `OpenRig is stopped, on ${v}, with the database backed up${at}.`,
           onBackupSilent: (v, at) => `OpenRig is on ${v}, with the database backed up${at}, but does not answer.`, dataBack: (at) => `The database backed up${at} was restored.`,
-          sinceKept: (day) => `What it had written since is kept in “Backups”${day ? `, dated ${day}` : ''}.`,
+          sinceKept: (day) => `What OpenRig had written since is kept in “Backups”${day ? `, dated ${day}` : ''}.`,
           byHandKept: 'To repair by hand, in OpenRig’s backups folder:', keptBackup: 'the database from before: ', keptAside: 'what the return set aside: ',
           doneTitle: (to) => `OpenRig ${to} is installed`, done: 'The backup made before stays in “Backups”.',
           stuckTitle: 'OpenRig is stopped', silentTitle: 'OpenRig does not answer', stuck: (from) => `${from} does not answer either. Ledge tries nothing more: read the log, then start OpenRig from the daemon’s card.`,
