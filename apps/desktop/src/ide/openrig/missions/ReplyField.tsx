@@ -32,7 +32,8 @@ export function ReplyField({ client, machine, card, ask, settled, answer, onSett
   // « Répondre » stays offered while the drawer knows its ask, even once settled: the field never moves a draft to another mode.
   const others = replyModes(card).filter(x => x !== 'answer');
   const modes: ReplyMode[] = ask ? ['answer', ...others] : others;
-  const [mode, setMode] = useState<ReplyMode>(() => (ask && !settled ? 'answer' : others[0]!));
+  // #196: a seat stopped on an auto-mode refusal asked nothing, so the field starts on « Dire maintenant », which types into its terminal.
+  const [mode, setMode] = useState<ReplyMode>(() => (ask && !settled ? 'answer' : card.denied && others.includes('say_now') ? 'say_now' : others[0]!));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);

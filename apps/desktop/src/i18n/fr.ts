@@ -1919,6 +1919,20 @@ export const fr = {
         defaultPerson: 'ledge · personne par défaut',
         coordinator: 'coordinateur', handling: (n: number) => `répartit ${n} ${n > 1 ? 'demandes' : 'demande'}`, coordinatorName: 'Ledge',
         write: 'Écrire à Ledge', hideDelivered: 'Masquer les livrées', newRequest: '+ Nouvelle demande',
+        /** #196: the « Autorisation » Ledge raises when Claude Code's auto mode refused a seat's action (docs/mockups/ledge-openrig-auto-denied.md,
+         *  board-auto-denied/words.ts). « Le mode auto a refusé » and « Raison : » are the session thread's `autoDenied`. */
+        denied: {
+          mark: 'mode auto',
+          markTitle: 'Levée par Ledge : le mode auto de Claude Code a refusé une action, et le siège attend.',
+          refused: 'Le mode auto a refusé',
+          reason: (r: string) => `Raison : ${r}`,
+          noAsk: (who: string) => `${who} ne t’a rien demandé : son tour s’est arrêté sur ce refus, et sa tâche n’a pas avancé depuis.`,
+          open: (who: string) => `Ouvrir la session de ${who}`,
+          openNote: 'Son terminal : tu y accordes l’action, ou tu lui dis de faire autrement.',
+          noSession: (who: string, sayNow: string) => `Ledge ne voit pas la session de ${who} sur cette machine. Écris-lui ci-dessous : « ${sayNow} » tape ton message dans son terminal.`,
+          more: (n: number) => `+${n} ${n > 1 ? 'autres refus' : 'autre refus'} avant`,
+          less: 'Masquer les refus d’avant'
+        },
         /** The archive of delivered tasks (docs/mockups/ledge-openrig-board-archive.md, « Textes »). */
         archive: {
           button: 'Archives', back: '← Tableau', title: 'Archives',

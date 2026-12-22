@@ -1,6 +1,7 @@
 # Ledge Desktop · Missions: the « Autorisation » raised by an auto-mode refusal (#196, part 2)
 
-Status: **to approve** by the owner. Page: `ledge-openrig-auto-denied.html` (the real Desktop of this branch on a simulated daemon;
+Status: **approved** by the owner (« Oui, valide », no « Autoriser » button: qitem-20261222165814-0b0e44b291c9ebe4, answer
+qitem-human-answer-d2902a916d23bb099937, 2026-12-22 17:00Z; the open questions below are settled in « Decisions »). Page: `ledge-openrig-auto-denied.html` (the real Desktop of this branch on a simulated daemon;
 theme and language in the top bar). Build: `node docs/mockups/board-auto-denied/build.mjs`. Captures:
 `node docs/mockups/board-auto-denied/shots.mjs <playwright-core path>`.
 
@@ -67,3 +68,11 @@ older Desktop shows a readable card. The refusal itself would be an optional fie
 4. **Several refusals**: one card per row (the last refusal, earlier ones folded), as drawn? Or only the last, with no history?
 5. **Seat ask + refusal on one row**: the ask leads and the card has no mark, as drawn? Or show the mark there too?
 6. **Reason in English** in a French Ledge: keep it as Claude Code gives it (drawn), or hide it behind « Voir la raison »?
+
+## Decisions (owner, 2026-12-22)
+
+1. No one-click « Autoriser »: the person opens the session or writes (qitem-human-answer-d2902a916d23bb099937).
+2. No « C'est réglé »: the card leaves « À toi » when its row moves on.
+3. The mark reads « ⊘ mode auto »; the reason is shown as Claude Code gives it (qitem-human-answer-0078f5b87bd01a095a72).
+4. One card per row: the last refusal shown, the earlier ones folded.
+5. Seat ask + refusal on one row: the ask leads, with no mark.
