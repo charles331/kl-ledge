@@ -466,7 +466,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
     const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
     await settle(st.rigs);
-    for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; }
+    for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; const origin = await originOf(r.name, r.id); if (origin) r.origin = origin; }
     return st;
   }
 
@@ -507,6 +507,14 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   async function specPathOf(rig: string, id?: string): Promise<string | undefined> {
     const path = await launchedFrom(rig, id);
     return path && files.exists(path) ? path : undefined;
+  }
+
+  /** The spec a live rig's own was composed from, when it is still there. Only from a marker that names this very rig: without an id,
+   *  nothing says the marker is not an earlier team's. */
+  async function originOf(rig: string, id: string): Promise<string | undefined> {
+    const marker = join(rigsDir, rig, 'source.json');
+    const said = files.exists(marker) ? obj(parse(await files.read(marker).catch(() => 'null'))) : {}, origin = str(said.origin);
+    return origin && said.launched === true && said.rigId === id && files.exists(origin) ? origin : undefined;
   }
 
   /** A rig's spec file: the one it was launched from, else the library spec of its name. Undefined when several bear that name, and never
@@ -794,7 +802,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       // Which file the team comes from, when its name does not say it: chosen by its id, renamed, or launched another way before.
       const other = l.specId !== undefined || l.name !== spec.name || files.exists(join(dir, 'rig.yaml')) || files.exists(marker);
       const mark = async (rigId?: string) => {
-        if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, launched: true, ...(rigId ? { rigId } : {}) }));
+        if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, ...(composed ? { origin: spec.path } : {}), launched: true, ...(rigId ? { rigId } : {}) }));
       };
       await mark();
       const limit = plan ? PLAN_MS : ACTION_MS.up!, wait = limit - (plan ? CLI_MARGIN_MS.plan : CLI_MARGIN_MS.launch);

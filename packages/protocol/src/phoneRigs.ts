@@ -26,7 +26,7 @@ export const PHONE_RIG_SUMMARY_MAX = 200;
 export const PHONE_GOALS_MAX = 50;
 
 /** A rig as the phone gets it: no spec file path. */
-export const PhoneRigSchema = RigSchema.omit({ specPath: true }).extend({ nodes: RigSchema.shape.nodes.max(PHONE_RIG_SEATS_MAX) });
+export const PhoneRigSchema = RigSchema.omit({ specPath: true, origin: true }).extend({ nodes: RigSchema.shape.nodes.max(PHONE_RIG_SEATS_MAX) });
 /** OpenRig on this PC as the phone gets it: the daemon's state, port and start, never its message (it may hold a path). */
 export const PhoneOpenRigStateSchema = OpenRigStateSchema.extend({
   daemon: OpenRigStateSchema.shape.daemon.omit({ message: true, pid: true }),

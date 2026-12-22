@@ -51,7 +51,8 @@ export const RigSchema = z.object({
   id: z.string(), name: z.string(), status: z.string(), lifecycleState: z.string(),
   seats: z.number().int().min(0), running: z.number().int().min(0), attention: z.number().int().min(0),
   uptime: z.string().nullable(), snapshot: z.string().nullable(), nodes: z.array(RigSeatSchema),
-  /** The spec file of a rig Ledge launched, when it is on the machine. */ specPath: z.string().optional()
+  /** The spec file of a rig Ledge launched, when it is on the machine. */ specPath: z.string().optional(),
+  /** The spec that `specPath` was composed from, when the launch changed it (seats, models, policies…) and it is still on the machine (#164). */ origin: z.string().optional()
 });
 export type Rig = z.infer<typeof RigSchema>;
 

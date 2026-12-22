@@ -328,6 +328,40 @@ describe('a launch that did not make a team', () => {
   });
 });
 
+describe('the spec a team was composed from', () => {
+  const MADE: Said = { code: 0, stdout: JSON.stringify({ status: 'completed', rigId: 'R1' }) };
+  const ran = async (l: Partial<RigLaunch>, up = MADE) => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team', 'builtin:locked')), b = bench({ specs: { a: { name: 'team', path } }, nodes: [{ rig: 'team', id: 'dev.build' }], up });
+    await b.rig.launch(launch({ specId: 'a', ...l }));
+    const read = async (id: string) => { b.at.rigs = [{ name: 'team', id }]; return (await b.rig.state(true)).rigs[0]!; };
+    return { b, path, read };
+  };
+  it('is told beside the composed file, which aligning still follows', async () => {
+    for (const l of [{ policy: 'yolo' }, { seats: { 'dev.build': 2 } }, { models: { 'dev.build': 'opus' } }] as Partial<RigLaunch>[]) {
+      const { path, read } = await ran(l);
+      expect(await read('R1')).toMatchObject({ specPath: join(rigsDir, 'team', 'rig.yaml'), origin: path });
+    }
+    const { b, read } = await ran({ policy: 'yolo' });
+    await read('R1');
+    expect((await b.rig.act({ kind: 'rig.policy', rig: 'team', policy: 'spec', seats: ['dev-build@team'] })).commands.join()).toContain('yolo');
+  });
+  it('only for the very team that was launched, and while that spec is there', async () => {
+    const { path, read } = await ran({ policy: 'yolo' });
+    expect(await read('R2')).not.toHaveProperty('origin');
+    rmSync(path);
+    expect(await read('R1')).not.toHaveProperty('origin');
+    // Nothing says whose marker this is: its spec file is believed as before, not more.
+    const unnamed = await ran({ policy: 'yolo' }, { code: 0, stdout: 'ok' });
+    expect(await unnamed.read('R1')).not.toHaveProperty('origin');
+  });
+  it('a spec launched as it is has none: specPath says it', async () => {
+    const { path, read } = await ran({});
+    const rig = await read('R1');
+    expect(rig.specPath).toBe(path);
+    expect(rig).not.toHaveProperty('origin');
+  });
+});
+
 describe('after launch_slow', () => {
   const SLOW: Said = { code: 1, stderr: 'the operation may STILL BE IN PROGRESS' };
   it('the same answer to a launch or a resume of that name, before anything is written, until a seat runs or the time is up', async () => {

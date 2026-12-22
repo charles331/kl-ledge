@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { PhoneServerMessageSchema, seatPlan, showRigCommand, showRigCommandWithoutPaths, type ClientMessage, type Goal, type OpenRigAction, type OpenRigState, type RigRow, type ServerMessage } from '@ledge/protocol';
+import { PhoneRigSchema, PhoneServerMessageSchema, seatPlan, showRigCommand, showRigCommandWithoutPaths, type ClientMessage, type Goal, type OpenRigAction, type OpenRigState, type RigRow, type ServerMessage } from '@ledge/protocol';
 import { softAuthenticator } from './mobile-soft-authenticator.js';
 import { flush, setup, stopAll } from './helpers/gateway.js';
 import { redactMessage, rigsSubject } from '../src/mobile/gateway.js';
@@ -18,7 +18,7 @@ const STATE: OpenRigState = {
   installed: true, version: '0.7.10', daemon: { state: 'running', pid: 4242, port: 7433, message: 'listening on /home/me/.openrig/daemon.sock', startedAt: AT },
   kernel: { state: 'ready' },
   rigs: [{ id: 'r1', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: '1h', snapshot: null,
-    nodes: [seat('dev.back'), seat('dev.front')], specPath: '/home/me/.ledge/rigs/ledge-dev.yaml' }],
+    nodes: [seat('dev.back'), seat('dev.front')], specPath: '/home/me/.ledge/rigs/ledge-dev.yaml', origin: '/home/me/repo/openrig/rig.yaml' }],
   at: AT
 };
 const row = (id: string, state: string, summary = 'B4'): RigRow => ({ id, state, from: 'pilot-lead@ledge-dev', to: 'dev-back@ledge-dev', createdAt: AT, updatedAt: AT, at: AT, summary });
@@ -116,6 +116,7 @@ describe('phone gateway: rigs and the kernel', () => {
     const st = last(g, 'rigs.state');
     expect(PhoneServerMessageSchema.parse(st)).toBeTruthy();
     expect(JSON.stringify(st)).not.toContain('/home/me');
+    expect(PhoneRigSchema.shape).not.toHaveProperty('origin');
     expect(st).toMatchObject({ state: { daemon: { state: 'running', port: 7433, startedAt: AT }, rigs: [{ name: 'ledge-dev' }] } });
     expect(st?.type === 'rigs.state' && st.state?.daemon).not.toHaveProperty('pid');
     // A change after an action reaches dev1 (it asked), not dev2; a Desktop's answer to its own status is not a change.
