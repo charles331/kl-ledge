@@ -341,6 +341,11 @@ describe('the new version does not start', () => {
     await userEvent.click(btn('Réessayer le démarrage'));
     expect(m.f.acts()).toEqual([{ kind: 'retryStart' }]);
   });
+  it.each<[Partial<StepState>, string]>([[{ ms: 3200 }, 's’est arrêté au bout de 3 s'], [{}, 'aucune réponse']])('one that died at its start, %o: no four minutes are claimed', async (o, said) => {
+    await mount({ view: during({ ...FAILED_START, steps: steps(['done'], ['done'], ['done'], ['done'], ['failed', o]) }), state: STOPPED });
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(lines().at(-1)).toBe(`✕échecDémarrage${said}`);
+  });
   it('« Revenir à » asks once more, says what is kept aside; Escape goes back one step', async () => {
     const m = await mount({ view: VIEW, state: STOPPED });
     await userEvent.click(btn('Voir le détail', card()));

@@ -1930,7 +1930,7 @@ export const en: Messages = {
           },
           marks: { w: 'to do', r: 'under way', d: 'done', k: 'failed' },
           restarted: (v) => `OpenRig ${v} started again`,
-          silent: 'no answer after 4 min', npmNetwork: 'npm: network unreachable', npmSpace: 'npm: the disk is full',
+          silent: 'no answer after 4 min', noReply: 'no answer', died: (time) => `stopped after ${time}`, npmNetwork: 'npm: network unreachable', npmSpace: 'npm: the disk is full',
           goesOn: 'Under way…', unknownPhase: 'This machine’s Ledge is newer: its step is not known here.',
           follow: 'You can close this window: the card on the Infrastructure screen keeps following.', background: 'Continue in the background',
           failedTitle: 'The update did not go through', lastFailed: (to) => `The update to ${to} did not go through.`, retry: 'Try again',

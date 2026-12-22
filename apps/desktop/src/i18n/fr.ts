@@ -2071,7 +2071,7 @@ export const fr = {
           } as Record<string, Record<'wait' | 'run' | 'done' | 'fail', (v: string) => string>>,
           marks: { w: 'à faire', r: 'en cours', d: 'fait', k: 'échec' } as Record<'w' | 'r' | 'd' | 'k', string>,
           restarted: (v: string) => `OpenRig ${v} relancé`,
-          silent: 'aucune réponse après 4 min', npmNetwork: 'npm : réseau injoignable', npmSpace: 'npm : plus de place sur le disque',
+          silent: 'aucune réponse après 4 min', noReply: 'aucune réponse', died: (time: string) => `s’est arrêté au bout de ${time}`, npmNetwork: 'npm : réseau injoignable', npmSpace: 'npm : plus de place sur le disque',
           goesOn: 'En cours…', unknownPhase: 'Le Ledge de cette machine est plus récent : son étape n’est pas connue ici.',
           follow: 'Tu peux fermer cette fenêtre : la carte de l’écran Infrastructure continue de suivre.', background: 'Continuer en arrière-plan',
           failedTitle: 'La mise à jour n’a pas abouti', lastFailed: (to: string) => `La mise à jour vers la ${to} n’a pas abouti.`, retry: 'Réessayer',

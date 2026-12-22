@@ -178,9 +178,11 @@ function StepLine({ id, mark, to, side }: { id: string; mark: Mark; to: string; 
 }
 const known = (id: string): boolean => (OPENRIG_UPDATE_STEPS as readonly string[]).includes(id);
 
+/** The daemon waits four minutes for a start; it gives up sooner only when no process is left. */
+const START_WAIT_MS = 240_000;
 /** What a failed step says beside its name: npm's line, in a few words when it is a usual one. */
-function failure(run: OpenRigUpdateRun, id: string, detail: string | undefined, u: Words): string | undefined {
-  if (id === 'start') return run.reason === 'no_answer' ? u.silent : undefined;
+function failure(run: OpenRigUpdateRun, { id, detail, ms }: OpenRigUpdateRun['steps'][number], u: Words): string | undefined {
+  if (id === 'start') return run.reason !== 'no_answer' ? undefined : ms === undefined ? u.noReply : ms < START_WAIT_MS ? u.died(lastedOf(ms, u)) : u.silent;
   if (id !== 'prepare' && id !== 'install' || !detail) return undefined;
   return /ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONN|ENETUNREACH|EHOSTUNREACH|network/i.test(detail) ? u.npmNetwork : /ENOSPC|EDQUOT|no space left/i.test(detail) ? u.npmSpace : detail;
 }
@@ -197,7 +199,7 @@ function Steps({ run, only, after }: { run: OpenRigUpdateRun; only?: 'current'; 
   const lost = going && !steps.some(s => s.state === 'running');
   return (
     <ul className="inf-steps">
-      {steps.map(s => <StepLine key={s.id} id={s.id} mark={!going && s.state === 'running' ? 'k' : MARK[s.state]} to={run.to} side={s.state === 'failed' ? failure(run, s.id, s.detail, u) : going && s.state === 'done' && s.ms !== undefined ? lastedOf(s.ms, u) : undefined} />)}
+      {steps.map(s => <StepLine key={s.id} id={s.id} mark={!going && s.state === 'running' ? 'k' : MARK[s.state]} to={run.to} side={s.state === 'failed' ? failure(run, s, u) : going && s.state === 'done' && s.ms !== undefined ? lastedOf(s.ms, u) : undefined} />)}
       {lost && <Line mark="r">{u.goesOn}</Line>}
       {after}
     </ul>

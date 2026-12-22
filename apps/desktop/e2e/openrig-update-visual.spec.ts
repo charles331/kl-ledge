@@ -31,7 +31,7 @@ const RUN: OpenRigUpdateRun = { from: '0.8.1', to: '0.8.3', startedAt: at('12-22
 const during = (o: Partial<OpenRigUpdateRun>, v: Partial<OpenRigUpdateView> = {}): OpenRigUpdateView => ({ ...NEW, backups: [SAVED, B1, B2], bytes: 230e6, run: { ...RUN, ...o }, ...v });
 const ALL = steps(['done'], ['done'], ['done'], ['done'], ['done']);
 const NPM = { phase: 'failed' as const, reason: 'install_failed', output: 'npm error code ENOTFOUND', steps: steps(['done'], ['done'], ['done'], ['failed', { detail: 'npm error code ENOTFOUND' }]) };
-const START = { phase: 'start_failed' as const, reason: 'no_answer', allowed: ['retryStart', 'comeBack'] as OpenRigUpdateRun['allowed'], steps: steps(['done'], ['done'], ['done'], ['done'], ['failed']) };
+const START = { phase: 'start_failed' as const, reason: 'no_answer', allowed: ['retryStart', 'comeBack'] as OpenRigUpdateRun['allowed'], steps: steps(['done'], ['done'], ['done'], ['done'], ['failed', { ms: 240_300 }]) };
 const HALF = { ...START, reason: 'return_failed', detail: 'not_found', halfReturned: true as const, allowed: ['comeBack'] as OpenRigUpdateRun['allowed'], kept: { backup: SAVED.id, aside: ASIDE.id } };
 const STUCK = { phase: 'stuck' as const, steps: NPM.steps };
 const COMMAND = 'npm i -g --prefix /home/me/.npm-global @openrig/cli@0.8.1';
