@@ -4,6 +4,14 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.82.2 - 2026-12-22
+
+### Corrections
+
+- **La dictée ouvre ton micro au lieu de dire « Aucun micro trouvé ».** Un micro présent mais qui refusait le format attendu (un casque, par exemple) n'était pas ouvert : Ledge essaie maintenant tous les formats qu'il propose. Si le micro choisi a disparu, Ledge prend celui par défaut.
+- **Réglages › Dictée suit le micro que tu choisis.** Changer de micro relance le test et la jauge ; un message d'erreur ne reste plus affiché pour un micro qui marche. « Aucun micro trouvé » ne s'affiche plus que s'il n'y en a vraiment aucun.
+- **Quand un micro ne s'ouvre pas, la raison est notée** dans `%LOCALAPPDATA%\Ledge\voice.log`, avec la liste de tes micros.
+
 ## 0.82.1 - 2026-12-22
 
 ### Corrections
