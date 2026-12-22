@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
-import type { Helper, OpenRigState, RigSeat, Session } from '@ledge/protocol';
+import type { Helper, OpenRigState, RigGraph, RigSeat, Session } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { ideReady } from './ide';
 
 // Issue #1 (docs/mockups/ledge-background-work.html): an available session with work in the background no longer looks at rest:
-// a ring on its logo, its subagents' counter in blue, its background command under the task, a count on its project; in « Rigs »,
-// a hollow blue circle on the seat and a count on the rig.
+// a ring on its logo, its subagents' counter in blue, its background command under the task, a count on its project. For OpenRig
+// (#194, docs/mockups/ledge-openrig-background-work.html): a count on the rig's card, a hollow blue circle on the seat's node.
 test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
 test.setTimeout(90_000);
 
@@ -28,17 +28,27 @@ const OPENRIG: OpenRigState = {
     nodes: [seat('lead.pilot', 'pilot-lead@ledge-dev'), seat('dev.front', 'dev-front@ledge-dev')] }]
 };
 
+/** The rig's topology, for its « Rig · ledge-dev » tab. */
+const GRAPH: RigGraph = {
+  pods: [{ id: 'lead', label: 'Lead' }, { id: 'dev', label: 'Dev' }],
+  seats: [
+    { logicalId: 'lead.pilot', pod: 'lead', runtime: 'claude-code', status: 'running', session: 'pilot-lead@ledge-dev', attention: false },
+    { logicalId: 'dev.front', pod: 'dev', runtime: 'claude-code', status: 'running', session: 'dev-front@ledge-dev', attention: false }
+  ],
+  links: [{ from: 'lead.pilot', to: 'dev.front', kind: 'delegates_to' }]
+};
+
 async function boot(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en') {
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
   await seedAtelier(page);
-  await fakeDaemon(page, SESSIONS, { projects: twoProjects, openrig: OPENRIG });
+  await fakeDaemon(page, SESSIONS, { projects: twoProjects, openrig: OPENRIG, rigGraphs: { 'ledge-dev': GRAPH }, daemon: { version: '0.53.0', install: 'npm', systemd: true, openrigRig: true } });
   await page.goto('/');
   await ideReady(page);
 }
 const row = (page: Page, name: string) => page.locator('.st-tree .st-agent').filter({ has: page.getByRole('button', { name: new RegExp(`^${name}`) }) }).first();
 
 for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['light', 'en']] as const) {
-  test(`background work (${theme}, ${lang}): « Projets » then « Rigs »`, async ({ page }) => {
+  test(`background work (${theme}, ${lang}): « Projets », then OpenRig's rig card and topology`, async ({ page }) => {
     const fr = lang === 'fr';
     await boot(page, theme, lang);
     await expect(row(page, 'Nova').locator('.st-bg-ring')).toBeVisible();
@@ -53,11 +63,20 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
     await page.screenshot({ path: `e2e/.results/background-work/projects-${theme}-${lang}.png` });
 
     await page.getByRole('navigation', { name: fr ? 'Barre d’activité' : 'Activity bar' }).getByRole('button', { name: fr ? 'Rigs OpenRig' : 'OpenRig rigs' }).click();
-    const rigs = page.getByRole('complementary', { name: 'Rigs' });
-    const front = rigs.locator('.ide-rigs-row.seat').filter({ hasText: 'dev-front' });
-    await expect(front.locator('.ide-rigs-dot.d-bg')).toBeVisible();
+    await page.getByRole('navigation', { name: fr ? 'Sections d’OpenRig' : 'OpenRig sections' }).getByRole('button', { name: /^Rigs/ }).click();
+    const card = page.locator('.ide-orp').getByRole('region', { name: 'Rigs' }).getByRole('article', { name: 'ledge-dev', exact: true });
+    // One seat of two available with work in the background: the count before « en marche », the rig's own dot unchanged.
+    const count = card.locator('.ide-orp-card-h .ide-rigs-bgn');
+    await expect(count).toHaveText('1');
+    await expect(count).toHaveAttribute('title', fr ? '1 en arrière-plan' : '1 in the background');
+    await expect(card.locator('.ide-orp-card-h > .ide-rigs-dot')).not.toHaveClass(/d-bg/);
+    await page.screenshot({ path: `e2e/.results/background-work/rig-card-${theme}-${lang}.png` });
+
+    await card.getByRole('button', { name: 'ledge-dev', exact: true }).click();
+    const front = page.locator('.ide-rig .ide-rig-node').filter({ hasText: 'dev-front' });
+    await expect(front.locator('.ide-rig-dot.d-bg')).toBeVisible();
     await expect(front).toHaveAttribute('title', fr ? 'Disponible · 2 sous-agents au travail' : 'Available · 2 subagents working');
-    await expect(rigs.locator('.ide-rigs-row.rig').filter({ hasText: 'ledge-dev' }).locator('.ide-rigs-bgn')).toHaveText('1');
-    await page.screenshot({ path: `e2e/.results/background-work/rigs-${theme}-${lang}.png` });
+    await expect(page.locator('.ide-rig .ide-rig-node').filter({ hasText: 'pilot-lead' }).locator('.ide-rig-dot.d-work')).toBeVisible();
+    await page.screenshot({ path: `e2e/.results/background-work/rig-topology-${theme}-${lang}.png` });
   });
 }

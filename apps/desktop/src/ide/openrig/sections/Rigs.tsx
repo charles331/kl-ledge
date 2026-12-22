@@ -43,7 +43,10 @@ export function Rigs({ client, view, conf, state, machine, label, prefs, session
   const later = up && canSwitch && !coordinated && !offer && kernelRuns && prefs.coordinatorLater;
   const rigs = up ? listedRigs(state) : [];
   const lines = rigsViewOf({ state, machine, sessions, asks });
-  const dotOf = (name: string) => (name === kernel?.name ? (left ? lines.leftKernel : lines.kernel) : lines.rigs.find(r => r.name === name))?.dot ?? 'off';
+  const lineOf = (name: string) => (name === kernel?.name ? (left ? lines.leftKernel : lines.kernel) : lines.rigs.find(r => r.name === name));
+  const dotOf = (name: string) => lineOf(name)?.dot ?? 'off';
+  // Its seats available with work in the background (#194: the count the old sidebar view showed, now on the card).
+  const bgOf = (name: string) => lineOf(name)?.background ?? 0;
 
   const root = useRef<HTMLDivElement>(null);
   const keyOf = (t: PowerTarget) => (t.kind === 'rig' ? t.name : t.kind);
@@ -78,10 +81,10 @@ export function Rigs({ client, view, conf, state, machine, label, prefs, session
       <div ref={root} className="ide-orp-cards">
         {coordRig && <CoordinatorCard view={view} conf={conf} state={state} rig={coordRig} incomplete={!!left} dot={isRunning(coordRig) ? lines.kernel?.dot ?? 'idle' : 'off'} machine={machine} label={label} prefs={prefs}
           sessions={sessions} onOpen={() => onTab(rigTab(machine, coordRig.name))} />}
-        {kernel && <RigCard client={client} machine={machine} rig={kernel} kernel running={isRunning(kernel)} dot={dotOf(kernel.name)}
+        {kernel && <RigCard client={client} machine={machine} rig={kernel} kernel running={isRunning(kernel)} dot={dotOf(kernel.name)} background={bgOf(kernel.name)}
           power={power({ kind: 'kernel' }, v.whatKernel, isRunning(kernel))} under={under({ kind: 'kernel' })} onOpen={() => onTab(rigTab(machine, kernel.name))} />}
         {rigs.map(r => (
-          <RigCard key={r.name} client={client} machine={machine} rig={r} kernel={false} running={isRunning(r)} dot={dotOf(r.name)}
+          <RigCard key={r.name} client={client} machine={machine} rig={r} kernel={false} running={isRunning(r)} dot={dotOf(r.name)} background={bgOf(r.name)}
             power={power({ kind: 'rig', name: r.name }, r.name, isRunning(r))} under={under({ kind: 'rig', name: r.name })} onOpen={() => onTab(rigTab(machine, r.name))} />
         ))}
         <button type="button" className="ide-orp-card ide-orp-new" onClick={() => onLaunch(machine)}>

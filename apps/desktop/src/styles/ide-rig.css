@@ -33,6 +33,7 @@
 .ide-rig-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
 .ide-rig-dot.d-idle { background: var(--success); }
 .ide-rig-dot.d-work { background: var(--info); }
+.ide-rig-dot.d-bg { background: none; width: 9px; height: 9px; border: 1.5px solid var(--info); }
 .ide-rig-dot.d-ask { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); }
 .ide-rig-dot.d-perm { background: var(--destructive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent); }
 .ide-rig-dot.d-off { background: none; border: 1.5px solid var(--muted-foreground); }

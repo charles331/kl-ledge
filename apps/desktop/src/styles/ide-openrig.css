@@ -44,6 +44,7 @@
 .ide-orp .ide-orp-lnk { font-size: 12px; color: var(--foreground); white-space: nowrap; }
 .ide-orp .ide-orp-lnk:hover { text-decoration: underline; }
 .ide-orp-pill { flex: none; font-size: 11px; line-height: 16px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted-foreground); white-space: nowrap; }
+.ide-orp-card-h .ide-rigs-bgn { flex: none; margin-right: 0; font: 11px 'Geist Mono', monospace; }
 .ide-orp-pill.ask { border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: none; color: var(--warning); }
 .ide-orp-pill.run { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, transparent); }
 
