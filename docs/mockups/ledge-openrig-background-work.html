@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ledge · OpenRig : travail en arrière-plan des sièges (#194, option A)</title>
+<style>
+  /* Factory tokens from packages/ui/src/styles/tokens.css, light and dark. */
+  .th-light {
+    --background: oklch(1 0 0); --foreground: oklch(0.145 0 0); --card: oklch(1 0 0);
+    --muted: oklch(0.97 0 0); --muted-foreground: oklch(0.556 0 0); --border: oklch(0.922 0 0); --input: oklch(0.922 0 0);
+    --primary: oklch(0.505 0.213 27.518); --primary-foreground: oklch(0.971 0.013 17.38); --destructive: oklch(0.577 0.245 27.325);
+    --success: #059669; --warning: #b45309; --info: #2563eb; --ide-link-violet: #7c3aed; --ide-link-teal: #0d9488;
+    --page: oklch(0.985 0 0);
+  }
+  .th-dark {
+    --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.205 0 0);
+    --muted: oklch(0.269 0 0); --muted-foreground: oklch(0.708 0 0); --border: #ffffff1a; --input: #ffffff26;
+    --primary: oklch(0.444 0.177 26.899); --primary-foreground: oklch(0.971 0.013 17.38); --destructive: oklch(0.704 0.191 22.216);
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --ide-link-violet: #a78bfa; --ide-link-teal: #2dd4bf;
+    --page: oklch(0.145 0 0);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px 60px; background: #e9e7e4; color: #1c1b1a; font: 13px/19px 'Geist', system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  h1 { font-size: 20px; line-height: 26px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 34px 0 4px; }
+  p.cap { margin: 0 0 14px; max-width: 1000px; color: #55524e; }
+  .themes { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .theme { width: 660px; padding: 16px; border-radius: 12px; background: var(--page); color: var(--foreground); }
+  .theme > small { display: block; margin-bottom: 34px; color: var(--muted-foreground); font: 500 10.5px 'Geist Mono', monospace; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* ---- Real styles, copied from apps/desktop/src/styles/ide-openrig.css ---- */
+  .ide-orp .ide-orp-ib { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--input); border-radius: 8px; font-size: 11.5px; color: var(--foreground); }
+  .ide-orp .ide-orp-ib.icon { width: 22px; height: 22px; padding: 0; justify-content: center; }
+  .ide-orp-sp { flex: 1; }
+  .ide-orp .ide-orp-lnk { font-size: 12px; color: var(--foreground); white-space: nowrap; }
+  .ide-orp-pill { flex: none; font-size: 11px; line-height: 16px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted-foreground); white-space: nowrap; }
+  .ide-orp-pill.run { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, transparent); }
+  .ide-orp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ide-orp-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
+  .ide-orp-card.off .ide-orp-comp { opacity: .55; }
+  .ide-orp-card-h { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .ide-orp-card-h .ide-orp-pill { flex: 0 6 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; font-size: 10.5px; }
+  .ide-orp .ide-orp-name { flex: 0 1 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-family: 'Geist Mono', monospace; font-size: 12.5px; }
+  .ide-orp .ide-orp-name b { font-weight: 500; }
+  .ide-orp-comp { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ide-orp-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); font-size: 11.5px; }
+  .ide-orp-card-f { display: flex; align-items: center; gap: 8px; margin-top: auto; font-size: 11.5px; color: var(--muted-foreground); }
+  .ide-orp-card-f .ide-orp-lnk { margin-left: auto; font-size: 11.5px; }
+  .logo { width: 11px; height: 11px; border-radius: 3px; background: #d97757; flex: none; }
+  .logo.cx { background: var(--foreground); border-radius: 50%; }
+  .ib-g { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- Real styles, from ide-rigs.css (dots and the background count) ---- */
+  .ide-rigs-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
+  .ide-rigs-dot.d-idle { background: var(--success); }
+  .ide-rigs-dot.d-work { background: var(--info); }
+  .ide-rigs-dot.d-off { background: none; border: 1.5px solid var(--muted-foreground); }
+  .ide-rigs-dot.d-bg { background: none; width: 9px; height: 9px; border: 1.5px solid var(--info); }
+  .ide-rigs-bgn { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; color: var(--info); }
+  .ide-rigs-bgn i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; }
+  /* NEW (#194 option A): the count in a card's header. Same mark, the meta font of the old view; the header's gap replaces its margin. */
+  .ide-orp-card-h .ide-rigs-bgn { flex: none; margin-right: 0; font: 11px 'Geist Mono', monospace; }
+
+  /* ---- Real styles, from ide-rig.css (the « Rig · nom » topology) ---- */
+  .ide-rig-block { border: 1px solid var(--border); border-radius: 9px; background: var(--card); font-size: 12.5px; color: var(--foreground); }
+  .ide-rig-head { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+  .ide-rig-head b { font-weight: 600; } .ide-rig-sub { color: var(--muted-foreground); font-size: 11.5px; }
+  .ide-rig-body { padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .ide-rig-canvas { position: relative; margin: 0 auto; }
+  .ide-rig-canvas > svg { position: absolute; inset: 0; pointer-events: none; }
+  .ide-rig-pod { position: absolute; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); font-weight: 500; white-space: nowrap; }
+  .ide-rig-link { fill: none; stroke: var(--ide-link-violet); stroke-width: 1.4; }
+  .ide-rig-arrow { fill: var(--muted-foreground); }
+  .ide-rig-block .ide-rig-node { position: absolute; display: flex; align-items: center; gap: 6px; padding: 4px 9px; width: 150px; height: 44px; background: var(--card); color: var(--foreground); border: 1.3px solid var(--border); border-radius: 7px; font-size: 11.5px; text-align: left; white-space: nowrap; overflow: hidden; }
+  .ide-rig-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .ide-rig-text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ide-rig-text small { color: var(--muted-foreground); font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
+  .ide-rig-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
+  .ide-rig-dot.d-idle { background: var(--success); }
+  .ide-rig-dot.d-work { background: var(--info); }
+  /* NEW (#194 option A): the background ring, same as .ide-rigs-dot.d-bg. */
+  .ide-rig-dot.d-bg { background: none; width: 9px; height: 9px; border: 1.5px solid var(--info); }
+
+  /* ---- Mockup only: the tooltip shown as it appears on hover ---- */
+  .tip { position: absolute; z-index: 2; font-family: 'Geist', system-ui, sans-serif; line-height: 16px; padding: 4px 8px; border-radius: 6px; background: #1c1b1a; color: #fafafa; font-size: 11.5px; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
+  .th-dark .tip { background: #f4f4f5; color: #18181b; }
+  .anchor { position: relative; }
+
+  /* ---- Notes ---- */
+  table { border-collapse: collapse; max-width: 1100px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 18px 7px 0; border-bottom: 1px solid #d3cfca; }
+  th { font-weight: 500; color: #55524e; }
+  code { font: 12px 'Geist Mono', monospace; }
+</style>
+</head>
+<body>
+<h1>OpenRig : travail en arrière-plan des sièges (#194, option A)</h1>
+<p class="cap">Complément de <code>ledge-openrig-new-request.html</code>. Le nouveau menu de la barre latérale n’a plus de ligne par siège : on reprend <b>les deux signes existants</b> (issue #1, <code>ledge-background-work.html</code>), sans nouveau dessin. Un siège est « en arrière-plan » quand il est disponible mais que des sous-agents ou une commande en arrière-plan travaillent encore.</p>
+
+<div id="out"></div>
+
+<h2>Comportement</h2>
+<table>
+  <tr><th>Où</th><th>Quoi</th><th>Textes FR / EN</th></tr>
+  <tr><td>Section Rigs, en-tête de la carte d’un rig en marche</td><td>Compteur <code>ide-rigs-bgn</code> (petit cercle bleu + nombre de sièges en arrière-plan), juste avant la pastille « en marche », après « système » pour le kernel. <b>Rien</b> quand le nombre vaut 0 ou que le rig est arrêté. Pas cliquable : le nom et « Ouvrir la vue Rig → » restent les actions.</td><td><code>title</code> et <code>aria-label</code> : clé existante <code>ide.rigsView.background</code> : « 2 en arrière-plan » / « 2 in the background »</td></tr>
+  <tr><td>Onglet « Rig · nom », nœud du siège dans la topologie</td><td>Le point vert « disponible » devient le cercle bleu <code>d-bg</code>. Dans <code>ide/rig/model.ts</code>, ne plus passer les nœuds par <code>idleForBg</code>. Ajouter la règle <code>.ide-rig-dot.d-bg</code>. Le nœud garde son clic (ouvre la session).</td><td><code>title</code> du nœud, mêmes textes que l’ancienne vue : <code>ide.rigsView.seatBgTip</code> « Disponible · 2 sous-agents au travail » / « Available · 2 subagents working » ; pour une commande, <code>side.bgTip.command</code>. Sans travail en arrière-plan : pas de <code>title</code>.</td></tr>
+  <tr><td>Point du rig</td><td>Inchangé : un siège en arrière-plan compte comme disponible pour le point du rig (comme avant).</td><td>—</td></tr>
+  <tr><td>Beaucoup de sièges</td><td>Le compteur est un nombre en chiffres, sans plafond. S’il manque de place, ce sont les pastilles qui se tronquent (<code>flex: 0 6 auto</code>, comme aujourd’hui), le compteur reste entier (<code>flex: none</code>).</td><td>—</td></tr>
+</table>
+
+<script>
+const T = {
+  fr: { sec: 'Rigs', run: 'en marche', stop: 'arrêté', sys: 'système', kern: 'Le rig d’OpenRig lui-même', open: 'Ouvrir la vue Rig →', seats: n => `${n} sièges`, bg: n => `${n} en arrière-plan`, tip: n => `Disponible · ${n} sous-agents au travail`, topo: 'Topologie', topoRun: 'en marche', perm: 'Auto' },
+  en: { sec: 'Rigs', run: 'running', stop: 'stopped', sys: 'system', kern: 'OpenRig’s own rig', open: 'Open the Rig view →', seats: n => `${n} seats`, bg: n => `${n} in the background`, tip: n => `Available · ${n} subagents working`, topo: 'Topology', topoRun: 'running', perm: 'Auto' }
+};
+const G = { restart: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', stop: 'M7 7h10v10H7z', start: 'M8 5l11 7-11 7z' };
+const ib = g => `<button class="ide-orp-ib icon"><svg class="ib-g" viewBox="0 0 24 24"><path d="${G[g]}"/></svg></button>`;
+const chip = (role, n, cx) => `<span class="ide-orp-chip"><i class="logo${cx ? ' cx' : ''}"></i><span>${role}${n > 1 ? ` ×${n}` : ''}</span></span>`;
+const card = (t, { name, dot, running = true, bg = 0, kernel = false, chips, seats, tipOn = false }) => `
+<article class="ide-orp-card${running ? '' : ' off'}">
+  <div class="ide-orp-card-h">
+    <i class="ide-rigs-dot d-${dot}"></i>
+    <button class="ide-orp-name"><b>${name}</b></button>
+    ${kernel ? `<span class="ide-orp-pill">${t.sys}</span>` : ''}
+    ${running && bg > 0 ? `<span class="ide-rigs-bgn anchor" title="${t.bg(bg)}" aria-label="${t.bg(bg)}"><i aria-hidden="true"></i>${bg}${tipOn ? `<span class="tip" style="top:-30px;left:-6px">${t.bg(bg)}</span>` : ''}</span>` : ''}
+    <span class="ide-orp-pill${running ? ' run' : ''}">${running ? t.run : t.stop}</span>
+    <span class="ide-orp-sp"></span>
+    ${running ? ib('restart') + ib('stop') : ib('start')}
+  </div>
+  <div class="ide-orp-comp">${chips}</div>
+  <div class="ide-orp-card-f"><span>${seats}</span><button class="ide-orp-lnk">${t.open}</button></div>
+</article>`;
+const node = (x, y, name, role, dot, tip, cx) => `<button class="ide-rig-node" style="left:${x}px;top:${y}px"${tip ? ` title="${tip}"` : ''}><i class="ide-rig-dot d-${dot}"></i><i class="logo${cx ? ' cx' : ''}"></i><span class="ide-rig-text"><b>${name}</b><small>${role}</small></span></button>`;
+let TOPO = 0;
+const topo = (t, showTip) => {
+  const W = 590, H = 196, id = `arr${TOPO++}`;
+  return `<section class="ide-rig-block">
+  <header class="ide-rig-head"><b>${t.topo}</b><span class="ide-rig-sub">${t.topoRun}</span></header>
+  <div class="ide-rig-body"><div class="ide-rig-canvas" style="width:${W}px;height:${H}px">
+    <svg width="${W}" height="${H}"><defs><marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ide-rig-arrow"/></marker></defs>
+      <path class="ide-rig-link" d="M190,62 C205,62 205,62 220,62" marker-end="url(#${id})"/>
+      <path class="ide-rig-link" d="M190,62 C205,62 205,134 220,134" marker-end="url(#${id})"/>
+      <path class="ide-rig-link" d="M370,62 C385,62 385,98 400,98" marker-end="url(#${id})"/>
+      <path class="ide-rig-link" d="M370,134 C385,134 385,98 400,98" marker-end="url(#${id})"/>
+    </svg>
+    <span class="ide-rig-pod" style="left:40px;top:8px">pilot</span><span class="ide-rig-pod" style="left:220px;top:8px">dev</span><span class="ide-rig-pod" style="left:400px;top:8px">review</span>
+    ${node(40, 40, 'lead', 'Lead', 'idle')}
+    ${node(220, 40, 'front', 'Dev front', 'bg', t.tip(2))}
+    ${node(220, 112, 'back', 'Dev back', 'work')}
+    ${node(400, 76, 'qa', 'Reviewer', 'idle', null, true)}
+    ${showTip ? `<span class="tip" style="left:140px;top:87px">${t.tip(2)}</span>` : ''}
+  </div></div>
+</section>`;
+};
+const theme = (cls, lang) => {
+  const t = T[lang];
+  const cards = [
+    card(t, { name: 'web', dot: 'work', bg: 2, chips: chip('Lead', 1) + chip('Dev', 2) + chip('Reviewer', 1, true), seats: `${t.seats(4)} · ${t.perm}`, tipOn: true }),
+    card(t, { name: 'kernel', dot: 'idle', kernel: true, bg: 1, chips: chip('Coordinateur', 1), seats: t.kern }),
+    card(t, { name: 'search', dot: 'idle', bg: 0, chips: chip('Lead', 1) + chip('Dev', 1), seats: `${t.seats(2)} · ${t.perm}` }),
+    card(t, { name: 'docs-site-refonte-2027', dot: 'off', running: false, chips: chip('Rédaction', 3), seats: t.seats(3) })
+  ].join('');
+  return `<div class="theme ${cls} ide-orp" lang="${lang}"><small>${cls === 'th-light' ? 'Clair' : 'Sombre'} · ${lang.toUpperCase()}</small>
+    <div class="ide-orp-cards">${cards}</div>
+    <div style="height:14px"></div>${topo(t, true)}</div>`;
+};
+document.getElementById('out').innerHTML = `
+<h2>1. Section Rigs : le compteur dans l’en-tête de la carte</h2>
+<p class="cap">« web » : 2 sièges en arrière-plan (infobulle au survol montrée). « kernel » : après « système ». « search » : 0, donc rien. Rig arrêté : rien. En dessous, l’onglet « Rig · web » : le siège <b>front</b> porte le cercle bleu, avec son infobulle ; <b>back</b> travaille (point bleu plein), <b>lead</b> et <b>qa</b> sont disponibles (point vert).</p>
+<div class="themes">${theme('th-light', 'fr')}${theme('th-dark', 'fr')}</div>
+<h2>2. Anglais</h2>
+<div class="themes">${theme('th-dark', 'en')}</div>`;
+</script>
+</body>
+</html>

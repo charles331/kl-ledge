@@ -8,10 +8,25 @@ Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
 ### Nouveautés
 
+- **« Nouvelle demande » sans connaître OpenRig.** Décris ce que tu veux en citant le projet : plus de projet ni de branche à choisir. « Mission » propose par défaut « Ledge choisit : une mission existante ou une nouvelle ». « Confier à » envoie la demande à Ledge, à l'équipe de la mission ou à un agent démarré que tu choisis dans une liste. « Résultat attendu » remplace « Fini quand ».
+- **Un seul menu OpenRig, dans la barre latérale.** L'état du daemon, ses boutons, les sections avec leurs compteurs et « Lancer un rig… » sont dans la barre latérale ; un clic ouvre la fenêtre OpenRig à la bonne section, qui garde toute sa largeur. La section Machines montre les demandes en attente de chaque machine.
 - **OpenRig › Missions garde le tableau court : les tâches livrées partent aux archives.** Cette nouveauté est arrivée dans la 0.82.2 sans y être annoncée ; la voici.
 - **« Masquer les livrées » retire toute la colonne Livré**, et les autres colonnes prennent sa place. Une mission dont toutes les tâches sont livrées ou annulées disparaît du tableau au lieu de laisser une bande vide. Ce choix est gardé pour chaque machine.
 - **Après un jour par défaut, une tâche livrée quitte la colonne Livré.** Le bouton « Archives », dans la barre du tableau, les range par jour (« Hier », « Dimanche 20 décembre »…), 50 à la fois avec « Plus anciennes ». Une ligne ouvre le tiroir de la carte, avec « Commenter » et « Relancer ».
 - **Le délai se règle en tête des archives** : 12 heures, 1 jour, 3 jours ou 1 semaine. Rien n'est effacé dans OpenRig, et une tâche archivée ne compte plus nulle part.
+
+### Améliorations
+
+- Le travail en arrière-plan des agents reste visible : un compteur sur la carte du rig dans OpenRig › Rigs, et un cercle bleu sur l'agent dans l'onglet du rig.
+- L'agent qui reçoit une demande sait si la mission reste à choisir, et ne voit plus de lignes « Projet » ou « Branche » vides.
+
+## 0.82.3 - 2026-12-22
+
+### Corrections
+
+- **Ledge Desktop ne plante plus en boucle quand la dictée est activée.** Le moteur de dictée de la 0.82 était compilé pour des processeurs avec AVX-512 : sur les autres, Ledge se fermait quelques secondes après chaque démarrage. Il fonctionne maintenant sur tout processeur avec AVX2. Si Ledge se ferme avant de se mettre à jour, installe cette version à la main.
+- **Sur un processeur trop ancien pour la dictée, Ledge ne lance plus le moteur.** La dictée est indisponible, le reste marche, et `%LOCALAPPDATA%\Ledge\voice.log` dit ce qui manque au processeur.
+- **Le daemon d'OpenRig ne s'arrête plus avec Ledge.** Il a son propre service : une mise à jour ou un redémarrage de Ledge ne coupe plus tes équipes, et elles reviennent après un redémarrage de WSL.
 
 ## 0.82.2 - 2026-12-22
 

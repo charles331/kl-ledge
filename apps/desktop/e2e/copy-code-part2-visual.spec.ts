@@ -1,12 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
-import type { HumanAsk, HumanChannel, Session, ThreadItem } from '@ledge/protocol';
+import type { BoardCard, HumanAsk, HumanChannel, OpenRigState, Session, ThreadItem } from '@ledge/protocol';
 import { test, expect } from './fixtures';
 import { fakeDaemon, session } from './daemon';
 import { at } from './thread';
 
 // Visual review of docs/mockups/ledge-thread-copy-code.html, part 2 (issue #71): the copy button on a rig's question card
-// (Rigs › Demandes, a first line wider than the card) and in the reader beside the thread (a document, then the plan), in dark
-// and light. LEDGE_VISUAL=1 LEDGE_SHOTS=<dir> pnpm exec playwright test e2e/copy-code-part2-visual.spec.ts
+// (a first line wider than the card) and in the reader beside the thread (a document, then the plan), in dark and light. Since #194
+// the question card shows in its card's drawer, OpenRig › Missions (the Rigs view's « Demandes » block is gone). LEDGE_VISUAL=1 LEDGE_SHOTS=<dir> pnpm exec playwright test e2e/copy-code-part2-visual.spec.ts
 test.skip(!process.env.LEDGE_VISUAL, 'set LEDGE_VISUAL=1 to capture the copy button of the question card and the reader');
 test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
 test.setTimeout(90_000);
@@ -21,6 +21,12 @@ const ASK = { id: 'qitem-port', kind: 'decision', alert: false, priority: 'routi
   body: 'Le relais local écoute sur 8787, déjà pris. Pour le déplacer :\n\n```sh\n' + PORT + '\n```',
   detail: 'Pour vérifier ensuite :\n\n```sh\nledge relay status\n```',
   questions: [{ id: 'q', question: 'Je passe à 8790 ?', options: [{ id: 'move', label: 'Passer à 8790', recommended: true }, { id: 'keep', label: 'Garder 8787', recommended: false }], answer: null }] } as HumanAsk;
+/** The board's one card, which carries the question (openrig-board.spec.ts has the full board). */
+const CARDS: BoardCard[] = [{ id: 'k-port', column: 'mine', kind: 'question', since: NOW, title: 'Port du relais local', asks: ['qitem-port'], updates: 0,
+  holder: { seat: 'dev-back@ledge-dev' }, waitsOn: { kind: 'question', text: 'Je passe à 8790 ?', qitemId: 'qitem-port' } }];
+const BOARD = { board: { openrig: 'ok' as const, gate: { state: 'ready' as const, isDefault: true, appAnswers: true, lastEventAt: NOW },
+  coordinator: { seat: 'coord-agent@ledge', state: 'ready' as const, activity: 'idle' as const, handling: 0 }, missions: [], cards: CARDS } };
+const RUNNING: OpenRigState = { installed: true, version: '0.8.1', daemon: { state: 'running', pid: 1, port: 7433 }, kernel: { state: 'ready' }, at: NOW, rigs: [] };
 const READY: HumanChannel = { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' }, slack: false };
 
 const DOC = '# Relais local\n\nLe relais écoute sur un port de la machine.\n\n## Le déplacer\n\n```sh\n' + PORT + '\n```\n\nPuis vérifier :\n\n```sh\nledge relay status\n```\n';
@@ -39,8 +45,8 @@ async function boot(page: Page, theme: 'dark' | 'light'): Promise<void> {
   await page.addInitScript(([t, w]) => { try {
     localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t!); localStorage.setItem('ledge.ide.workspace', w!);
   } catch { /* ignore */ } }, [theme, JSON.stringify(JSON.stringify(WORKSPACE))]);
-  await fakeDaemon(page, [PIA], { daemon: { version: '0.74.0', install: 'npm', systemd: true, openrigAsks: true } as never,
-    asks: { channel: READY, asks: [ASK] }, threads: { pia: THREAD }, documents: { 'docs/relay.md': DOC } });
+  await fakeDaemon(page, [PIA], { daemon: { version: '0.81.0', install: 'npm', systemd: true, openrig: true, openrigAsks: true, openrigBoard: true } as never,
+    openrig: RUNNING, board: BOARD, asks: { channel: READY, asks: [ASK] }, threads: { pia: THREAD }, documents: { 'docs/relay.md': DOC } });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
@@ -55,9 +61,14 @@ const endGap = (frame: Locator) => frame.evaluate(f => {
 
 for (const theme of ['dark', 'light'] as const) {
   test(`question card — ${theme}`, async ({ page }) => {
+    // The drawer is up to 620 px wide: at 1280 px the first line fits. A narrower window (Desktop opens down to 640 px) makes it wider
+    // than the card again, the case this test is about.
+    await page.setViewportSize({ width: 760, height: 900 });
     await boot(page, theme);
     await page.getByRole('navigation', { name: /activité|Activity/ }).getByRole('button', { name: /^(Rigs OpenRig|OpenRig rigs)$/ }).click();
-    const card = page.locator('.ide-rigs-req-card[data-ask="qitem-port"]');
+    await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Missions/ }).click();
+    await page.locator('.orb .kc').filter({ hasText: 'Port du relais local' }).click();
+    const card = page.locator('.orb-drawer .orb-ask');
     await expect(card).toBeVisible({ timeout: 20_000 });
     const more = card.getByRole('button', { name: 'Tout lire' });
     if (await more.count()) await more.click();
@@ -67,6 +78,7 @@ for (const theme of ['dark', 'light'] as const) {
     await card.scrollIntoViewIfNeeded();
     await card.screenshot({ path: shot(`ask-rest-${theme}.png`) });
     const wide = frames.nth(0);
+    expect(await wide.evaluate(f => { const pre = f.querySelector('pre')!; return pre.scrollWidth - pre.clientWidth; })).toBeGreaterThan(20);
     const button = wide.getByRole('button', { name: 'Copier le code' });
     const before = await button.boundingBox();
     await wide.screenshot({ path: shot(`ask-block-start-${theme}.png`) });

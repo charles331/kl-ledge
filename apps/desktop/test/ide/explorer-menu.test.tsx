@@ -18,7 +18,7 @@ const daemons: Daemon[] = [];
 beforeEach(() => { localStorage.clear(); localStorage.setItem('desktop.lang', 'fr'); });
 afterEach(async () => { cleanup(); for (const d of daemons.splice(0)) await d.close(); saveOpenSession('active'); localStorage.clear(); });
 
-/** `seat`: Pim, a seat of the rig ledge-dev (the rigs view lists it, not the tree). */
+/** `seat`: Pim, a seat of the rig ledge-dev (the atelier shows it, not the tree). */
 async function mount({ seat = false, broadcast = false, extra = [] }: { seat?: boolean; broadcast?: boolean; extra?: Session[] } = {}) {
   await Promise.all([loadWorkspace(), loadSettings(), loadIde()]);
   seedAtelier();
@@ -47,10 +47,9 @@ async function mount({ seat = false, broadcast = false, extra = [] }: { seat?: b
 
 const stored = (): Workspace => JSON.parse(JSON.parse(localStorage.getItem('ledge.ide.workspace')!)) as Workspace;
 const refs = (w: Workspace) => w.groups.map(g => g.tabs.map(t => `${t.kind}:${t.ref.replace(/^local:/, '').replace(/^agent:local:/, 'agent:')}`));
-/** The rigs view of the explorer, where the seats are. */
-async function rigsView(side: ReturnType<typeof within>) {
-  fireEvent.click(screen.getByRole('button', { name: 'Rigs OpenRig' }));
-  return within(await screen.findByRole('complementary', { name: 'Rigs' })).findByRole('button', { name: /^Pim/ });
+/** A seat in the atelier: since #194 the sidebar's OpenRig view is the window's menu and lists no seat. */
+async function rigsView(_side: ReturnType<typeof within>) {
+  return screen.findByRole('button', { name: /^Pim,/ });
 }
 const menu = () => within(screen.getByRole('menu'));
 const labels = () => menu().getAllByRole('menuitem').map(i => i.getAttribute('aria-label'));
@@ -159,12 +158,6 @@ describe('Ctrl+click and « Ouvrir une session »', () => {
     fireEvent.click(tree.getByRole('button', { name: /^Nova/ }), { ctrlKey: true });
     await waitFor(() => expect(refs(stored())).toEqual([['atelier:main'], ['session:nova']]));
     expect(row(/^Nova/)).not.toHaveClass('picked');
-  });
-
-  it('⌘+click on a seat of the rigs view opens it on the right', async () => {
-    const { side } = await mount({ seat: true });
-    fireEvent.click(await rigsView(side), { metaKey: true });
-    await waitFor(() => expect(refs(stored())).toEqual([['atelier:main'], ['seat:pim']]));
   });
 
   it('Ctrl+click on a seat of the atelier opens it on the right', async () => {

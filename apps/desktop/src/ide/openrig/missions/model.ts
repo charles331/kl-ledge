@@ -1,4 +1,4 @@
-import type { BoardCard, BoardColumn, BoardKind, HumanAsk } from '@ledge/protocol';
+import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigState } from '@ledge/protocol';
 
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, lanes, what a card offers. */
 
@@ -92,3 +92,16 @@ export function gesturesOf(card: BoardCard, cards: readonly BoardCard[]): Gestur
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;
+
+/**
+ * The seats « Un agent précis » offers (#194): the machine's started seats, rig by rig then by name, kept by the same test as the
+ * daemon's `seatRunning`, so a seat listed here is one the request is not refused for.
+ */
+export function runningSeats(state: OpenRigState | null): string[] {
+  const seats = new Set<string>();
+  for (const r of state?.rigs ?? []) for (const n of r.nodes) {
+    if (n.session && !n.stopped && n.lifecycleState !== 'stopped' && n.sessionStatus !== 'stopped') seats.add(n.session);
+  }
+  const rigOf = (s: string) => s.slice(s.indexOf('@') + 1);
+  return [...seats].sort((a, b) => rigOf(a).localeCompare(rigOf(b)) || a.localeCompare(b));
+}

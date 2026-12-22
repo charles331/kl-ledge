@@ -4,7 +4,8 @@ import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { RIG_7A } from './openrig-fixtures';
 
-// The « Rig · name » tab (lot 7c, docs/mockups/ledge-ide-rigs.html `topoPage`): opened from the Rigs view, restored after a reload.
+// The « Rig · name » tab (lot 7c, docs/mockups/ledge-ide-rigs.html `topoPage`): opened from a card of the OpenRig window's Rigs section
+// (#194: the sidebar's OpenRig menu leads there), restored after a reload.
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
 
 const seat = (logicalId: string, runtime: string) => ({ logicalId, session: `${logicalId.replace('.', '-')}@ledge-survey`, runtime, model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 });
@@ -15,7 +16,9 @@ const state = {
 };
 const sessions = [session('otto')];
 const rigsButton = (page: Page) => page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' });
-const view = (page: Page) => page.getByRole('complementary', { name: 'Rigs' });
+/** The sidebar's OpenRig menu, and the OpenRig window's Rigs section with one card per rig. */
+const menu = (page: Page) => page.getByRole('navigation', { name: 'OpenRig sections' });
+const rigCard = (page: Page, name: string) => page.locator('.ide-orp').getByRole('region', { name: 'Rigs' }).getByRole('article', { name, exact: true });
 const tab = (page: Page) => page.locator('.dv-tab').filter({ hasText: 'Rig · ledge-survey' });
 const page$ = (page: Page) => page.locator('.ide-rig');
 
@@ -42,16 +45,21 @@ async function boot(page: Page, opts: { layout?: object; graph?: RigGraph; state
   await page.goto('/');
   return daemon;
 }
-const openSurvey = async (page: Page) => {
+const openRigs = async (page: Page) => {
   await rigsButton(page).click();
-  await view(page).locator('.ide-rigs-row').filter({ hasText: 'ledge-survey' }).getByRole('button', { name: 'ledge-survey', exact: true }).click();
+  await menu(page).getByRole('button', { name: /^Rigs/ }).click();
+};
+const openSurvey = async (page: Page) => {
+  await openRigs(page);
+  await rigCard(page, 'ledge-survey').getByRole('button', { name: 'ledge-survey', exact: true }).click();
 };
 
 test('a rig opens in a « Rig · ledge-survey » tab: header, topology, settings and queue; Stop asks under the header', async ({ page }) => {
   await boot(page);
   await openSurvey(page);
   await expect(tab(page)).toBeVisible();
-  await expect(view(page).locator('.ide-rigs-row.sel')).toContainText('ledge-survey');
+  // A Rig tab in front is no OpenRig tab: the menu rings no section.
+  await expect(menu(page).locator('[aria-current="page"]')).toHaveCount(0);
   const p = page$(page);
   await expect(p.getByRole('heading', { name: 'ledge-survey' })).toBeVisible();
   await expect(p.locator('.ide-rig-node')).toHaveCount(2);
@@ -65,7 +73,7 @@ test('a rig opens in a « Rig · ledge-survey » tab: header, topology, settings
   await expect(conf).toContainText('rig down ledge-survey');
 });
 
-test('one column: the topology on top, the settings and the queue under it; a seat says its role in the Rigs view (the user, 2026-11-09)', async ({ page }) => {
+test('one column: the topology on top, the settings and the queue under it; a seat says its role in the topology (the user, 2026-11-09)', async ({ page }) => {
   test.setTimeout(90_000);
   const bix = session('bix', { name: 'Bix', rig: { seat: 'dev-build@ledge-survey', name: 'ledge-survey', role: 'dev.build' } });
   await boot(page, { sessions: [session('otto'), bix] });
@@ -76,24 +84,25 @@ test('one column: the topology on top, the settings and the queue under it; a se
   expect(side.y).toBeGreaterThanOrEqual(topo.y + topo.height - 1);
   expect(Math.abs(side.x - topo.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(side.width - topo.width)).toBeLessThanOrEqual(1);
-  // Under the rig (opening its tab unfolded it), Bix's row: its name, then its role; a seat with no session is already named by its role.
-  const row = view(page).locator('.ide-rigs-row.seat').filter({ hasText: 'Bix' });
-  await expect(row.locator('.ide-rigs-role')).toHaveText('dev.build');
-  await expect(view(page).locator('.ide-rigs-row.seat.off')).toHaveText('dev.review');
+  // Bix's seat (it was a row of the old sidebar, #194): its name, then its role in the rig; a seat with no session is named by its
+  // logical id.
+  const bixNode = p.getByRole('button', { name: 'Bix, implementer' });
+  await expect(bixNode.locator('b')).toHaveText('Bix');
+  await expect(bixNode.locator('small')).toHaveText('implementer');
+  await expect(p.locator('.ide-rig-node.dim b')).toHaveText('dev.review');
   // − / +: the same square, the glyph at its centre.
   const minus = p.getByRole('button', { name: /^One seat fewer/ }).first(), plus = p.getByRole('button', { name: /^One more seat/ }).first();
   const centred = (b: typeof minus) => b.evaluate(el => { const r = el.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(el); const g = range.getBoundingClientRect(); return Math.abs((g.left + g.right) / 2 - (r.left + r.right) / 2); });
   for (const b of [minus, plus]) { expect((await b.boundingBox())!.width).toBe(22); expect(await centred(b)).toBeLessThanOrEqual(1); }
   await p.locator('.ide-rig-step').first().screenshot({ path: 'e2e/.results/rig-step.png' });
-  await view(page).screenshot({ path: 'e2e/.results/rig-roles-sidebar.png' });
   await page.screenshot({ path: 'e2e/.results/rig-one-column.png' });
 });
 
 test('the kernel offers « Talk to the operator »', async ({ page }) => {
   await boot(page);
-  await rigsButton(page).click();
-  // Under Kernel, its row is « Operations » (the user, 2026-11-09); it opens the kernel's Rig tab.
-  await view(page).locator('.ide-rigs-row[data-target="kernel"]').getByRole('button', { name: 'Operations', exact: true }).click();
+  await openRigs(page);
+  // The kernel's card in the Rigs section opens the kernel's Rig tab.
+  await rigCard(page, 'kernel').getByRole('button', { name: 'kernel', exact: true }).click();
   await expect(page.locator('.dv-tab').filter({ hasText: 'Rig · kernel' })).toBeVisible();
   await expect(page$(page).getByRole('button', { name: 'Talk to the operator' })).toBeVisible();
 });

@@ -191,6 +191,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: '. -> ../t'
+          # whisper-rs-sys does not rebuild when a GGML_* variable changes: this key leaves behind the caches that hold a
+          # whisper.cpp compiled for the runner's own CPU.
+          key: ggml-portable
       # The dictation engine (whisper.cpp through whisper-rs-sys, `engine` feature of crates/ledge-voice) compiles its
       # Vulkan shaders with the SDK's glslc. Pinned: whisper-rs-sys 0.15.0's shaders fail to build with the SDK 1.4.370's
       # stricter optimizer ("RoundingModeRTE execution mode must not be specified multiple times"); 1.4.341.1 builds them.
@@ -228,6 +231,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build
         working-directory: apps/desktop
+      # A whisper.cpp compiled for the runner's own CPU (AVX-512) crashes Ledge on PCs without it (.cargo/config.toml).
+      - name: Check the dictation engine is not tied to the runner's CPU
+        run: |
+          # Searched for, as the layout of Cargo's build folder changes between versions. Only ggml's own caches name GGML_NATIVE.
+          $caches = @(Get-ChildItem $env:CARGO_TARGET_DIR -Recurse -Filter CMakeCache.txt -ErrorAction SilentlyContinue |
+            Where-Object { Select-String -LiteralPath $_.FullName -Pattern '^GGML_NATIVE:' -Quiet } | ForEach-Object FullName)
+          if (-not $caches) { throw "no CMakeCache.txt of ggml found under $env:CARGO_TARGET_DIR" }
+          foreach ($cache in $caches) {
+            if (-not (Select-String -LiteralPath $cache -Pattern '^GGML_NATIVE:\w+=OFF$' -Quiet)) { throw "GGML_NATIVE is not OFF in $cache" }
+            if (Select-String -LiteralPath $cache -Pattern '^GGML_AVX512\w*:\w+=ON$' -Quiet) { throw "AVX-512 is on in $cache" }
+          }
+          "ggml built for a generic x64 CPU with AVX2"
       # Ledge must start on a PC without Vulkan and without the Visual C++ redistributable: the Vulkan loader is only
       # delay-loaded (apps/desktop/src-tauri/build.rs), and the C and C++ runtimes are linked in (.cargo/config.toml),
       # leaving only the UCRT, which is part of Windows.

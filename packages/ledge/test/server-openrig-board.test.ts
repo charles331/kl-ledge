@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage } from '@ledge/protocol';
-import { createRequests, requestBody } from '../src/daemon/openrigRequests.js';
+import { createRequests, MISSION_TO_CHOOSE, requestBody } from '../src/daemon/openrigRequests.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import type { BoardWatch } from '../src/daemon/boardNotices.js';
@@ -63,7 +63,7 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     const out = await svc.request(req({ project: 'kl-ledge/hold', branch: 'main', doneWhen: 'les tests passent' }));
     expect(out).toEqual({ ok: true, qitemId: 'qitem-ledge-req-abcd1234', wake: 'verified' });
     expect(calls).toEqual([['queue', 'create', '--source', PERSON, '--destination', COORD, '--id', 'qitem-ledge-req-abcd1234', '--summary', 'Ajouter l\'export CSV',
-      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nFini quand : les tests passent',
+      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nRésultat attendu : les tests passent\n' + MISSION_TO_CHOOSE,
       '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--priority', 'routine', '--verify', '--json']]);
   });
 
@@ -274,6 +274,63 @@ async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: Mobil
   return { srv, c, ...b, gate: g };
 }
 const of = <T extends ServerMessage['type']>(got: ServerMessage[], type: T) => got.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
+
+describe('#194 a request without project or branch reaches the right seat, in each « Confier à »', () => {
+  const rows: Row[] = [row('m-new', LEAD, 'dev-front@ledge-dev', 'pending', '11:00', { tags: ['mission:site'] })];
+  const setup = () => {
+    const r = fakeRun(), f = fakeRig({ rows });
+    return { ...r, svc: createRequests({ state: async () => WITH_COORD, run: r.run, http: f.http }) };
+  };
+  const arg = (a: string[], flag: string) => (a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined);
+  const text = 'Dans kl-ledge/hold, ajouter l\'export CSV';
+
+  it('to Ledge with no mission: the coordinator, the words, « Résultat attendu », the mission left to choose; no project tag, no --mission', async () => {
+    const { svc, calls } = setup();
+    expect(await svc.request(req({ text, doneWhen: 'le bouton exporte un CSV', mission: null }))).toMatchObject({ ok: true });
+    const a = calls[0]!;
+    expect(arg(a, '--destination')).toBe(COORD);
+    expect(arg(a, '--body')).toBe(`${text}\n\nRésultat attendu : le bouton exporte un CSV\n${MISSION_TO_CHOOSE}`);
+    expect(arg(a, '--tags')).toBe('ledge-request,ask-before-team');
+    expect(a).not.toContain('--mission');
+  });
+
+  it('to Ledge with a chosen mission: filed under it, no mission line', async () => {
+    const { svc, calls } = setup();
+    await svc.request(req({ text, mission: 'site' }));
+    expect(arg(calls[0]!, '--mission')).toBe('site');
+    expect(arg(calls[0]!, '--body')).toBe(text);
+  });
+
+  it('to a mission\'s team: its lead, filed under the mission, no mission line', async () => {
+    const { svc, calls } = setup();
+    expect(await svc.request(req({ text, target: { kind: 'mission', id: 'site' }, mission: null, askBeforeTeam: false }))).toMatchObject({ ok: true });
+    const a = calls[0]!;
+    expect(arg(a, '--destination')).toBe('dev-front@ledge-dev');
+    expect(arg(a, '--mission')).toBe('site');
+    expect(arg(a, '--body')).toBe(text);
+    expect(arg(a, '--tags')).toBe('ledge-request');
+  });
+
+  it('to a seat with no mission: that seat, and no mission line (only the coordinator attaches a request to a mission)', async () => {
+    const { svc, calls } = setup();
+    expect(await svc.request(req({ text, target: { kind: 'seat', seat: LEAD }, mission: null, askBeforeTeam: false, doneWhen: '  ' }))).toMatchObject({ ok: true });
+    const a = calls[0]!;
+    expect(arg(a, '--destination')).toBe(LEAD);
+    expect(arg(a, '--body')).toBe(text);
+    expect(arg(a, '--body')).not.toContain('Mission :');
+    expect(arg(a, '--tags')).toBe('ledge-request');
+    expect(a).not.toContain('--mission');
+  });
+
+  it('an older client still sending project and branch: both lines and the project tag, as before', async () => {
+    const { svc, calls } = setup();
+    await svc.request(req({ text, project: 'kl-ledge/hold', branch: 'main', target: { kind: 'mission', id: 'site' } }));
+    const a = calls[0]!;
+    expect(arg(a, '--body')).toBe(`${text}\n\nProjet : kl-ledge/hold\nBranche : main`);
+    expect(arg(a, '--tags')).toBe('ledge-request,project:kl-ledge/hold,ask-before-team');
+    expect(requestBody({ text: 'x', project: ' ', branch: '' })).toBe('x');
+  });
+});
 
 describe('#162 the server', () => {
   it('says daemon.openrigBoard; openrig.board answers the board with the gate, then pushes it when it changes, only to who asked', async () => {

@@ -1,40 +1,24 @@
 # Runs the Playwright e2e of the web apps on a GitHub runner (#96, point 11).
-# The island's suite is short and green, so it runs on every pull request and push to main that can change it.
-# Desktop's and the phone's suites are long (about 6 and 8 minutes a job) and the phone's WebKit run is not yet green,
-# so both run only when started by hand.
+# Each app's suite runs on the pull requests that can change what it sees (scripts/e2e-changes.mjs reads that from the changed
+# files and the workspace's dependencies), every night on main, and when started by hand. A push to main runs the island's short
+# suite as before; Desktop's and the phone's (about 6 and 8 minutes a job) wait for the night. When the night's run fails, the
+# « E2E rouge sur main » issue is opened, or commented on if it is already open, with the failed tests (scripts/e2e-issue.mjs).
 # No check is required by the repository: whether a red run blocks a merge stays the owner's setting.
 name: E2E
 
 on:
   workflow_dispatch:
+  schedule:
+    # Every night at 02:37 UTC, on main (the default branch).
+    - cron: '37 2 * * *'
   pull_request:
-    paths:
-      - 'apps/overlay/**'
-      - 'packages/ui/**'
-      - 'packages/fleet/**'
-      - 'packages/protocol/**'
-      - 'scripts/e2e-port.ts'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'package.json'
-      - '.github/workflows/e2e.yml'
   push:
     branches: [main]
-    paths:
-      - 'apps/overlay/**'
-      - 'packages/ui/**'
-      - 'packages/fleet/**'
-      - 'packages/protocol/**'
-      - 'scripts/e2e-port.ts'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'package.json'
-      - '.github/workflows/e2e.yml'
 
-# A newer push to the same pull request or branch makes the older run pointless.
+# A newer push to the same pull request or branch makes the older run pointless; the night's run is never cut short by a push.
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: e2e-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -44,7 +28,41 @@ env:
   PLAYWRIGHT_HTML_OPEN: never
 
 jobs:
+  # Which suites this run needs: the ones a pull request's changes reach, the island's on a push to main, all of them at night or
+  # by hand.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      island: ${{ steps.pick.outputs.island }}
+      desktop: ${{ steps.pick.outputs.desktop }}
+      phone: ${{ steps.pick.outputs.phone }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request)
+              git diff --name-only "$BASE...$HEAD" | node scripts/e2e-changes.mjs | tee -a "$GITHUB_OUTPUT" ;;
+            push)
+              # A push whose previous head is unknown counts as touching everything.
+              { git diff --name-only "$BEFORE" "$AFTER" 2>/dev/null || echo package.json; } | node scripts/e2e-changes.mjs | grep '^island=' | tee -a "$GITHUB_OUTPUT"
+              printf 'desktop=false\nphone=false\n' | tee -a "$GITHUB_OUTPUT" ;;
+            *)
+              printf 'island=true\ndesktop=true\nphone=true\n' | tee -a "$GITHUB_OUTPUT" ;;
+          esac
+
   island:
+    needs: changes
+    if: needs.changes.outputs.island == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -57,7 +75,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter overlay exec playwright install --with-deps chromium
       # Retries let a test that passes on its second try show as flaky rather than fail the run.
-      - run: pnpm --filter overlay exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html
+      - run: pnpm --filter overlay exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: e2e-results.json
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -66,9 +86,18 @@ jobs:
             apps/overlay/playwright-report
             apps/overlay/e2e/.results
           retention-days: 14
+      # The failed tests' list, for the night's issue.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-json-island
+          path: apps/overlay/e2e-results.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   desktop:
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -85,7 +114,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter desktop exec playwright install --with-deps chromium
-      - run: pnpm --filter desktop exec playwright test --shard=${{ matrix.shard }}/3 --retries=2 --trace=retain-on-failure --reporter=list,html
+      - run: pnpm --filter desktop exec playwright test --shard=${{ matrix.shard }}/3 --retries=2 --trace=retain-on-failure --reporter=list,html,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: e2e-results.json
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -94,9 +125,17 @@ jobs:
             apps/desktop/playwright-report
             apps/desktop/e2e/.results
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-json-desktop-${{ matrix.shard }}
+          path: apps/desktop/e2e-results.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   phone:
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.phone == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -111,7 +150,9 @@ jobs:
       - run: pnpm --filter @ledge/mobile build
       # WebKit stands in for the iPhone; the specs skip it only where it is not installed.
       - run: pnpm --filter @ledge/mobile exec playwright install --with-deps chromium webkit
-      - run: pnpm --filter @ledge/mobile exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html
+      - run: pnpm --filter @ledge/mobile exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: e2e-results.json
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -120,3 +161,46 @@ jobs:
             apps/mobile/playwright-report
             apps/mobile/test-results
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-json-phone
+          path: apps/mobile/e2e-results.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A red night opens the « E2E rouge sur main » issue, or comments on the open one. Started by hand, the same text only goes in
+  # the run's summary. The issue lists tests only, never a log line: no machine name or personal detail.
+  report:
+    needs: [island, desktop, phone]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-json-*
+          path: e2e-json
+      - name: The issue's text
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: node scripts/e2e-issue.mjs e2e-json | tee "$RUNNER_TEMP/e2e-issue.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or comment on the issue
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: E2E rouge sur main
+        run: |
+          n="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file "$RUNNER_TEMP/e2e-issue.md"
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/e2e-issue.md"
+          fi

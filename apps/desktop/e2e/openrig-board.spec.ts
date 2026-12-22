@@ -9,28 +9,34 @@ import { BOARD, BOARD_ASKS, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHI
 // `SHOTS=<dir>` writes zoomed captures there (light and dark).
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', deviceScaleFactor: 2 });
 
-const state = {
-  installed: true, version: '0.8.1', daemon: { state: 'running' as const, pid: 1, port: 7433 }, kernel: { state: 'ready' as const }, at: new Date().toISOString(), rigs: []
-} as unknown as OpenRigState;
+const node = (logicalId: string, session: string, stopped = false) => ({ logicalId, session, runtime: 'claude-code', model: null, sessionStatus: stopped ? 'stopped' : 'running',
+  lifecycleState: stopped ? 'stopped' : 'running', activity: 'idle', stopped, work: 0 });
+/** One running rig whose two started seats « Un agent précis » offers (#194); its stopped seat is not offered. */
+const hold = { id: '1', name: 'hold-dev', status: 'running', lifecycleState: 'running', seats: 3, running: 2, attention: 0, uptime: '1h', snapshot: null,
+  nodes: [node('orch.lead', 'orch-lead@hold-dev'), node('dev.build', 'dev-build@hold-dev'), node('qa.review', 'qa@hold-dev', true)] };
+const stateOf = (rigs: unknown[]) => ({
+  installed: true, version: '0.8.1', daemon: { state: 'running' as const, pid: 1, port: 7433 }, kernel: { state: 'ready' as const }, at: new Date().toISOString(), rigs
+} as unknown as OpenRigState);
 const DAEMON = { version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigRig: true, ping: true };
 const orp = (page: Page) => page.locator('.ide-orp');
+/** The sidebar's OpenRig menu (#194: the OpenRig window's former rail). */
+const menu = (page: Page) => page.getByRole('navigation', { name: 'Sections d’OpenRig' });
 const board = (page: Page) => page.locator('.orb');
 const drawer = (page: Page) => page.locator('.orb-drawer');
 const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter({ has: page.locator('.kc-t', { hasText: title }) });
 
-async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; archive?: boolean; refuseDelay?: 'not_saved' } = {}) {
+async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved' } = {}) {
   await seedAtelier(page);
   await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
   const daemon = await fakeDaemon(page, [session('otto')], {
-    projects: twoProjects, openrig: state, machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
+    projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
     asks: { channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
     board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS },
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: /Rigs/ }).first().click();
-  await page.getByRole('complementary', { name: 'Rigs' }).getByRole('button', { name: 'Daemon', exact: true }).click();
-  await orp(page).getByRole('navigation').getByRole('button', { name: /^Missions/ }).click();
+  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+  await menu(page).getByRole('button', { name: /^Missions/ }).click();
   await expect(board(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return daemon;
@@ -80,7 +86,8 @@ for (const size of [{ width: 820, height: 580 }, { width: 1280, height: 720 }, {
 for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: the board, a card per kind, the « À toi » count`, async ({ page }) => {
     await boot(page, { theme });
-    await expect(orp(page).getByRole('navigation').getByRole('button', { name: /^Missions/ })).toHaveText(/Missions\s*3/);
+    await expect(menu(page).getByRole('button', { name: /^Missions/ })).toHaveText(/Missions\s*3/);
+    await expect(menu(page).getByRole('button', { name: /^Missions/ })).toHaveAttribute('aria-current', 'page');
     await expect(board(page).getByRole('columnheader')).toHaveText([/^À toi/, /^En attente/, /^En cours/, /^Livré/]);
     await expect(board(page).getByRole('rowheader').first()).toHaveText(/^Coordinateur/);
     await expect(cardOf(page, 'Doc d’installation à jour')).toHaveClass(/stalled/);
@@ -155,14 +162,25 @@ for (const theme of ['dark', 'light'] as const) {
     const daemon = await boot(page, { theme });
     await board(page).getByRole('button', { name: '+ Nouvelle demande' }).click();
     const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
-    await expect(dialog).toContainText('part de ledge@external vers coord-agent@ledge');
-    await dialog.getByRole('textbox', { name: 'Ce que tu veux' }).fill('Ajouter l’export CSV des rapports dans Hold, avec le même filtre de dates que l’écran.');
-    await dialog.getByRole('textbox', { name: 'Projet' }).fill('kl-ledge/hold');
-    await dialog.getByRole('textbox', { name: 'Branche de départ' }).fill('main');
+    // No project nor branch any more: Ledge reads the project in the request.
+    await expect(dialog.getByRole('textbox', { name: 'Projet' })).toHaveCount(0);
+    await expect(dialog.getByRole('textbox', { name: 'Branche de départ' })).toHaveCount(0);
+    await expect(dialog.getByRole('combobox', { name: 'Mission' })).toHaveValue('');
+    const to = dialog.getByRole('radiogroup', { name: 'Confier à' });
+    await expect(to.getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+    await expect(to.getByRole('radio', { name: /^L’équipe de la mission/ })).toBeDisabled();
+    await expect(dialog.getByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toBeChecked();
+    await expect(dialog.getByRole('radiogroup', { name: 'Urgence' }).getByRole('radio', { name: 'Normale' })).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.locator('.orb-dlg-f')).toContainText('Envoyée à coord-agent@ledge');
+    await dialog.getByRole('textbox', { name: 'Demande' }).fill('Ajouter l’export CSV des rapports dans kl-ledge/hold, avec le même filtre de dates que l’écran.');
+    await dialog.getByRole('textbox', { name: 'Résultat attendu' }).fill('L’export s’ouvre dans Excel');
     await shot(page, dialog, `dialog-${theme}`);
     await dialog.getByRole('button', { name: 'Envoyer' }).click();
     await expect(dialog).toHaveCount(0);
-    expect(daemon.received.filter(m => m.type === 'openrig.request')).toEqual([expect.objectContaining({ target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true, project: 'kl-ledge/hold', branch: 'main' })]);
+    const sent = daemon.received.filter(m => m.type === 'openrig.request');
+    expect(sent).toEqual([expect.objectContaining({ target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true, mission: null, doneWhen: 'L’export s’ouvre dans Excel' })]);
+    expect(sent[0]).not.toHaveProperty('project');
+    expect(sent[0]).not.toHaveProperty('branch');
   });
 
   test(`${theme}: the gate card — connect, then restart through the daemon's confirmation`, async ({ page }) => {
@@ -185,6 +203,61 @@ for (const theme of ['dark', 'light'] as const) {
     expect(daemon.received.filter(m => m.type === 'openrig.act')).toEqual([]);
   });
 }
+
+// #194: « Confier à » beyond Ledge — the chosen mission's team, one started seat, and no seat at all.
+test('« Nouvelle demande » to the mission\'s team: the radio waits for a mission, the footer names its lead', async ({ page }) => {
+  const daemon = await boot(page);
+  await board(page).getByRole('button', { name: '+ Nouvelle demande' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
+  const team = dialog.getByRole('radio', { name: /^L’équipe de la mission/ });
+  await expect(team).toBeDisabled();
+  await dialog.getByRole('combobox', { name: 'Mission' }).selectOption({ label: 'Hold · lot 1' });
+  await expect(team).toBeEnabled();
+  await team.check();
+  // The checkbox belongs to « Ledge » alone.
+  await expect(dialog.getByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toHaveCount(0);
+  await expect(dialog.locator('.orb-dlg-f')).toContainText('Envoyée au responsable de « Hold · lot 1 »');
+  await dialog.getByRole('radiogroup', { name: 'Urgence' }).getByRole('radio', { name: 'Urgente' }).click();
+  await dialog.getByRole('textbox', { name: 'Demande' }).fill('Ajouter les miniatures au scan suivant.');
+  await shot(page, dialog, 'dialog-team-dark');
+  // « Ledge choisit » again: the request falls back to Ledge.
+  await dialog.getByRole('combobox', { name: 'Mission' }).selectOption('');
+  await expect(dialog.getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+  await dialog.getByRole('combobox', { name: 'Mission' }).selectOption({ label: 'Hold · lot 1' });
+  await dialog.getByRole('radio', { name: /^L’équipe de la mission/ }).check();
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog).toHaveCount(0);
+  expect(daemon.received.filter(m => m.type === 'openrig.request')).toEqual([expect.objectContaining({ target: { kind: 'mission', id: 'hold-lot-1' }, mission: 'hold-lot-1', urgency: 'urgent', askBeforeTeam: false })]);
+});
+
+test('« Nouvelle demande » to one agent: the started seats only, the footer names the one picked', async ({ page }) => {
+  const daemon = await boot(page);
+  await board(page).getByRole('button', { name: '+ Nouvelle demande' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
+  await dialog.getByRole('radio', { name: /^Un agent précis/ }).check();
+  const agent = dialog.getByRole('combobox', { name: 'Agent' });
+  await expect(agent.getByRole('option')).toHaveText(['dev-build@hold-dev', 'orch-lead@hold-dev']);
+  await expect(dialog.locator('.orb-dlg-f')).toContainText('Envoyée à dev-build@hold-dev');
+  await agent.selectOption('orch-lead@hold-dev');
+  await expect(dialog.locator('.orb-dlg-f')).toContainText('Envoyée à orch-lead@hold-dev');
+  await dialog.getByRole('textbox', { name: 'Demande' }).fill('Relire la PR #12 avant ce soir.');
+  await shot(page, dialog, 'dialog-seat-dark');
+  await dialog.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(daemon.received.filter(m => m.type === 'openrig.request')).toEqual([expect.objectContaining({ target: { kind: 'seat', seat: 'orch-lead@hold-dev' }, mission: null, askBeforeTeam: false })]);
+});
+
+test('« Nouvelle demande » with no agent running: the radio and the list are disabled, « Aucun agent démarré »', async ({ page }) => {
+  await boot(page, { noSeat: true });
+  await board(page).getByRole('button', { name: '+ Nouvelle demande' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
+  await expect(dialog.getByRole('radio', { name: /^Un agent précis/ })).toBeDisabled();
+  const agent = dialog.getByRole('combobox', { name: 'Agent' });
+  await expect(agent).toBeDisabled();
+  await expect(agent).toHaveText('Aucun agent démarré');
+  await expect(dialog.getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+  await shot(page, dialog, 'dialog-noseat-dark');
+});
 
 // The archive (docs/mockups/ledge-openrig-board-archive.md, Guillaume (a)).
 for (const theme of ['dark', 'light'] as const) {

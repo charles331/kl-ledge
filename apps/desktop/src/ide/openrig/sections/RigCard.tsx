@@ -24,13 +24,14 @@ function usePermLabel(client: DaemonClient, machine: string, rig: string | null)
 
 export interface RigCardProps {
   client: DaemonClient; machine: string; rig: Rig; kernel: boolean; running: boolean; dot: RigDot;
+  /** Its seats available with work in the background (docs/mockups/ledge-openrig-background-work.html); 0 shows nothing. */ background?: number;
   /** The start, restart and stop buttons (none while the daemon is stopped). */ power: ReactNode;
   /** The confirmation and the last failure, under the header. */ under: ReactNode;
   onOpen(): void;
 }
 
 /** One rig of the Rigs section (mockup `rigCard`): dot, name, state, buttons; its roles as chips; its seats, permission and snapshot. */
-export function RigCard({ client, machine, rig, kernel, running, dot, power, under, onOpen }: RigCardProps): JSX.Element {
+export function RigCard({ client, machine, rig, kernel, running, dot, background = 0, power, under, onOpen }: RigCardProps): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage;
   const perm = usePermLabel(client, machine, kernel ? null : rig.name);
@@ -41,6 +42,7 @@ export function RigCard({ client, machine, rig, kernel, running, dot, power, und
         <i className={`ide-rigs-dot d-${dot}`} aria-hidden="true" />
         <button type="button" className="ide-orp-name" onClick={onOpen}><b>{rig.name}</b></button>
         {kernel && <span className="ide-orp-pill">{p.system}</span>}
+        {running && background > 0 && <span className="ide-rigs-bgn" title={t.ide.rigsView.background(background)} aria-label={t.ide.rigsView.background(background)}><i aria-hidden="true" />{background}</span>}
         <span className={cls('ide-orp-pill', running ? 'run' : 'stop')}>{running ? p.running : p.stopped}</span>
         <span className="ide-orp-sp" />
         {power}

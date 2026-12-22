@@ -1,10 +1,14 @@
 // Issue #1 (docs/mockups/ledge-background-work.html): background work no longer looks like rest, in « Projets » and in « Rigs ».
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { Helper, OpenRigState, Rig, RigSeat, Session } from '@ledge/protocol';
+import type { DaemonClient } from '@ledge/fleet';
+import type { Helper, OpenRigState, Rig, RigGraph, RigSeat, Session } from '@ledge/protocol';
 import { newestCommand, restingWithWork } from '../src/session/background';
 import { rigsViewOf } from '../src/ide/rigs/model';
+import { layoutOf } from '../src/ide/rig/model';
+import { RigCard } from '../src/ide/openrig/sections/RigCard';
+import { LangProvider } from '../src/i18n/lang';
 import { boot, closeDaemons, PROJECTS } from './helpers';
 
 beforeEach(() => localStorage.clear());
@@ -72,5 +76,44 @@ describe('« Rigs »: the seat, then the rig', () => {
     expect(r.seats.map(s => s.dot)).toEqual(['bg', 'idle']);
     expect(r.background).toBe(1);
     expect(r.dot).toBe('idle');
+  });
+});
+
+// #194 (docs/mockups/ledge-openrig-background-work.html): the old sidebar view's places are the rig card and the topology's node.
+describe('#194: the rig card and the « Rig · name » topology', () => {
+  const client = { send: () => {}, onMessage: () => () => {} } as unknown as DaemonClient;
+  const rig = (o: Partial<Rig> = {}): Rig => ({ id: 'web', name: 'web', status: 'running', lifecycleState: 'running', seats: 4, running: 4, attention: 0, uptime: null, snapshot: null, nodes: [], ...o });
+  const card = (background: number, o: Partial<Rig> = {}, running = true) => render(<LangProvider lang="fr"><RigCard client={client} machine="local" rig={rig(o)} kernel={false} running={running} dot="idle"
+    background={background} power={null} under={null} onOpen={() => {}} /></LangProvider>);
+
+  it('the card counts its seats in the background before « en marche », titled; nothing at 0 nor once stopped', () => {
+    card(2);
+    const n = screen.getByLabelText('2 en arrière-plan');
+    expect(n).toHaveClass('ide-rigs-bgn');
+    expect(n).toHaveAttribute('title', '2 en arrière-plan');
+    expect(n).toHaveTextContent(/^2$/);
+    expect(n.nextElementSibling).toHaveTextContent('en marche');
+    cleanup();
+    card(0);
+    expect(document.querySelector('.ide-rigs-bgn')).toBeNull();
+    cleanup();
+    card(2, { status: 'stopped', lifecycleState: 'stopped' }, false);
+    expect(document.querySelector('.ide-rigs-bgn')).toBeNull();
+  });
+  it('the topology rings a seat available with work in the background (no longer « available »); others keep their dot', () => {
+    const graph: RigGraph = {
+      pods: [{ id: 'dev', label: 'Dev' }],
+      seats: [
+        { logicalId: 'dev.front', pod: 'dev', runtime: 'claude-code', status: 'running', attention: false, session: 'dev-front@web' },
+        { logicalId: 'dev.back', pod: 'dev', runtime: 'claude-code', status: 'running', attention: false, session: 'dev-back@web' }
+      ],
+      links: []
+    };
+    const sessions = [
+      fakeSession('front', { name: 'front', state: 'idle', machineId: 'local', rig: { seat: 'dev-front@web', name: 'web' }, helpers: [helper('h1', 'working'), helper('h2', 'working')] }),
+      fakeSession('back', { name: 'back', state: 'idle', machineId: 'local', rig: { seat: 'dev-back@web', name: 'web' } })
+    ];
+    expect(layoutOf(graph, sessions, 'local', true).nodes.map(n => n.dot)).toEqual(['bg', 'idle']);
+    expect(layoutOf(graph, sessions, 'local', false).nodes.map(n => n.dot)).toEqual(['off', 'off']);
   });
 });

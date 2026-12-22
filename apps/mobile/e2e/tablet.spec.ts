@@ -58,6 +58,9 @@ test('on an iPad the list and the request sit side by side, either way up', asyn
 
   // Y allows it, its receipt shows, then the pane moves on; with none left, Sessions' « nothing chosen ».
   await page.setViewportSize({ width: 1194, height: 834 });
+  // Wide again once the list is back beside the request: until WebKit renders the new size, the phone's column (no shortcuts) is
+  // still the one shown, its « Autoriser » enabled, and a Y would go nowhere.
+  await expect(row).toBeVisible();
   await expect(allow).toBeEnabled();
   await page.keyboard.press('y');
   await expect(page.getByText(copy.result.allowed)).toBeVisible();

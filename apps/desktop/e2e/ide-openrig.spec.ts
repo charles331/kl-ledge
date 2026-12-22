@@ -3,9 +3,10 @@ import type { OpenRigState, RigSpec } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { RIG_7A } from './openrig-fixtures';
+import { ideReady } from './ide';
 
-// The IDE's launch modal and OpenRig page (lot 7d): « + Launch » in the Rigs view, the daemon row and « Manage machines… » opening the
-// page's sections, the page in a narrow group, and a restored OpenRig tab.
+// The IDE's launch modal and OpenRig window (lot 7d, #194): « Launch a rig… » in the sidebar's OpenRig menu, the menu's sections opening
+// the window on them, the window in a narrow group, and a restored OpenRig tab.
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
 
 const seat = (logicalId: string, runtime: string) => ({ logicalId, session: `${logicalId.replace('.', '-')}@ledge-survey`, runtime, model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 });
@@ -17,7 +18,9 @@ const state = {
 const starter: RigSpec = { name: 'starter', source: 'builtin', path: '/specs/starter.yaml', edges: 0, pods: [{ id: 'dev', members: [{ id: 'builder', runtime: 'claude-code', agent: 'x' }, { id: 'reviewer', runtime: 'codex', agent: 'x' }] }] };
 const sessions = [session('otto')];
 const rigsButton = (page: Page) => page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' });
-const view = (page: Page) => page.getByRole('complementary', { name: 'Rigs' });
+/** The sidebar's OpenRig menu (#194: the window's former rail). */
+const view = (page: Page) => page.getByRole('complementary', { name: 'OpenRig on WSL' });
+const nav = (page: Page) => view(page).getByRole('navigation', { name: 'OpenRig sections' });
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Launch a rig' });
 const orp = (page: Page) => page.locator('.ide-orp');
 const orpTab = (page: Page) => page.locator('.dv-tab').filter({ hasText: 'OpenRig · WSL' });
@@ -29,14 +32,16 @@ async function boot(page: Page) {
     daemon: { version: '0.53.0', install: 'npm', systemd: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true }
   });
   await page.goto('/');
+  // A Vite cold start (the run's first page) keeps the IDE's chunk loading past the default 5 s.
+  await ideReady(page);
   await rigsButton(page).click();
   await expect(view(page)).toBeVisible();
   return daemon;
 }
 
-test('« + Launch » opens the modal: starter, a folder, Ctrl+Enter launches and opens « Rig · starter »', async ({ page }) => {
+test('« Launch a rig… » opens the modal: starter, a folder, Ctrl+Enter launches and opens « Rig · starter »', async ({ page }) => {
   const daemon = await boot(page);
-  await view(page).getByRole('button', { name: /Launch/ }).click();
+  await view(page).getByRole('button', { name: 'Launch a rig…' }).click();
   await expect(dialog(page)).toBeVisible();
   await dialog(page).getByRole('button', { name: /starter/ }).click();
   await dialog(page).getByLabel('Folder').fill('/w/ledge');
@@ -50,57 +55,53 @@ test('« + Launch » opens the modal: starter, a folder, Ctrl+Enter launches and
 
 test('Escape closes the modal and launches nothing', async ({ page }) => {
   const daemon = await boot(page);
-  await view(page).getByRole('button', { name: /Launch/ }).click();
+  await view(page).getByRole('button', { name: 'Launch a rig…' }).click();
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   expect(daemon.received.filter(m => m.type === 'openrig.launch')).toEqual([]);
 });
 
-test('the daemon row opens « OpenRig · WSL » on the Overview; « Manage machines… » opens the Machines section', async ({ page }) => {
+test('a section of the menu opens « OpenRig · WSL » on it and rings it; another section moves the same tab', async ({ page }) => {
   await boot(page);
-  await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
-  await expect(orpTab(page)).toBeVisible();
+  await nav(page).getByRole('button', { name: /^Overview/ }).click();
+  await expect(orpTab(page)).toHaveCount(1);
   await expect(orp(page).getByRole('heading', { name: 'Overview' })).toBeVisible();
-  // The tab remembers a section; the row still brings the Overview back.
-  await orp(page).getByRole('navigation').getByRole('button', { name: /^Machines/ }).click();
+  await expect(nav(page).getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
+  // The window has no rail of its own any more: its sections are the sidebar's.
+  await expect(orp(page).getByRole('navigation')).toHaveCount(0);
+  await nav(page).getByRole('button', { name: /^Machines/ }).click();
   await expect(orp(page).getByRole('heading', { name: 'Machines' })).toBeVisible();
-  await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
-  await expect(orp(page).getByRole('heading', { name: 'Overview' })).toBeVisible();
-
-  await view(page).getByRole('button', { name: /WSL/ }).first().click();
-  await page.getByRole('menuitem', { name: 'Manage machines…' }).click();
-  await expect(orp(page).getByRole('heading', { name: 'Machines' })).toBeVisible();
+  await expect(orpTab(page)).toHaveCount(1);
+  await expect(nav(page).getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-current', 'page');
+  await expect(nav(page).locator('[aria-current="page"]')).toHaveCount(1);
 });
 
-test('in a narrow group (two groups side by side) the page is a row of tabs with no horizontal scroll', async ({ page }) => {
+test('in a narrow group (four groups side by side) the window has no rail: its body takes the whole width, with no horizontal scroll', async ({ page }) => {
   await boot(page);
-  await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
+  await nav(page).getByRole('button', { name: /^Overview/ }).click();
   await expect(orp(page)).toBeVisible();
   await page.keyboard.press('Control+b');
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await expect(page.locator('.dv-groupview')).toHaveCount(2);
-  // Narrow the group below the 640 px breakpoint: a third and a fourth group.
+  // Narrow the group below 640 px: a third and a fourth group.
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await expect(page.locator('.dv-groupview')).toHaveCount(4);
   const group = page.locator('.dv-groupview').filter({ has: orp(page) });
   await expect.poll(async () => (await group.boundingBox())!.width).toBeLessThan(640);
-  // The rail is a row above the body (not a column beside it), its tabs side by side.
-  const rail = (await orp(page).locator('.ide-orp-rail').boundingBox())!, body = (await orp(page).locator('.ide-orp-main').boundingBox())!;
-  expect(rail.y + rail.height).toBeLessThanOrEqual(body.y + 1);
-  expect(rail.width).toBeGreaterThan(body.width - 2);
-  const nav = orp(page).getByRole('navigation').getByRole('button');
-  const ys = await Promise.all((await nav.all()).map(async b => Math.round((await b.boundingBox())!.y)));
-  expect(ys.filter(y => y === ys[0]).length).toBeGreaterThan(1);
+  await expect(orp(page).locator('.ide-orp-rail')).toHaveCount(0);
+  const whole = (await orp(page).boundingBox())!, body = (await orp(page).locator('.ide-orp-main').boundingBox())!;
+  expect(Math.abs(body.x - whole.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(body.width - whole.width)).toBeLessThanOrEqual(1);
   expect(await orp(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await orp(page).locator('.ide-orp-main').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('an OpenRig tab restored after a reload reads the daemon again, then shows the Overview (the section is not saved)', async ({ page }) => {
   await boot(page);
-  await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
-  await orp(page).getByRole('navigation').getByRole('button', { name: /^Daemon/ }).click();
+  await nav(page).getByRole('button', { name: /^Daemon/ }).click();
   await expect(orp(page).getByRole('heading', { name: 'Daemon' })).toBeVisible();
   await page.reload();
   await expect(orpTab(page)).toBeVisible();

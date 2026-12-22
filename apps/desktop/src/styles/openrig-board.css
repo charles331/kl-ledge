@@ -131,7 +131,7 @@
 .orb-gesture button[aria-pressed="true"] { background: var(--b-raise); }
 .orb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .orb-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--b-ink2); }
-.orb-form input, .orb-dlg input, .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
+.orb-form input, .orb-dlg input:not([type=radio], [type=checkbox]), .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
 .orb-form-go { display: flex; gap: 6px; }
 
 /* The reply field (mockup .composer). */
@@ -168,7 +168,28 @@
 .orb-dlg-b { padding: 6px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .orb-fld { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--b-ink2); }
 .orb-dlg textarea { min-height: 76px; resize: vertical; }
-.orb-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+/* « Nouvelle demande » (#194; docs/mockups/ledge-openrig-new-request.html §1): labelled fields at full width, so « Mission » never runs
+   past the dialog's edge, and « Confier à » as a list of options, each with its sentence. */
+.orb-dlg-b:has(.orb-opts) { gap: 16px; padding: 8px 16px 16px; }
+.orb-fld { min-width: 0; }
+.orb-dlg .orb-fld :is(input[type=text], textarea, select) { width: 100%; min-width: 0; }
+.orb-dlg textarea { min-height: 92px; }
+.orb-lab { font-size: 12.5px; font-weight: 500; color: var(--b-ink); }
+.orb-lab small { font-size: 11.5px; font-weight: 400; color: var(--b-ink2); margin-left: 6px; }
+.orb-hint { font-size: 11.5px; line-height: 16px; color: var(--b-ink2); }
+.orb-dlg ::placeholder { color: var(--b-ink2); opacity: .8; }
+.orb-opts { border: 1px solid var(--b-line2); border-radius: 10px; overflow: hidden; }
+.orb-opt { display: grid; grid-template-columns: 16px 1fr; gap: 1px 10px; padding: 9px 12px; cursor: pointer; color: var(--b-ink); font-size: 12.5px; }
+.orb-opt + .orb-opt { border-top: 1px solid var(--b-line); }
+.orb-opt.on { background: var(--b-card); }
+.orb-opt input[type=radio] { margin: 2px 0 0; width: 14px; height: 14px; accent-color: var(--b-coral); }
+.orb-opt b { font-weight: 500; }
+.orb-opt .orb-hint, .orb-opt .orb-sub { grid-column: 2; }
+.orb-opt .orb-sub { margin-top: 7px; display: block; }
+.orb-opt.off { cursor: default; }
+.orb-opt.off b { color: var(--b-ink2); }
+.orb-chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+.orb-chk input { margin: 0; width: 14px; height: 14px; accent-color: var(--b-coral); }
 .orb-seg, .orb-seg-in { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .orb-seg button, .orb-check { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--b-line2); background: none; display: inline-flex; align-items: center; gap: 6px; font: 12px 'Geist', sans-serif; color: var(--b-ink); cursor: pointer; }
 .orb-seg button.on, .orb-check.on { background: var(--b-raise); border-color: var(--b-ink2); }

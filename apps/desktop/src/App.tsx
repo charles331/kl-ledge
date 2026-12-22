@@ -24,7 +24,7 @@ import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
 import { initialNav, navReducer, reconcile, type NavAction, type NavState, type OpenRigSection, type SectionId } from './nav/state';
-import { openRequests, sessionOfAsk } from './asks/model';
+import { ASKS_MACHINE, askMachine, openRequests } from './asks/model';
 import { loadOverview, saveOverview } from './nav/overview';
 import { ScreenKeysContext, type ScreenKeys } from './nav/screenKeys';
 import { dotOf, mainOrder } from './nav/agents';
@@ -247,10 +247,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // The machines a sender's address may name, so its « voir son fil » finds the session there (#81).
   const namesKey = JSON.stringify([peer?.name, peer?.machines.map(p => [p.direction, p.address]), machines.map(m => [m.id, m.label])]);
   const names = useMemo(() => machineNames(peer, machines), [namesKey]);   // namesKey says all it depends on
-  // The request « Ouvrir » brought to the Rigs view's « Demandes » (#40 D1). Never counts down: the view forgets it once taken
-  // in, and the next « Ouvrir » must still be new to it.
-  const [requestFocus, setRequestFocus] = useState<{ id: string; n: number } | null>(null);
-  const askSeq = useRef(0);
+  // The asks as last read, for the island's « Voir » on one: it opens the Missions board of the ask's machine (#194).
+  const asksNow = useRef(asks.asks);
+  asksNow.current = asks.asks;
   const island = useIsland(fleetClient);
   const usage = useUsageView(fleetClient, machines);
   const footMachines = useMemo(() => machines.map(m => ({ id: m.id, label: m.label, offline: m.status === 'unreachable', count: sessions.filter(s => (s.machineId ?? 'local') === m.id).length })), [machines, sessions]);
@@ -387,9 +386,11 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     const target = parseTarget(raw);
     if (target?.kind === 'terminal') showTerminal(target.id);
     else if (target?.kind === 'ask' || target?.kind === 'requests') {
-      // A rig's question from the island (#40 D1, card 4): the Rigs view, its « Demandes » unfolded, that card ringed.
-      if (target.kind === 'ask') setRequestFocus({ id: target.id, n: ++askSeq.current });
+      // A rig's question from the island: the sidebar's OpenRig menu, and the Missions board, whose « À toi » holds the requests
+      // (#194), on the ask's machine (the local one for « requests »).
+      const ask = target.kind === 'ask' ? asksNow.current.find(a => a.id === target.id) : undefined;
       setLayout(l => (l.sideOpen && l.sideView === 'rigs' ? l : layoutFor(l, { type: 'view', view: 'rigs' }, window.innerWidth)));
+      dispatch({ type: 'openrig', machine: ask ? askMachine(ask) : ASKS_MACHINE, section: 'missions' });
     }
     else if (target?.kind === 'routine') {
       // The island's « Voir » on a routine's item: the sidebar on Routines, the routine's page in front.
@@ -1186,11 +1187,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               onCopy={cmd => { void navigator.clipboard.writeText(cmd).then(() => notify(t.forge.copied), () => {}); }}
               onOpen={(p, right) => onTab({ kind: 'pr', ref: p.id }, right ? 'right' : undefined)} />
           : layout.sideView === 'rigs'
-          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} activeTab={front ?? null} dispatch={dispatch} onTab={onTab}
-              onMenu={(id, at, opener) => sessionMenu.open(id, at, opener)}
-              requests={{ view: asks, sessions, focus: requestFocus, onFocused: () => setRequestFocus(null),
-                sourceOf: ask => { const s = sessionOfAsk(ask, sessions, ask.machineId); return s ? (path: string) => dispatch({ type: 'open', id: s.id, doc: path }) : null; },
-                onOpenSeat: id => dispatch({ type: 'open', id }) }} />
+          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} output={rigEntries} activeTab={front ?? null}
+              section={(front?.kind === 'openrig' && place.kind === 'openrig' && (place.machine ?? 'local') === front.ref ? place.section : undefined) ?? 'missions'}
+              dispatch={dispatch} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />
           : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing}
             actions={actions} decisions={decisions} waits={waits} menu={sessionMenu} notify={notify} {...(orderWriter ? { orderWriter } : {})} remote={sideRemote}
             broadcast={canBroadcast(machines)} broadcastSent={broadcastSent}

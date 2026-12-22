@@ -1,8 +1,9 @@
 import { useMemo, type JSX } from 'react';
 import { useLatency, type DaemonClient, type MachineState } from '@ledge/fleet';
 import { useOpenRigStates } from '@ledge/fleet/openrig';
-import type { OpenRigState } from '@ledge/protocol';
+import type { HumanAsk, OpenRigState } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import { askMachine } from '../../../asks/model';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { SIDEBAR_POLL_MS } from '../../../openrig/sidebarState';
@@ -12,10 +13,15 @@ import { useRigsMachine } from '../../../workspace/prefs';
 import { openrigTab } from '../../../workspace/store';
 import { machineEntries, type MachineEntry } from '../../rigs/model';
 
-export interface MachinesProps { client: DaemonClient; machines: readonly MachineState[]; dispatch(a: NavAction): void; onTab(tab: Tab): void }
+export interface MachinesProps {
+  client: DaemonClient; machines: readonly MachineState[];
+  /** Every machine's asks: each row counts its own (#194), since the board shows one machine at a time. */
+  asks: readonly HumanAsk[];
+  dispatch(a: NavAction): void; onTab(tab: Tab): void;
+}
 
 /** Machines (R15, mockup `orPageB` « machines »): one row per machine with its OpenRig, its rigs and its latency; « Afficher » makes it the shown machine. */
-export function Machines({ client, machines, dispatch, onTab }: MachinesProps): JSX.Element {
+export function Machines({ client, machines, asks, dispatch, onTab }: MachinesProps): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage;
   const [shownId, setShown] = useRigsMachine(machines);
@@ -38,6 +44,11 @@ export function Machines({ client, machines, dispatch, onTab }: MachinesProps): 
     const ms = latency.get(e.id);
     return ms === undefined ? p.measuring : ms === null ? '—' : p.latency(ms);
   };
+  const waiting = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const a of asks) { const id = askMachine(a); n.set(id, (n.get(id) ?? 0) + 1); }
+    return n;
+  }, [asks]);
   const show = (id: string) => { setShown(id); onTab(openrigTab(id)); };
 
   return (
@@ -52,6 +63,8 @@ export function Machines({ client, machines, dispatch, onTab }: MachinesProps): 
               <span className="ide-orp-mut mono">{version(e)}</span>
               <span className="ide-orp-mut">{rigs(e)}</span>
               <span className="ide-orp-mut mono">{lat(e)}</span>
+              {/* Always drawn, empty without a request, so the columns stay aligned from row to row. */}
+              <span className="ide-orp-asks">{(waiting.get(e.id) ?? 0) > 0 && <span className="ide-orp-pill ask" title={p.waitingAsks(waiting.get(e.id)!)} aria-label={p.waitingAsks(waiting.get(e.id)!)}>{p.asksCount(waiting.get(e.id)!)}</span>}</span>
               {e.id === shownId ? <span className="ide-orp-pill run">{p.shown}</span>
                 : <button type="button" className="ide-orp-ib" aria-label={p.showLabel(e.label)} onClick={() => show(e.id)}>{p.show}</button>}
             </li>

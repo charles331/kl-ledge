@@ -3,3 +3,5 @@ e2e/shots
 dist
 test-results/
 playwright-report/
+# The JSON report the e2e workflow uploads for its issue.
+e2e-results.json

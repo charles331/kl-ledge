@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
+import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
 
 beforeEach(() => localStorage.clear());
@@ -62,8 +63,10 @@ const region = () => screen.getByRole('region', { name: 'Missions' });
 const cardOf = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
 
 describe('the Missions board', () => {
-  it('is the first section of the rail, with the À toi count', () => {
-    const m = mount(); m.f.board([QUESTION, WORKING]);
+  it('is the first section of the sidebar\'s menu (#194), with the À toi count', () => {
+    const f = fake();
+    render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={[machine()]} machine="local" section={null} sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    f.board([QUESTION, WORKING]);
     const nav = screen.getByRole('navigation');
     expect(within(nav).getAllByRole('button')[0]).toHaveTextContent(/^Missions\s*1$/);
   });
@@ -260,36 +263,123 @@ describe('the drawer', () => {
   });
 });
 
-describe('the new request', () => {
-  it('sends the defaults: to the coordinator, routine, ask before a team', async () => {
+describe('the new request (#194; docs/mockups/ledge-openrig-new-request.html §1)', () => {
+  const seatOf = (session: string, o: Record<string, unknown> = {}) => ({ logicalId: session.split('@')[0], session, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...o });
+  const withSeats = (m: ReturnType<typeof mount>, seats: ReturnType<typeof seatOf>[]) => m.f.emit({ type: 'openrig.state', requestId: m.f.last('openrig.status')!.requestId, machineId: 'local', state: {
+    installed: true, version: '0.8.1', daemon: { state: 'running' }, kernel: { state: 'ready' }, at: ago(0),
+    rigs: [{ id: 'web', name: 'web', status: 'running', lifecycleState: 'running', seats: seats.length, running: seats.length, attention: 0, uptime: null, snapshot: null, nodes: seats }] } } as ServerMessage);
+  const open = async () => { await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' })); return screen.getByRole('dialog', { name: 'Nouvelle demande' }); };
+
+  it('the fields: Demande, Résultat attendu (facultatif), Mission, Confier à, Urgence; no project nor branch', async () => {
+    mount().f.board([]);
+    const dialog = await open();
+    expect(within(dialog).getByRole('textbox', { name: 'Demande' })).toHaveAttribute('placeholder', 'Décris ce que tu veux et cite le projet concerné.');
+    expect(within(dialog).getByRole('textbox', { name: 'Résultat attendu' })).toHaveAttribute('placeholder', 'Ex. : l’export s’ouvre dans Excel et les tests passent');
+    expect(dialog).toHaveTextContent('facultatif');
+    const mission = within(dialog).getByRole('combobox', { name: 'Mission' });
+    expect(within(mission).getAllByRole('option').map(o => o.textContent)).toEqual(['Ledge choisit : une mission existante ou une nouvelle', 'Hold · lot 1']);
+    expect(dialog).toHaveTextContent('Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.');
+    expect(within(dialog).getByRole('radiogroup', { name: 'Confier à' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('textbox', { name: /Projet|Branche/ })).toBeNull();
+  });
+  it('sends the defaults: to Ledge, no mission, routine, ask before a team', async () => {
     const m = mount(); m.f.board([]);
-    await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' }));
-    const dialog = screen.getByRole('dialog', { name: 'Nouvelle demande' });
-    expect(dialog).toHaveTextContent('part de ledge@external vers coord-agent@ledge');
-    expect(within(dialog).getByRole('radio', { name: 'Ledge choisit l’équipe' })).toBeChecked();
+    const dialog = await open();
+    expect(dialog).toHaveTextContent('Envoyée à coord-agent@ledge');
+    expect(within(dialog).getByRole('radio', { name: /^Ledge/ })).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: 'Normale' })).toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toBeChecked();
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'Export CSV des rapports');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Demande' }), 'Export CSV des rapports');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
     const sent = m.f.of('openrig.request');
     expect(sent).toEqual([expect.objectContaining({ machineId: 'local', text: 'Export CSV des rapports', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true, mission: null })]);
+    expect(sent[0]).not.toHaveProperty('project');
+    expect(sent[0]).not.toHaveProperty('branch');
     expect(String(sent[0]!.id)).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+  });
+  it('« L’équipe de la mission » waits for an existing mission; then it names its lead and sends to the mission', async () => {
+    const m = mount(); m.f.board([]);
+    const dialog = await open();
+    const team = within(dialog).getByRole('radio', { name: /^L’équipe de la mission/ });
+    expect(team).toBeDisabled();
+    expect(dialog).toHaveTextContent('Choisis d’abord une mission existante.');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Mission' }), 'hold-lot-1');
+    expect(team).toBeEnabled();
+    await userEvent.click(team);
+    expect(dialog).toHaveTextContent('Le responsable de « Hold · lot 1 » la reçoit directement.');
+    expect(dialog).toHaveTextContent('Envoyée au responsable de « Hold · lot 1 »');
+    expect(within(dialog).queryByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toBeNull();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Demande' }), 'Ajoute le filtre');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Résultat attendu' }), 'Les tests passent');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
+    expect(m.f.of('openrig.request')).toEqual([expect.objectContaining({ target: { kind: 'mission', id: 'hold-lot-1' }, mission: 'hold-lot-1', askBeforeTeam: false, doneWhen: 'Les tests passent' })]);
+  });
+  it('back to « Ledge choisit »: the team option is off again and the request goes to Ledge', async () => {
+    mount().f.board([]);
+    const dialog = await open();
+    const mission = within(dialog).getByRole('combobox', { name: 'Mission' });
+    await userEvent.selectOptions(mission, 'hold-lot-1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /^L’équipe de la mission/ }));
+    await userEvent.selectOptions(mission, '');
+    expect(within(dialog).getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+    expect(dialog).toHaveTextContent('Envoyée à coord-agent@ledge');
+    // The mission chosen again: Ledge stays the choice, the team is not re-checked unseen (review, 2026-12-22).
+    await userEvent.selectOptions(mission, 'hold-lot-1');
+    expect(within(dialog).getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: /^L’équipe de la mission/ })).not.toBeChecked();
+    expect(dialog).toHaveTextContent('Envoyée à coord-agent@ledge');
+  });
+  it('« Un agent précis » lists the started seats, rig then name, and sends to the one chosen', async () => {
+    const m = mount(); m.f.board([]);
+    withSeats(m, [seatOf('lead@web'), seatOf('dev-front@web'), seatOf('dev-back@web', { stopped: true })]);
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole('radio', { name: /^Un agent précis/ }));
+    expect(dialog).toHaveTextContent('Il reçoit la demande directement, sans passer par Ledge.');
+    const list = within(dialog).getByRole('combobox', { name: 'Agent' });
+    expect(within(list).getAllByRole('option').map(o => o.textContent)).toEqual(['dev-front@web', 'lead@web']);
+    await userEvent.selectOptions(list, 'lead@web');
+    expect(dialog).toHaveTextContent('Envoyée à lead@web');
+    expect(within(dialog).queryByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toBeNull();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Demande' }), 'Corrige le bouton');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Urgente' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
+    expect(m.f.of('openrig.request')).toEqual([expect.objectContaining({ target: { kind: 'seat', seat: 'lead@web' }, mission: null, urgency: 'urgent', askBeforeTeam: false })]);
+  });
+  it('no started seat: « Un agent précis » and its list are off, « Aucun agent démarré »', async () => {
+    mount().f.board([]);
+    const dialog = await open();
+    expect(within(dialog).getByRole('radio', { name: /^Un agent précis/ })).toBeDisabled();
+    const list = within(dialog).getByRole('combobox', { name: 'Agent' });
+    expect(list).toBeDisabled();
+    expect(list).toHaveTextContent('Aucun agent démarré');
+  });
+  it('English', async () => {
+    const f = fake();
+    render(<LangProvider lang="en"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    f.board([]);
+    await userEvent.click(screen.getByRole('button', { name: /New request/ }));
+    const dialog = screen.getByRole('dialog', { name: 'New request' });
+    expect(within(dialog).getByRole('textbox', { name: 'Request' })).toHaveAttribute('placeholder', 'Describe what you want and name the project.');
+    expect(within(dialog).getByRole('radiogroup', { name: 'Hand to' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Sent to coord-agent@ledge');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Mission' }), 'hold-lot-1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /^The mission’s team/ }));
+    expect(dialog).toHaveTextContent('Sent to the lead of “Hold · lot 1”');
   });
   it('a click on the backdrop closes an empty dialog, but never one with typed text; « Annuler » and Escape still close it', async () => {
     mount().f.board([]);
-    const open = async () => { await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' })); return screen.getByRole('dialog', { name: 'Nouvelle demande' }); };
     const backdrop = (d: HTMLElement) => fireEvent.mouseDown(d.parentElement!);
     backdrop(await open());
     expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
     let dialog = await open();
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'Une longue demande');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Demande' }), 'Une longue demande');
     backdrop(dialog);
     dialog = screen.getByRole('dialog', { name: 'Nouvelle demande' });
-    expect(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' })).toHaveValue('Une longue demande');
+    expect(within(dialog).getByRole('textbox', { name: 'Demande' })).toHaveValue('Une longue demande');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
     expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
     dialog = await open();
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'x');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Demande' }), 'x');
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
   });
