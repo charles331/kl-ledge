@@ -89,7 +89,7 @@ pub struct Models {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
-    /// False when this build has no engine (any OS but Windows).
+    /// False when this build has no engine (any OS but Windows), or when the processor cannot run it.
     pub available: bool,
     pub models: Models,
     pub loaded: Option<ModelId>,
@@ -230,11 +230,25 @@ impl VoiceState {
             let _ = app.emit(event, payload);
         });
         let dir = ledge_voice::models_dir();
-        let mut voice = Voice::new(real_backend(), emit, dir.clone(), ledge_voice::download);
+        let missing = ledge_voice::missing_cpu_features();
+        let backend = runnable(&missing, real_backend());
+        let mut voice = Voice::new(backend, emit, dir.clone(), ledge_voice::download);
         // `%LOCALAPPDATA%\Ledge\voice.log`, beside the models folder.
         voice.log = dir.parent().map(|d| d.join("voice.log"));
+        if !missing.is_empty() {
+            voice.log_line(&format!(
+                "dictation is off: this processor lacks {}",
+                missing.join(", ")
+            ));
+        }
         VoiceState(Arc::new(voice))
     }
+}
+
+/// The engine, unless the processor lacks instructions it was compiled with: loading it would then end the app, at every
+/// start. Dictation answers « unavailable » instead, as in a build without the engine.
+fn runnable(missing: &[&str], backend: Option<Arc<dyn Backend>>) -> Option<Arc<dyn Backend>> {
+    backend.filter(|_| missing.is_empty())
 }
 
 #[cfg(windows)]
@@ -1423,6 +1437,13 @@ mod tests {
                 "download": null
             })
         );
+    }
+
+    #[test]
+    fn a_processor_that_cannot_run_the_engine_gets_none() {
+        let fake = || Some(Arc::new(Fake::default()) as Arc<dyn Backend>);
+        assert!(runnable(&["AVX2"], fake()).is_none());
+        assert!(runnable(&[], fake()).is_some());
     }
 
     #[test]
