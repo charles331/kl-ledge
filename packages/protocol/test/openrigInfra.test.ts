@@ -13,6 +13,11 @@ describe('OpenRig infrastructure messages', () => {
     expect(DaemonInfoSchema.parse({ version: '1', install: 'npm', systemd: true, openrigInfra: true }).openrigInfra).toBe(true);
   });
 
+  it('takes the machine’s system as one of its names, never as text', () => {
+    for (const system of ['wsl2', 'linux', 'macos', 'other']) expect(OpenRigInfraSchema.parse({ at, failed: [], system }).system).toBe(system);
+    expect(OpenRigInfraSchema.parse({ at, failed: [], system: 'Linux 6.6.0-microsoft' }).system).toBeUndefined();
+    expect(OpenRigInfraSchema.parse({ at, failed: [] }).system).toBeUndefined();
+  });
   it('reads a value it does not know as unknown, never refusing the message', () => {
     const infra = OpenRigInfraSchema.parse({
       at, failed: [], supervision: { kind: 'from-the-future', unitInstalled: true }, daemon: { state: 'later' }, tmux: { state: 'later', inLedge: null },

@@ -56,14 +56,12 @@ fieldset.inf-gate { margin: 0; padding: 0; border: 0; }
 @container (max-width: 900px) { .inf-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 640px) { .inf-cards { grid-template-columns: minmax(0, 1fr); } .inf-cards > .wide { grid-column: auto; } .ide-orp-body.s-infrastructure { padding: 12px; } }
 
-/* « Journal » and « Copier le rapport » (mockup .dlg, .seg). */
+/* « Journal » and « Copier le rapport » (mockup .dlg). */
 .inf-dlg { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; font-size: 12.5px; }
 .inf-dlg p { margin: 0; color: var(--muted-foreground); }
 .inf-dlg p.inf-refused { color: var(--danger-text); }
 .inf-dlg .inf-code { max-height: 50vh; user-select: text; }
-.inf-seg { display: inline-flex; align-self: flex-start; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.inf-seg button { height: 24px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 12px; color: var(--muted-foreground); }
-.inf-seg button[aria-checked='true'] { background: var(--muted); color: var(--foreground); }
+.inf-dlg .orr-seg { align-self: flex-start; }
 .inf-commands { display: flex; min-height: 60px; max-height: 50vh; border-radius: 9px; overflow: hidden; user-select: text; }
 .inf-dlg-f { display: flex; align-items: center; gap: 8px; }
 .inf-dlg-fill { flex: 1; }

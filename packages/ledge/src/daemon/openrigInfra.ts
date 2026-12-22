@@ -7,7 +7,7 @@ import { inDaemonService } from '../update/guard.js';
 import { findRig } from './openrig.js';
 import type { RigHttp } from './openrigHuman.js';
 import { cleanRigEnv, execFileRun, openrigDaemonPids, OPENRIG_PORT, OPENRIG_UNIT, type Exec } from './openrigService.js';
-import { scrub } from './report.js';
+import { scrub, systemKind } from './report.js';
 
 /**
  * « OpenRig › Infrastructure » (#164): what keeps OpenRig running on this machine, its health and its token usage. Nothing
@@ -169,9 +169,9 @@ export interface InfraService {
 
 export function createInfra(deps: {
   state(): Promise<OpenRigState>; http: RigHttp; env(): Promise<NodeJS.ProcessEnv>; openrigHome?: string; home?: string;
-  now?: () => number; daemonPids?(): Promise<string[]>; cgroup?(pid: string): Promise<string>; exe?(pid: string): Promise<string>; exec?: Exec; unitPath?: string;
+  now?: () => number; system?(): NonNullable<OpenRigInfra['system']>; daemonPids?(): Promise<string[]>; cgroup?(pid: string): Promise<string>; exe?(pid: string): Promise<string>; exec?: Exec; unitPath?: string;
 }): InfraService {
-  const now = deps.now ?? Date.now, exec = deps.exec ?? execFileRun;
+  const now = deps.now ?? Date.now, system = deps.system ?? systemKind, exec = deps.exec ?? execFileRun;
   const home = deps.home ?? homedir();
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
@@ -233,7 +233,7 @@ export function createInfra(deps: {
 
   async function readNow(): Promise<OpenRigInfra> {
     const failed: string[] = [];
-    const infra: OpenRigInfra = { at: new Date(now()).toISOString(), failed };
+    const infra: OpenRigInfra = { at: new Date(now()).toISOString(), system: system(), failed };
     const state = await deps.state().catch(() => undefined);
     let pids: string[] = [], scanned = false;
     try {

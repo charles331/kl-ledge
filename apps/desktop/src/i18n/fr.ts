@@ -1924,7 +1924,7 @@ export const fr = {
           lines: {
             unknown: 'inconnu',
             versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'pas installé',
-            machine: (what: string) => `Machine : ${what}`, systemd: 'inconnu, systemd utilisateur',
+            machine: (what: string) => `Machine : ${what}`, systemd: 'systemd utilisateur', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS' } as Record<string, string>,
             supervision: (what: string) => `Supervision : ${what}`, stopped: 'OpenRig arrêté', session: 'hors de son service', inLedge: ' (dépend de Ledge)', notFound: 'processus non trouvé',
             tmuxInLedge: 'tmux des sièges : dépend de Ledge', tmuxUnknown: 'tmux des sièges : inconnu',
             front: (coordinator: string, gateway: string) => `Coordinateur : ${coordinator} · Passerelle : ${gateway}`,
@@ -1935,7 +1935,7 @@ export const fr = {
             health: (what: string) => `Santé : ${what}`, healthUnknown: 'inconnue', none: 'rien à signaler', partial: 'lecture incomplète',
             remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toCheck: (n: number) => `${n} à vérifier`,
             stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche lâchée', `${n} tâches lâchées`), otherDetector: 'autre',
-            offline: (when: string) => `Machine hors ligne : dernière lecture ${when}`, lastRead: (when: string) => `Dernière lecture : ${when}`
+            offlineUnread: 'Machine hors ligne', offline: (when: string) => `Machine hors ligne : dernière lecture ${when}`, lastRead: (when: string) => `Dernière lecture : ${when}`
           }
         },
         copy: 'Copier', copied: 'Copié', refused: 'Le presse-papiers a refusé la copie.',

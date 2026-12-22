@@ -100,8 +100,8 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const read = useOpenRigInfra(client, shown && onScreen && view.state?.installed !== false ? machine : null, POLL_MS);
   const kept = useLastState(client, machine, view.state);
   // A dialog is about the machine it was opened on: a change of machine closes it.
-  const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string } | null>(null);
-  const dialog = opened?.machine === machine ? opened.kind : null;
+  const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string; doc: Document } | null>(null);
+  const dialog = opened?.machine === machine ? opened : null;
   useEffect(() => { setDetail(false); setDialog(null); }, [machine]);
 
   // OpenRig started or stopped: read again now rather than at the next tick.
@@ -175,13 +175,13 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
         {points > 0 && <span className="ide-orp-mut">{c.points(points)}</span>}
         {shown && <>
           <span className="ide-orp-sp" />
-          <button type="button" className="ide-orp-btn" disabled={error === 'offline' || error === 'outdated'} onClick={() => setDialog({ kind: 'log', machine })}>{c.journal.title}</button>
-          <button type="button" className="ide-orp-btn" onClick={() => setDialog({ kind: 'report', machine })}>{c.report.title}</button>
+          <button type="button" className="ide-orp-btn" disabled={error === 'offline' || error === 'outdated'} onClick={e => setDialog({ kind: 'log', machine, doc: e.currentTarget.ownerDocument })}>{c.journal.title}</button>
+          <button type="button" className="ide-orp-btn" onClick={e => setDialog({ kind: 'report', machine, doc: e.currentTarget.ownerDocument })}>{c.report.title}</button>
         </>}
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
-      {shown && dialog === 'log' && <LogDialog client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
-      {shown && dialog === 'report' && <ReportDialog text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );
 }

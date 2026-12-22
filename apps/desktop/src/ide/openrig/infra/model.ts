@@ -148,6 +148,8 @@ export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): st
   const infra = readingOf(i), stopped = isStopped(state), absent = state?.installed === false;
   const up = !absent && state?.daemon.state === 'running';
   const sup = infra?.supervision, inLedge = infra?.tmux?.inLedge;
+  const systemd = sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : null;
+  const system = (infra?.system && Object.hasOwn(t.systems, infra.system) ? t.systems[infra.system] : undefined) ?? t.unknown;
 
   const process = stopped ? t.stopped
     : !sup || sup.kind === 'unknown' ? t.unknown
@@ -181,11 +183,11 @@ export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): st
   const at = i.infra?.at ?? state?.at;
   // Only a time that parses is written.
   const read = at !== undefined && !Number.isNaN(Date.parse(at)) ? t.when(at) : null;
-  const dated = read === null ? null : error === 'offline' ? t.offline(read) : error === 'failed' || i.old ? t.lastRead(read) : null;
+  const dated = error === 'offline' ? (read === null ? t.offlineUnread : t.offline(read)) : read !== null && (error === 'failed' || i.old) ? t.lastRead(read) : null;
 
   return [
     t.versions(versionOf(i.ledge) ?? t.unknown, absent ? t.notInstalled : versionOf(state?.version) ?? t.unknown, nodeVersionOf(infra?.daemon?.node) ?? t.unknown),
-    t.machine(sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : t.unknown),
+    t.machine([system, systemd].filter(Boolean).join(', ')),
     t.supervision([process, terminals].filter(Boolean).join(' · ')),
     t.front(coordinator, gateway),
     t.rigs(rigs ? t.running(rigs.length, rigs.reduce((n, r) => n + r.running, 0)) : t.unknown),

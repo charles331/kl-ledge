@@ -108,7 +108,7 @@ function fake(o: {
     },
     env: async () => ({ PATH: '/usr/bin', TMUX: '/tmp/ledge,1,0', HOME: '/nowhere' }),
     home: '/nowhere', openrigHome: '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
-    now: () => clock.t,
+    now: () => clock.t, system: () => 'wsl2',
     daemonPids: async () => o.pids ?? ['42'],
     cgroup: o.cgroup ?? (async pid => cg(pid === '900' ? 'openrig-tmux-1.scope' : 'openrig-daemon.service')),
     exe: async () => o.exe ?? '/opt/node/bin/node',
@@ -118,12 +118,15 @@ function fake(o: {
 }
 
 describe('createInfra', () => {
+  it('names the system when OpenRig is stopped too', async () => {
+    expect((await fake({ state: stopped, pids: [] }).infra.read()).system).toBe('wsl2');
+  });
   it('reads every part of a running OpenRig', async () => {
     const f = fake();
     const got = await f.infra.read();
     expect(OpenRigInfraSchema.parse(got)).toEqual(got);
     expect(got).toEqual({
-      at: '2026-12-22T10:00:00.000Z',
+      at: '2026-12-22T10:00:00.000Z', system: 'wsl2',
       supervision: { kind: 'unit', unitInstalled: false, pid: 42 },
       daemon: { state: 'ready', lagMs: 10.5, node: 'v24.15.0' },
       tmux: { state: 'ok', sessions: 2, inLedge: false },
@@ -182,7 +185,7 @@ describe('createInfra', () => {
       const f = fake({ state, pids: [] });
       const got = await f.infra.read();
       expect(f.urls).toEqual([]);
-      expect(got).toEqual({ at: got.at, supervision: { kind: 'none', unitInstalled: false }, tmux: { state: 'ok', sessions: 2, inLedge: false }, failed: [] });
+      expect(got).toEqual({ at: got.at, system: 'wsl2', supervision: { kind: 'none', unitInstalled: false }, tmux: { state: 'ok', sessions: 2, inLedge: false }, failed: [] });
       expect(f.runs.map(r => r.args[0])).toEqual(['list-sessions']);
     }
   });

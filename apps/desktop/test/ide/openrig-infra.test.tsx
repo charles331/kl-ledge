@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient, DaemonStatus, MachineState } from '@ledge/fleet';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
@@ -15,7 +15,7 @@ import { TabPlaceContext } from '../../src/workspace/tabPlace';
 
 const AT = '2026-12-22T14:32:00.000Z', STARTED = '2026-12-22T12:28:00.000Z';
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ toFake: ['Date'], now: new Date(AT) }); });
-afterEach(() => { cleanup(); vi.useRealTimers(); Reflect.deleteProperty(document, 'visibilityState'); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); Reflect.deleteProperty(document, 'visibilityState'); });
 
 function fake() {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
@@ -34,6 +34,7 @@ function fake() {
     acts: () => sent.filter(m => m.type === 'openrig.act').map(m => (m as { action: unknown }).action),
     gateDone: (o: { ok: boolean; failed?: 'restart'; error?: string }) => emit({ type: 'openrig.gate.setupDone', requestId: last('openrig.gate.setup')!.requestId, machineId: 'local', ...o } as ServerMessage),
     log: (o: { text?: string; error?: string }, id = 'local') => emit({ type: 'openrig.logText', requestId: last('openrig.log', id)!.requestId, machineId: id, ...o }),
+    emit,
     logs: () => sent.filter(m => m.type === 'openrig.log').length,
     finished: () => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: true, commands: [] } as ServerMessage),
     done: (error: string) => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: false, commands: [], error } as ServerMessage)
@@ -471,7 +472,7 @@ const entry = (seq: number, machineId: string, command: string): RigOutputEntry 
 
 describe('journal', () => {
   it('opens on OpenRig’s log, as text, at its end; « Copier » takes exactly what is shown', async () => {
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
     const m = calm(), { user, write } = clip();
     await user.click(btn('Journal'));
     expect(dialog()).toHaveAccessibleName('Journal');
@@ -485,14 +486,13 @@ describe('journal', () => {
     await user.click(btn('Copier', dialog()));
     expect(write).toHaveBeenCalledWith(text);
     expect(btn('Copié', dialog())).toBeInTheDocument();
-    height.mockRestore();
   });
   it('« Actualiser » reads again; no log, an empty one and a failed read say so', async () => {
     const m = calm();
     await userEvent.click(btn('Journal'));
     await act(async () => { m.f.log({ error: 'missing' }); });
     expect(dialog()).toHaveTextContent('Aucun journal sur cette machine.');
-    for (const [answer, said] of [[{ text: '' }, 'Le journal est vide.'], [{ error: 'timeout' }, 'Ledge n’a pas pu relire OpenRig sur Laptop.'], [{ error: 'outdated' }, 'Le Ledge de Laptop est trop ancien'], [{ error: 'offline' }, 'Laptop est hors ligne.']] as const) {
+    for (const [answer, said] of [[{ text: '' }, 'Le journal est vide.'], [{ error: 'timeout' }, 'Ledge n’a pas pu relire OpenRig sur Laptop.'], [{ error: 'outdated' }, 'Le Ledge de Laptop est trop ancien'], [{ error: 'offline' }, 'Laptop est hors ligne.'], [{}, 'Ledge n’a pas pu relire OpenRig sur Laptop.']] as const) {
       const before = m.f.logs();
       await userEvent.click(btn('Actualiser', dialog()));
       expect(m.f.logs()).toBe(before + 1);
@@ -505,11 +505,50 @@ describe('journal', () => {
     calm({ output: [entry(1, 'local', 'rig up a'), entry(2, 'pc', 'rig down b')] });
     const { user, write } = clip();
     await user.click(btn('Journal'));
-    await user.click(within(dialog()).getByRole('radio', { name: 'Commandes de Ledge' }));
+    await user.click(btn('Commandes de Ledge', within(dialog()).getByRole('group', { name: 'Que lire' })));
     expect(shownText()).toBe('14:02 · rig up a\n✓ fait\n');
     expect(within(dialog()).queryByRole('button', { name: 'Actualiser' })).toBeNull();
     await user.click(btn('Copier', dialog()));
     expect(write).toHaveBeenCalledWith('14:02 · rig up a\n✓ fait\n');
+  });
+  it('« Actualiser » before the first answer: that answer, late, is ignored', async () => {
+    const m = calm();
+    await userEvent.click(btn('Journal'));
+    const first = (m.f.sent.find(x => x.type === 'openrig.log') as { requestId: string }).requestId;
+    await userEvent.click(btn('Actualiser', dialog()));
+    await act(async () => { m.f.log({ text: 'récent' }); });
+    await act(async () => { m.f.emit({ type: 'openrig.logText', requestId: first, machineId: 'local', text: 'ancien' }); });
+    expect(shownText()).toBe('récent');
+  });
+  it('the window’s shortcuts do not reach the page behind; Ctrl W is refused, copy stays native', async () => {
+    calm();
+    await userEvent.click(btn('Journal'));
+    const b = behind();
+    for (const [key, o] of [['w', { ctrlKey: true }], ['W', { ctrlKey: true, shiftKey: true }], ['w', { metaKey: true }]] as const) expect(fireEvent.keyDown(dialog(), { key, ...o })).toBe(false);
+    for (const [key, o] of [['Tab', { ctrlKey: true }], [',', { ctrlKey: true }], ['k', { ctrlKey: true }]] as const) fireEvent.keyDown(dialog(), { key, ...o });
+    expect(fireEvent.keyDown(dialog(), { key: 'c', ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(dialog(), { key: 'a', ctrlKey: true })).toBe(true);
+    expect(b.heard).not.toHaveBeenCalled();
+    b.off();
+  });
+  it('in a detached window, the focus comes back to its button and the copy goes to that window’s clipboard', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe')), doc = frame.contentDocument!;
+    const m = mount({ container: doc.body.appendChild(doc.createElement('div')) });
+    m.f.state(state()); m.f.board(); m.f.infra({ infra: infra() });
+    const user = userEvent.setup({ document: doc }), mine = vi.fn(async () => {});
+    const main = userEvent.setup() && vi.spyOn(navigator.clipboard, 'writeText');
+    Object.defineProperty(doc.defaultView!.navigator, 'clipboard', { configurable: true, value: { writeText: mine } });
+    const open = btn('Copier le rapport', doc.body);
+    await user.click(open);
+    const box = doc.querySelector<HTMLElement>('[role=dialog]')!;
+    expect(box.contains(doc.activeElement)).toBe(true);
+    await user.click(btn('Copier', box));
+    expect(mine).toHaveBeenCalledWith(box.querySelector('pre')!.textContent);
+    expect(main).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(doc.querySelector('[role=dialog]')).toBeNull();
+    expect(doc.activeElement).toBe(open);
+    cleanup(); frame.remove();
   });
   it('a refused clipboard says so', async () => {
     const m = calm(), { user, write } = clip();

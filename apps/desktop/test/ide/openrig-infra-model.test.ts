@@ -29,9 +29,9 @@ const seats = (name: string, running: number): Rig => ({ ...rig(name), seats: ru
 describe('reportText', () => {
   const rigs = [seats('ledge', 1), seats('one', 5), seats('two', 3), seats('three', 1)];
   it('gives the mockup’s lines', () => {
-    expect(report({ state: state({ rigs }) })).toEqual([
+    expect(report({ state: state({ rigs }), infra: infra({ system: 'wsl2' }) })).toEqual([
       'Ledge 0.83.1 · OpenRig 0.8.3 · Node 24.15',
-      'Machine : inconnu, systemd utilisateur',
+      'Machine : WSL2, systemd utilisateur',
       'Supervision : openrig-daemon.service',
       'Coordinateur : prêt · Passerelle : branchée',
       'Rigs : 3 en marche, 9 sièges',
@@ -71,6 +71,17 @@ describe('reportText', () => {
     const stopped = report({ state: STOPPED });
     expect(stopped[2]).toBe('Supervision : OpenRig arrêté');
     expect(stopped.slice(3)).toEqual(['Coordinateur : arrêté · Passerelle : en attente', 'Rigs : inconnu', 'Santé : inconnue']);
+  });
+  it('names the machine’s system, or « inconnu »', () => {
+    const machine = (o: Partial<OpenRigInfra>) => report({ infra: infra(o) })[1];
+    expect(machine({ system: 'linux' })).toBe('Machine : Linux, systemd utilisateur');
+    expect(machine({ system: 'macos', supervision: { kind: 'session', unitInstalled: false } })).toBe('Machine : macOS');
+    expect(machine({ system: 'other', supervision: { kind: 'session', unitInstalled: false } })).toBe('Machine : inconnu');
+    expect(machine({})).toBe('Machine : inconnu, systemd utilisateur');
+    expect(report({ state: STOPPED, infra: infra({ system: 'wsl2' }) })[1]).toBe('Machine : WSL2, systemd utilisateur');
+  });
+  it('says the machine is offline even when nothing was ever read', () => {
+    expect(report({ error: 'offline', state: null, infra: null, board: null }).at(-1)).toBe('Machine hors ligne');
   });
   it('dates a reading that is not current', () => {
     expect(report({ error: 'offline', board: null }).at(-1)).toBe('Machine hors ligne : dernière lecture à 10:00');

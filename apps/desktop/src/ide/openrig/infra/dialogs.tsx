@@ -7,39 +7,43 @@ import { useI18n } from '../../../i18n/lang';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
 import { Modal } from '../../../shell/Modal';
 import { trapTab } from '../../../shell/trapTab';
+import { Seg } from '../../../openrig/roles/bits';
 import { OutputView } from '../../OutputView';
+import '../../../styles/openrig-roles.css';
 
 /** « Journal » and « Copier le rapport » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-journal`, `infra-rapport`). */
 
-/** The dialog with its keys kept to itself: Escape closes it and nothing behind hears it, Tab stays in it. */
-function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }): JSX.Element {
+/** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
+ *  not know this dialog and would act on the page behind. `doc` is the document it opens in (a detached window has its own). */
+function Dialog({ title, doc, onClose, children }: { title: string; doc: Document; onClose(): void; children: ReactNode }): JSX.Element {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     trapTab(e, e.currentTarget.querySelector<HTMLElement>('[role=dialog]'));
-    // The window's Ctrl shortcuts still pass: Ctrl W must keep being refused to the WebView.
-    if (e.ctrlKey || e.metaKey) return;
     e.stopPropagation();
+    // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }
   };
-  return <div onKeyDown={onKeyDown}><Modal title={title} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  return <div onKeyDown={onKeyDown}><Modal title={title} doc={doc} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
 function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.infra;
   const [copied, setCopied] = useState<{ shown: unknown } | null>(null);
-  const copy = async () => {
+  // The clipboard of the button's own window: the main one's is refused while a detached window has the focus.
+  const copy = async (view: Window) => {
     onRefused(false);
-    try { await navigator.clipboard.writeText(text()); setCopied({ shown }); } catch { setCopied(null); onRefused(true); }
+    try { await view.navigator.clipboard.writeText(text()); setCopied({ shown }); } catch { setCopied(null); onRefused(true); }
   };
-  return <Button variant={primary ? 'primary' : undefined} disabled={shown === null} onClick={() => void copy()}>{copied && copied.shown === shown ? c.copied : c.copy}</Button>;
+  return <Button variant={primary ? 'primary' : undefined} disabled={shown === null} onClick={e => void copy(e.currentTarget.ownerDocument.defaultView!)}>{copied && copied.shown === shown ? c.copied : c.copy}</Button>;
 }
 
-export function ReportDialog({ text, onClose }: { text: string; onClose(): void }): JSX.Element {
+export function ReportDialog({ text, doc, onClose }: { text: string; doc: Document; onClose(): void }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra;
   const [refused, setRefused] = useState(false);
   return (
-    <Dialog title={c.report.title} onClose={onClose}>
+    <Dialog title={c.report.title} doc={doc} onClose={onClose}>
       <div className="inf-dlg">
         <pre className="inf-code" tabIndex={0}>{text}</pre>
         <p>{c.report.note}</p>
@@ -50,8 +54,8 @@ export function ReportDialog({ text, onClose }: { text: string; onClose(): void 
   );
 }
 
-export function LogDialog({ client, machine, label, output, onClose }: {
-  client: DaemonClient; machine: string; label: string;
+export function LogDialog({ client, machine, label, output, doc, onClose }: {
+  client: DaemonClient; machine: string; label: string; doc: Document;
   /** The commands this Ledge ran, on any machine. */ output: readonly RigOutputEntry[];
   onClose(): void;
 }): JSX.Element {
@@ -75,18 +79,17 @@ export function LogDialog({ client, machine, label, output, onClose }: {
     : answer.error === 'missing' ? j.missing
     : answer.error === 'offline' ? c.offlineTitle(label)
     : answer.error === 'outdated' ? c.outdatedTitle(label)
-    : answer.error ? c.failedTitle(label) : j.empty;
+    // An answer that carries neither a text nor an error read nothing: that is not an empty log.
+    : answer.error || answer.text === undefined ? c.failedTitle(label) : j.empty;
   // The log opens at its end, where the latest lines are.
   useLayoutEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [text, tab]);
   const commands = output.filter(e => e.machine === machine);
   const shown = tab === 'openrig' ? text : commands.length > 0 ? commands[commands.length - 1]! : null;
   const choose = (to: typeof tab) => { setTab(to); setRefused(false); };
   return (
-    <Dialog title={j.title} onClose={onClose}>
+    <Dialog title={j.title} doc={doc} onClose={onClose}>
       <div className="inf-dlg">
-        <div className="inf-seg" role="radiogroup" aria-label={j.tabs}>
-          {(['openrig', 'commands'] as const).map(k => <button key={k} type="button" role="radio" aria-checked={tab === k} onClick={() => choose(k)}>{j[k]}</button>)}
-        </div>
+        <Seg label={j.tabs} value={tab} options={[{ value: 'openrig', label: j.openrig }, { value: 'commands', label: j.commands }]} onChange={choose} />
         {tab === 'commands' ? <div ref={commandsBox} className="inf-commands"><OutputView entries={commands} /></div>
           : text !== null ? <pre ref={log} className="inf-code inf-log" tabIndex={0}>{text}</pre>
           : <p role="status">{said}</p>}

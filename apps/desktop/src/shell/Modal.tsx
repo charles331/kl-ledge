@@ -8,7 +8,7 @@ export const ModalTitleSlot = createContext<HTMLElement | null>(null);
 
 /** The mockup's dialog: a blurred backdrop that closes on its own click, a titled box with « Fermer ».
  *  Focus moves into the box unless a field already took it, and goes back where it was on close. */
-export function Modal({ title, onClose, wide = false, className, role = 'dialog', describedBy, icon, tag, children }: { title: string; onClose: () => void; wide?: boolean; className?: string; role?: 'dialog' | 'alertdialog'; describedBy?: string; /** A line icon before the title (« Signaler »'s flag, issue #9). */ icon?: readonly string[]; /** A mark after the title (another machine's project, #160 follow-up). */ tag?: ReactNode; children: ReactNode }) {
+export function Modal({ title, onClose, wide = false, className, role = 'dialog', describedBy, icon, tag, doc, children }: { title: string; onClose: () => void; wide?: boolean; className?: string; role?: 'dialog' | 'alertdialog'; describedBy?: string; /** A line icon before the title (« Signaler »'s flag, issue #9). */ icon?: readonly string[]; /** A mark after the title (another machine's project, #160 follow-up). */ tag?: ReactNode; /** The document the dialog opens in, when it is not the main window's (a detached tab). */ doc?: Document; children: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
   const box = useRef<HTMLElement>(null);
@@ -17,9 +17,9 @@ export function Modal({ title, onClose, wide = false, className, role = 'dialog'
   // send the click to the backdrop, their common ancestor: only a press that started on the backdrop may close.
   const pressedOnBackdrop = useRef(false);
   // Captured during render: a child's autoFocus runs in the layout phase, before any effect.
-  const [before] = useState(() => document.activeElement as HTMLElement | null);
+  const [before] = useState(() => (doc ?? document).activeElement as HTMLElement | null);
   useEffect(() => {
-    if (box.current && !box.current.contains(document.activeElement)) box.current.focus();
+    if (box.current && !box.current.contains(box.current.ownerDocument.activeElement)) box.current.focus();
     return () => { if (before?.isConnected) before.focus(); };
   }, [before]);
   return (

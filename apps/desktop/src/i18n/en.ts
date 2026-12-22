@@ -1794,7 +1794,7 @@ export const en: Messages = {
           lines: {
             unknown: 'unknown',
             versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'not installed',
-            machine: (what: string) => `Machine: ${what}`, systemd: 'unknown, systemd user',
+            machine: (what: string) => `Machine: ${what}`, systemd: 'systemd user', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS' } as Record<string, string>,
             supervision: (what: string) => `Supervision: ${what}`, stopped: 'OpenRig stopped', session: 'outside its service', inLedge: ' (depends on Ledge)', notFound: 'process not found',
             tmuxInLedge: 'seats’ tmux: depends on Ledge', tmuxUnknown: 'seats’ tmux: unknown',
             front: (coordinator: string, gateway: string) => `Coordinator: ${coordinator} · Gateway: ${gateway}`,
@@ -1805,7 +1805,7 @@ export const en: Messages = {
             health: (what: string) => `Health: ${what}`, healthUnknown: 'unknown', none: 'nothing to report', partial: 'partial read',
             remarks: (n: number) => pluralEn(n, '1 remark', `${n} remarks`), toCheck: (n: number) => `${n} to check`,
             stuck: (n: number) => pluralEn(n, '1 stuck seat', `${n} stuck seats`), stalled: (n: number) => pluralEn(n, '1 dropped task', `${n} dropped tasks`), otherDetector: 'other',
-            offline: (when: string) => `Machine offline: last read ${when}`, lastRead: (when: string) => `Last read: ${when}`
+            offlineUnread: 'Machine offline', offline: (when: string) => `Machine offline: last read ${when}`, lastRead: (when: string) => `Last read: ${when}`
           }
         },
         copy: 'Copy', copied: 'Copied', refused: 'The clipboard refused the copy.',
