@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import type { OpenRigState, Rig, RigSeat, Session } from '@ledge/protocol';
-import { navCounts, recentCommands, roleChips, roleLabel, tilesOf, waitingSeats } from '../../src/ide/openrig/model';
+import { navCounts, recentCommands, roleLabel, tilesOf, waitingSeats } from '../../src/ide/openrig/model';
 import type { RigOutputEntry } from '../../src/openrig/rigOutput';
 
 const seat = (logicalId: string, rig: string, o: Partial<RigSeat> = {}): RigSeat => ({ logicalId, session: `${logicalId.replace('.', '-')}@${rig}`, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...o });
@@ -19,11 +19,11 @@ const waiting = (): Session => fakeSession('b', { name: 'Bix', state: 'waiting_p
 const entry = (seq: number, machine: string): RigOutputEntry => ({ seq, at: seq, machine, commands: [`rig c${seq}`], ok: true, result: null });
 
 describe('navCounts', () => {
-  it('counts rigs with the kernel, the roles and the « À toi » cards', () => {
-    expect(navCounts(state(), 7, 2)).toEqual({ missions: 2, rigs: 3, roles: 7 });
+  it('counts the roles and the « À toi » cards; Topologie writes none (mockup)', () => {
+    expect(navCounts(7, 2)).toEqual({ missions: 2, roles: 7 });
   });
   it('leaves out what is not known yet', () => {
-    expect(navCounts(null, null)).toEqual({});
+    expect(navCounts(null)).toEqual({});
   });
 });
 
@@ -64,11 +64,7 @@ describe('recentCommands', () => {
   });
 });
 
-describe('roleChips', () => {
-  it('groups the seats by role', () => {
-    const r = rig('x', 'running', [seat('dev.build', 'x'), seat('dev.build-2', 'x', { runtime: 'codex' }), seat('dev.review', 'x', { runtime: 'codex' })]);
-    expect(roleChips(r)).toEqual([{ key: 'dev.build', role: 'build', runtime: 'claude-code', count: 2 }, { key: 'dev.review', role: 'review', runtime: 'codex', count: 1 }]);
-  });
+describe('the coordinator', () => {
   it('#163: the system tile is the coordinator’s once it receives', () => {
     const t = tilesOf(state({ receiver: 'coord-agent@ledge', rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')])] }), [], [], 'local', 'fr');
     expect(t.kernel).toEqual({ up: true, seats: 1, roles: [], coordinator: true, rig: 'ledge' });
@@ -82,14 +78,6 @@ describe('roleChips', () => {
     expect(switchSteps(false, done({ ok: false, check: { ok: false, failed: 'kernel', step: 3 } }))).toEqual(['done', 'done', 'failed', 'skipped']);
     expect(switchSteps(false, done({ ok: false, check: { ok: false, failed: 'round_trip', step: 4 } }))).toEqual(['done', 'done', 'done', 'failed']);
     expect(switchSteps(false, done({ ok: false, error: 'busy' }))).toBeNull();
-  });
-  it('names the kernel’s roles by their pod (its members are all lead, agent or worker)', () => {
-    const k = rig('kernel', 'running', [seat('operator.agent', 'kernel'), seat('advisor.lead', 'kernel'), seat('queue.worker', 'kernel')]);
-    expect(roleChips(k).map(c => c.role)).toEqual(['operator', 'advisor', 'queue']);
-  });
-  it('keys each chip by the full role, so two pods with the same member stay apart', () => {
-    const r = rig('x', 'running', [seat('dev.build', 'x'), seat('qa.build', 'x')]);
-    expect(roleChips(r).map(c => [c.key, c.role])).toEqual([['dev.build', 'build'], ['qa.build', 'build']]);
   });
 });
 

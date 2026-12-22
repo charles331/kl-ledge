@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, OpenRigMap, SeatAnswer, SeatAsk, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -40,10 +40,14 @@ export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'o
  *  The route is anchored so it never catches `/ssh/<alias>` (see `fakeRemote`). Register before `page.goto`. */
 /** #164: what `openrig.infra` and `openrig.log` answer, read at each ask so that a test may change it; absent, nothing answers.
  *  Give `daemon.openrigInfra` too, or the fleet answers « outdated ». */
-export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string } }
+export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string };
+  /** What `openrig.map` answers (give `daemon.openrigMap`), and `openrig.seatAsk` by the gesture (give `daemon.openrigSeats`); undefined, nothing answers. */
+  map?: { map: OpenRigMap } | { error: string }; seat?: (ask: SeatAsk, seat: string) => SeatAnswer | undefined }
 function answerInfra(ws: WebSocketRoute, msg: ClientMessage, extras: FakeInfra): void {
   if (msg.type === 'openrig.infra' && extras.infra) ws.send(JSON.stringify({ type: 'openrig.infraState', requestId: msg.requestId, ...extras.infra }));
   if (msg.type === 'openrig.log' && extras.openrigLog) ws.send(JSON.stringify({ type: 'openrig.logText', requestId: msg.requestId, ...extras.openrigLog }));
+  if (msg.type === 'openrig.map' && extras.map) ws.send(JSON.stringify({ type: 'openrig.mapState', requestId: msg.requestId, ...extras.map }));
+  if (msg.type === 'openrig.seatAsk') { const answer = extras.seat?.(msg.ask, msg.seat); if (answer) ws.send(JSON.stringify({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer })); }
 }
 /** What a daemon answers about OpenRig's roles: the list, each role by library id, each file by absolute path. */
 export interface FakeRoles { list: RoleSummary[]; details: Record<string, RoleDetail>; files: Record<string, string>; openrigVersion?: string }

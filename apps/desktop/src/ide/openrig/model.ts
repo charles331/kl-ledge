@@ -1,4 +1,4 @@
-import { KERNEL_RIG, roleOf, seatsByRole, type HumanAsk, type OpenRigDone, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
+import { KERNEL_RIG, roleOf, type HumanAsk, type OpenRigDone, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
 import { coordinationOf, coordinatorRig, isRunning, kernelRig, listedRigs } from '../../openrig/model';
 import type { OpenRigSection } from '../../nav/state';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
@@ -7,10 +7,10 @@ import { seatLine, type SeatLine } from '../rigs/model';
 /** The OpenRig page (docs/mockups/ledge-ide-rigs.html `orPageB`) as pure functions: the rail's numbers, and the tiles « Missions » draws for a
  *  daemon without the board. */
 
-/** The rail's numbers: Missions counts the board's « À toi » cards (#162), Rigs counts the kernel's rig too; a number not known yet
- *  (no board, no state, roles unread) is left out. Infrastructure has none. */
-export function navCounts(state: OpenRigState | null, roles: number | null, mine: number | null = null): Partial<Record<OpenRigSection, number>> {
-  return { ...(mine !== null ? { missions: mine } : {}), ...(state ? { rigs: state.rigs.length } : {}), ...(roles !== null ? { roles } : {}) };
+/** The menu's numbers: Missions counts the board's « À toi » cards (#162), Rôles the roles; a number not known yet (no board, roles
+ *  unread) is left out. Topologie and Infrastructure have none (mockup). */
+export function navCounts(roles: number | null, mine: number | null = null): Partial<Record<OpenRigSection, number>> {
+  return { ...(mine !== null ? { missions: mine } : {}), ...(roles !== null ? { roles } : {}) };
 }
 
 export interface Tiles {
@@ -58,13 +58,6 @@ export const recentCommands = (entries: readonly RigOutputEntry[], machine: stri
 export function roleLabel(rig: string, logicalId: string): string {
   const [pod, member] = roleOf(logicalId).split('.') as [string, string | undefined];
   return rig === KERNEL_RIG || member === undefined ? pod : member;
-}
-
-/** A rig's roles as chips: `build ×2`, `review` (`roleLabel`). `key` is the role's full name (`dev.build`): two pods can share a label. */
-export function roleChips(rig: Rig): Array<{ key: string; role: string; runtime: string; count: number }> {
-  return [...seatsByRole(rig.nodes)].map(([key, ids]) => ({
-    key, role: roleLabel(rig.name, ids[0]!), runtime: rig.nodes.find(n => n.logicalId === ids[0])?.runtime ?? '', count: ids.length
-  }));
 }
 
 /** A step of the switch to the coordinator as its card shows it (#163). */

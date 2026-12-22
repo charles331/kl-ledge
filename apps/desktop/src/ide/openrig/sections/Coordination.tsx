@@ -1,21 +1,17 @@
 import { useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { useRigQueue, type OpenRigView } from '@ledge/fleet/openrig';
-import { COORDINATOR_SEAT, KERNEL_OPERATOR, KERNEL_RIG, type OpenRigAction, type OpenRigDone, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
+import { KERNEL_OPERATOR, KERNEL_RIG, type OpenRigAction, type OpenRigDone, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../../i18n/lang';
 import { isAskSeat } from '../../../asks/model';
 import { coordinationOf, isRunning, kernelRig } from '../../../openrig/model';
 import { cls } from '../../../shell/cls';
 import { SHELL_ICONS } from '../../../shell/icons';
-import { providerOf } from '../../../workspace/sessionTab';
-import { ProviderLogo } from '../../ProviderLogo';
 import { rigErrorText } from '../../rig/errors';
-import { RigConfirm, type RigConfirmControl } from '../../rigs/RigConfirm';
-import { powerOf, type RigDot } from '../../rigs/model';
-import { POWER_GLYPH } from '../glyphs';
+import type { RigConfirmControl } from '../../rigs/RigConfirm';
 import { switchSteps, type SwitchStep } from '../model';
-import { isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarget } from '../prefs';
+import { saveDaemonPrefs, type DaemonPrefs } from '../prefs';
 
 /**
  * #163 (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »): the card that replaces the kernel by
@@ -23,7 +19,6 @@ import { isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarge
  * `claude-opus-5-5` by default).
  */
 
-const COORDINATOR: PowerTarget = { kind: 'coordinator' };
 const DEFAULT_MODEL = 'claude-opus-5-5';
 type Runtime = 'claude-code' | 'codex';
 const RUNTIMES: readonly Runtime[] = ['claude-code', 'codex'];
@@ -159,70 +154,5 @@ export function BackConfirm({ label, conf }: { label: string; conf: RigConfirmCo
     <ConfirmBox title={c.confirmBack(label)} ok={c.back} cancel={c.cancel} onConfirm={() => conf.run(conf.confirm!)} onCancel={conf.close}>
       <p>{withCode(c.backNote)}</p>
     </ConfirmBox>
-  );
-}
-
-export interface CoordinatorCardProps {
-  view: OpenRigView; conf: RigConfirmControl; state: OpenRigState; rig: Rig; dot: RigDot; machine: string; label: string; prefs: DaemonPrefs;
-  sessions: readonly Session[]; onOpen(): void;
-  /** The kernel still runs while the coordinator receives (`kernelLeft`, read from OpenRig's state). */ incomplete?: boolean;
-}
-
-/** The kernel's slot once the coordinator receives (mockup: « le bloc Kernel devient Coordination »): one seat, its power buttons
- *  (`coordinator.*`, confirmed like the kernel's) and « Revenir au kernel ». */
-export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, prefs, sessions, onOpen, incomplete = false }: CoordinatorCardProps): JSX.Element {
-  const { t } = useI18n();
-  const p = t.ide.openrigPage, c = p.coord, v = t.ide.rigsView;
-  const running = isRunning(rig) || state.coordinator?.state === 'ready';
-  const pending = view.pending !== null && isAbout(view.pending, COORDINATOR);
-  const seat = rig.nodes[0];
-  const runtime = state.coordinator?.runtime ?? seat?.runtime;
-  const model = state.coordinator?.model ?? seat?.model ?? null;
-  const d = view.last;
-  const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, COORDINATOR) && conf.lastAction.kind !== 'coordinator.enable' ? rigErrorText(t, d.error ?? '') : null;
-  const confirm = conf.confirm && isAbout(conf.confirm, COORDINATOR) ? conf.confirm : null;
-  // A switch that failed once the coordinator already received (the kernel's stop, the round trip): this card owns the slot and says
-  // which step did not hold, with OpenRig's words; its « Revenir au kernel » is the way back.
-  const switchFailed = d && !d.ok && conf.lastAction?.kind === 'coordinator.enable' ? d : null;
-  const failedAt = switchSteps(false, switchFailed)?.indexOf('failed') ?? -1;
-  return (
-    <article className={cls('ide-orp-card', !running && 'off')} aria-label={c.title} data-target="coordinator">
-      <div className="ide-orp-card-h">
-        <i className={`ide-rigs-dot d-${dot}`} aria-hidden="true" />
-        <button type="button" className="ide-orp-name" onClick={onOpen}><b>{c.title}</b></button>
-        <span className={cls('ide-orp-pill', running ? 'run' : 'stop')}>{running ? p.running : p.stopped}</span>
-        <span className="ide-orp-sp" />
-        <span className="ide-orp-pw ide-orp-cpw">
-          {powerOf(running).map(verb => {
-            const name = v[verb](v.whatCoordinator);
-            return <button key={verb} type="button" className={`ide-orp-ib icon ${verb}`} title={name} aria-label={name} disabled={pending}
-              onClick={e => conf.ask(prefAction(COORDINATOR, verb, prefs), e.currentTarget)}><Icon d={POWER_GLYPH[verb]} size={13} /></button>;
-          })}
-        </span>
-      </div>
-      {confirm?.kind === 'coordinator.disable' ? <BackConfirm label={label} conf={conf} />
-        : confirm && confirm.kind !== 'coordinator.enable' ? <RigConfirm action={confirm} state={state} sessions={sessions} machine={machine} label={label} onConfirm={() => conf.run(confirm)} onCancel={conf.close} /> : null}
-      {failed && <div className="ide-orp-err" role="alert">{failed}</div>}
-      {incomplete && !switchFailed && (
-        // The card's own « Revenir au kernel » (its foot) is the way back.
-        <div className="ide-orp-coord-failed" role="status"><b>{c.incomplete}</b></div>
-      )}
-      {switchFailed && (
-        <div className="ide-orp-coord-failed" role="alert">
-          {failedAt >= 0 && <b>{c.steps[failedAt]!.name} · {c.states.failed}</b>}
-          <pre className="ide-orp-coord-out">{[rigErrorText(t, switchFailed.error ?? ''), switchFailed.output].filter(Boolean).join('\n')}</pre>
-        </div>
-      )}
-      <div className="ide-orp-comp">
-        <span className="ide-orp-chip">{runtime && <ProviderLogo provider={providerOf(runtime === 'codex' ? 'codex' : 'claude')} size={11} />}<span>{c.seat}</span></span>
-        <span className="ide-orp-mut mono">{seat?.session ?? COORDINATOR_SEAT}</span>
-        {(runtime || model) && <span className="ide-orp-coord-rt">{[runtime ? runtimeName(runtime) : null, model].filter(Boolean).join(' · ')}</span>}
-      </div>
-      <div className="ide-orp-card-f">
-        <span>{p.seats(rig.nodes.length > 0 ? rig.nodes.length : 1)}</span>
-        <button type="button" className="ide-orp-lnk" disabled={pending} onClick={e => conf.ask({ kind: 'coordinator.disable' }, e.currentTarget)}>{c.back}</button>
-        <button type="button" className="ide-orp-lnk" onClick={onOpen}>{p.openRig}</button>
-      </div>
-    </article>
   );
 }

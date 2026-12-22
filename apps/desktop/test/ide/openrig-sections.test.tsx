@@ -74,7 +74,7 @@ describe('Missions on a daemon without the board (R12: the tiles)', () => {
     expect(tile(/^Sièges/)).toHaveTextContent('Sièges5 actifspersonne n’attend');
     expect(tile(/^Sièges/)).not.toHaveClass('warn');
   });
-  it('the Kernel tile opens the kernel’s Rig tab; the daemon’s tile opens Infrastructure, the rigs’ Rigs', async () => {
+  it('the Kernel tile opens the kernel’s Rig tab; the daemon’s tile opens Infrastructure, the rigs’ and the seats’ Topologie', async () => {
     const m = mount(); m.f.state('local', state());
     const b = body('Missions');
     await userEvent.click(within(b).getByRole('button', { name: /^Kernel/ }));
@@ -82,7 +82,10 @@ describe('Missions on a daemon without the board (R12: the tiles)', () => {
     await userEvent.click(within(b).getByRole('button', { name: /^Daemon/ }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'infrastructure' });
     await userEvent.click(within(b).getByRole('button', { name: /^Rigs/ }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'rigs' });
+    expect(m.dispatch).toHaveBeenLastCalledWith({ type: 'openrig', machine: 'local', section: 'topology' });
+    m.dispatch.mockClear();
+    await userEvent.click(within(b).getByRole('button', { name: /^Sièges/ }));
+    expect(m.dispatch).toHaveBeenLastCalledWith({ type: 'openrig', machine: 'local', section: 'topology' });
   });
   it('a seat waiting for a permission is counted in amber and listed under « T’attendent »; a click opens its session', async () => {
     const m = mount({ sessions: [waitingSession] }); m.f.state('local', state());
@@ -112,63 +115,7 @@ describe('Missions on a daemon without the board (R12: the tiles)', () => {
   });
 });
 
-describe('Rigs (R13)', () => {
-  const card = (name: string) => screen.getByRole('article', { name });
-  it('one card per rig, the kernel first and marked « système », then the dashed launch card', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    const cards = within(body('Rigs')).getAllByRole('article');
-    expect(cards.map(c => c.getAttribute('aria-label'))).toEqual(['kernel', 'ledge-dev', 'synapse-review']);
-    expect(card('kernel')).toHaveTextContent('système');
-    expect(card('kernel')).toHaveTextContent('Le rig d’OpenRig lui-même');
-    expect(card('ledge-dev')).not.toHaveTextContent('système');
-    await userEvent.click(within(body('Rigs')).getByRole('button', { name: /Lancer un rig…\s*Depuis une spec, un rig vide ou avec l’operator/ }));
-    expect(m.onLaunch).toHaveBeenCalledWith('local');
-  });
-  it('a card shows its roles as chips with their number, its seats and its snapshot', () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    const chips = within(card('ledge-dev')).getAllByTestId('role-chip').map(c => c.textContent);
-    expect(chips).toEqual(['build ×2', 'review']);
-    expect(card('ledge-dev')).toHaveTextContent('3 sièges');
-    expect(card('ledge-dev')).toHaveTextContent('snapshot 2 h');
-    expect(card('ledge-dev')).toHaveTextContent('en marche');
-    expect(card('synapse-review')).toHaveTextContent('arrêté');
-  });
-  it('« Ouvrir la vue Rig → » and the name open the rig’s tab', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Ouvrir la vue Rig →' }));
-    expect(m.onTab).toHaveBeenLastCalledWith({ kind: 'rig', ref: 'local:ledge-dev' });
-    await userEvent.click(within(card('synapse-review')).getByRole('button', { name: 'synapse-review' }));
-    expect(m.onTab).toHaveBeenLastCalledWith({ kind: 'rig', ref: 'local:synapse-review' });
-  });
-  it('the permission shows once `openrig.permissions` answered, « Mixte » when the seats differ; it is asked once per rig', () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    expect(card('ledge-dev')).not.toHaveTextContent('Mixte');
-    m.f.permissions('ledge-dev', [
-      { logicalId: 'dev.build', session: 'dev-build@ledge-dev', policy: 'builtin:auto', policySource: 'member_policy' },
-      { logicalId: 'dev.review', session: 'dev-review@ledge-dev', policy: 'builtin:yolo', policySource: 'member_policy' }
-    ]);
-    expect(card('ledge-dev')).toHaveTextContent('3 sièges · Mixte · snapshot 2 h');
-    m.f.permissions('synapse-review', [{ logicalId: 'r.s1', session: 'r-s1@synapse-review', policy: 'builtin:open', policySource: 'member_policy' }]);
-    expect(card('synapse-review')).toHaveTextContent('Ouvert');
-    // The next poll does not ask again.
-    m.f.state('local', state());
-    expect(m.f.sent.filter(x => x.type === 'openrig.permissions').map(x => (x as { rig: string }).rig).sort()).toEqual(['ledge-dev', 'synapse-review']);
-  });
-  it('« Arrêter » on a card asks under its header, then sends rig.stop with the snapshot (preferences)', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
-    expect(m.f.acts()).toEqual([]);
-    const conf = within(card('ledge-dev')).getByRole('group', { name: /ledge-dev/ });
-    await userEvent.click(within(conf).getByRole('button', { name: 'Confirmer l’arrêt' }));
-    expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'rig.stop', rig: 'ledge-dev', snapshot: true }]);
-  });
-  it('« Démarrer » on a stopped rig sends rig.start at once', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('synapse-review')).getByRole('button', { name: 'Démarrer synapse-review' }));
-    expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'rig.start', rig: 'synapse-review' }]);
-  });
-});
-
+// Its place is Infrastructure since « Rigs » became « Topologie » (#164).
 describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §11)', () => {
   const switchCard = () => screen.getByRole('region', { name: 'Coordination' });
   const ended = (m: ReturnType<typeof mount>, o: { ok: boolean; error?: string; output?: string; check?: { ok: boolean; failed?: string; step?: number } }) =>
@@ -177,18 +124,19 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     version: '0.8.1', receiver: 'coord-agent@ledge', kernel: { state: 'stopped' }, coordinator: { state: 'ready', runtime: 'claude-code', model: 'claude-opus-5-5' },
     rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'stopped', []), rig('ledge-dev', 'running', [seat('dev.build', 'ledge-dev')])], ...o
   });
+  const coordinator = () => screen.getByRole('region', { name: 'Coordinateur' });
+  const back = async (c: HTMLElement) => { await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel…' })); await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' })); };
   const confirmIn = (el: HTMLElement) => within(el).getByRole('group');
   /** A Ledge daemon that can switch: it reports the coordinator (`absent` here), as every daemon from #163 does while OpenRig runs. */
   const switchable = (o: Partial<OpenRigState> = {}) => state({ version: '0.8.1', coordinator: { state: 'absent' }, ...o });
 
-  it('an older Ledge daemon (no coordinator in its state): the kernel slot is exactly as before, no offer, no link', () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state({ version: '0.8.1' }));
+  it('an older Ledge daemon (no coordinator in its state): no offer, no link', () => {
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', state({ version: '0.8.1' }));
     expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remplacer par un coordinateur…' })).toBeNull();
-    expect(within(body('Rigs')).getAllByRole('article').map(c => c.getAttribute('aria-label'))).toEqual(['kernel', 'ledge-dev', 'synapse-review']);
   });
   it('« Plus tard » leaves a quiet « Remplacer par un coordinateur… » that brings the card back', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable());
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Plus tard' }));
     expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Remplacer par un coordinateur…' }));
@@ -196,25 +144,23 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(switchCard()).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remplacer par un coordinateur…' })).toBeNull();
   });
-  it('a switch that fails after the receiver was set: one card, the coordinator’s, with the failed step and one « Revenir au kernel »', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+  it('a switch that fails after the receiver was set: one card, the coordinator’s, with what failed and one « Revenir au kernel… »', async () => {
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable());
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
     await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
     ended(m, { ok: false, error: 'round_trip', output: 'coord-agent@ledge did not take the row', check: { ok: false, failed: 'round_trip', step: 4 } });
     m.f.state('local', coordinated());
     expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
-    const c = screen.getByRole('article', { name: 'Coordination' });
-    expect(within(c).getByRole('alert')).toHaveTextContent('4 · Vérifier');
+    const c = coordinator();
+    expect(within(c).getByRole('alert')).toHaveTextContent('Le coordinateur n’a pas pris la ligne d’essai à temps.');
     expect(within(c).getByRole('alert')).toHaveTextContent('coord-agent@ledge did not take the row');
-    expect(screen.getAllByRole('button', { name: 'Revenir au kernel' })).toHaveLength(1);
-    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
-    expect(screen.getAllByRole('group')).toHaveLength(1);
-    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' }));
+    expect(screen.getAllByRole('button', { name: /^Revenir au kernel/ })).toHaveLength(1);
+    await back(c);
     expect(m.f.acts().map(a => a.action).at(-1)).toEqual({ kind: 'coordinator.disable' });
   });
 
-  it('Rigs shows the switch card while the kernel runs, with the mockup’s words, and sends coordinator.enable after confirm', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+  it('Infrastructure shows the switch card while the kernel runs, with the mockup’s words, and sends coordinator.enable after confirm', async () => {
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable());
     const c = switchCard();
     expect(c).toHaveTextContent('Le kernel tourne (2 sièges). Tu peux le remplacer par un coordinateur : un seul agent, Ledge, que tu règles et vois ici.');
     for (const step of ['1 · Créer le coordinateur', '2 · Le déclarer receveur', '3 · Arrêter le kernel', '4 · Vérifier']) expect(within(c).getByRole('cell', { name: step })).toBeInTheDocument();
@@ -240,7 +186,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }]);
   });
   it('Codex and a folder go with the switch; « Plus tard » hides the card for this machine', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable());
     await userEvent.selectOptions(within(switchCard()).getByRole('combobox', { name: 'Runtime' }), 'codex');
     expect(within(switchCard()).getByRole('textbox', { name: 'Modèle' })).toHaveValue('');
     await userEvent.type(within(switchCard()).getByRole('textbox', { name: 'Dossier' }), '/home/u/Workspace');
@@ -254,7 +200,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(loadDaemonPrefs('srv').coordinatorLater).toBe(false);
   });
   it('while switching each step says so; a failed check turns its step red with the output, and offers « Revenir au kernel »', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable());
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
     await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
     const c = switchCard();
@@ -270,75 +216,32 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(m.f.acts().map(a => a.action).at(-1)).toEqual({ kind: 'coordinator.disable' });
   });
   it('OpenRig too old: the card says the switch needs 0.8.1 and hides the button', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', switchable({ version: '0.7.10' }));
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', switchable({ version: '0.7.10' }));
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
     await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
     ended(m, { ok: false, error: 'openrig_too_old' });
     expect(switchCard()).toHaveTextContent('Le remplacement demande OpenRig 0.8.1 ou plus récent.');
     expect(within(switchCard()).queryByRole('button', { name: 'Remplacer le kernel' })).toBeNull();
   });
-  it('shows « Coordination » with one seat and coordinator.* buttons once the receiver is set; the kernel is no longer a card', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', coordinated());
-    const cards = within(body('Rigs')).getAllByRole('article');
-    expect(cards.map(c => c.getAttribute('aria-label'))).toEqual(['Coordination', 'ledge-dev']);
-    const c = screen.getByRole('article', { name: 'Coordination' });
-    expect(c).toHaveTextContent('Ledge');
-    expect(c).toHaveTextContent('coord-agent@ledge');
-    expect(c).toHaveTextContent('1 siège');
-    expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
-    await userEvent.click(within(c).getByRole('button', { name: 'Arrêter la coordination' }));
-    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Confirmer l’arrêt' }));
-    expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.stop' }]);
-  });
-  it('a half switch read from the state (no action in memory): the kernel keeps its card, the coordinator\'s says « Bascule incomplète » with « Revenir au kernel »', async () => {
+  it('a half switch read from the state (no action in memory): the coordinator’s card says it, with its way back, until the kernel is down', async () => {
     const half = coordinated({ kernel: { state: 'ready' }, rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'running', [seat('operator.agent', 'kernel')]), rig('ledge-dev', 'running', [])] });
-    const m = mount({ section: 'rigs' }); m.f.state('local', half);
-    expect(within(body('Rigs')).getAllByRole('article').map(c => c.getAttribute('aria-label'))).toEqual(['Coordination', 'kernel', 'ledge-dev']);
-    const c = screen.getByRole('article', { name: 'Coordination' });
-    expect(within(c).getByRole('status')).toHaveTextContent('Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.');
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', half);
+    expect(coordinator()).toHaveTextContent('Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.');
     expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Revenir au kernel' })).toHaveLength(1);
-    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
-    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' }));
+    await back(coordinator());
     expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.disable' }]);
-    // The kernel's own card can stop it.
-    await userEvent.click(within(screen.getByRole('article', { name: 'kernel' })).getByRole('button', { name: 'Arrêter le kernel' }));
-    expect(confirmIn(screen.getByRole('article', { name: 'kernel' }))).toBeInTheDocument();
-    // Once the kernel is down the warning goes.
     m.f.state('local', coordinated());
-    expect(within(screen.getByRole('article', { name: 'Coordination' })).queryByRole('status')).toBeNull();
+    expect(coordinator()).not.toHaveTextContent('Bascule incomplète');
   });
-  it('the confirm of « Revenir au kernel » says the coordinator\'s open rows go back to Max', async () => {
-    mount({ section: 'rigs' }).f.state('local', coordinated());
-    const c = screen.getByRole('article', { name: 'Coordination' });
-    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
-    expect(confirmIn(c)).toHaveTextContent('Ses lignes ouvertes reviennent à Max.');
-  });
-  it('« Revenir au kernel » sends coordinator.disable after confirm', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', coordinated());
-    const c = screen.getByRole('article', { name: 'Coordination' });
-    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
-    expect(m.f.acts()).toEqual([]);
-    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' }));
-    expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.disable' }]);
+  it('« Revenir au kernel… » says that the coordinator’s open rows go back to Max', async () => {
+    mount({ section: 'infrastructure' }).f.state('local', coordinated());
+    await userEvent.click(within(coordinator()).getByRole('button', { name: 'Revenir au kernel…' }));
+    expect(confirmIn(coordinator())).toHaveTextContent('Ses lignes ouvertes reviennent à Max.');
   });
   it('a stopped coordinator offers « Démarrer », sent at once', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', coordinated({ coordinator: { state: 'stopped' }, rigs: [rig('ledge', 'stopped', [seat('coord.agent', 'ledge', { stopped: true })])] }));
-    await userEvent.click(within(screen.getByRole('article', { name: 'Coordination' })).getByRole('button', { name: 'Démarrer la coordination' }));
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', coordinated({ coordinator: { state: 'stopped' }, rigs: [rig('ledge', 'stopped', [seat('coord.agent', 'ledge', { stopped: true })])] }));
+    await userEvent.click(within(coordinator()).getByRole('button', { name: 'Démarrer' }));
     expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.start' }]);
-  });
-});
-
-// The daemon's buttons and their confirmation are the sidebar's since #194 (rigs-view.test.tsx); the window keeps the rigs' own.
-describe('the Rigs section’s confirmation', () => {
-  const card = (name: string) => screen.getByRole('article', { name });
-  it('a confirmation opened in Rigs does not survive a switch to Infrastructure and back', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
-    expect(within(card('ledge-dev')).getByRole('group')).toBeInTheDocument();
-    m.rerender('infrastructure');
-    m.rerender('rigs');
-    expect(screen.queryByRole('group')).toBeNull();
   });
 });
 

@@ -262,7 +262,7 @@ export const en: Messages = {
       unavailable: { harness_own_files: 'what the harness loads on its own: ~/.claude/CLAUDE.md, the rest of CLAUDE.md, memory, startup hooks;', effective_settings: 'effective settings after merge (only the fragments are known);', delivered_content: 'messages received after startup (queue, rig send).', harness_prompt: 'the harness base prompt.' },
       yImport: 'Imported', ySeat: (seat, path) => `Member ${seat} in ${path}`,
       loading: 'Reading roles…', loadingRole: 'Reading the role…',
-      daemonStoppedT: (m) => `The OpenRig daemon is stopped on ${m}`, daemonStopped: 'The role list and the seats come from the daemon. Start it from the Rigs page.', goRigs: 'Go to Rigs',
+      daemonStoppedT: (m) => `The OpenRig daemon is stopped on ${m}`, daemonStopped: 'The role list and the seats come from the daemon. Start it from the Topology page.', goTopology: 'Go to Topology',
       outdated: 'This machine\'s Ledge is too old to read roles. Update it.',
       failed: (e) => `The roles could not be read: ${e}`,
       missingFile: 'Source file missing', missingFileP: 'The library still lists this role but the file no longer exists. Its parameters are unknown.',
@@ -1776,21 +1776,20 @@ export const en: Messages = {
     /** The old Rigs view's words (IDE lot 7b) the OpenRig menu, window and confirmations still use. */
     tasksView: 'Tasks (Ctrl+/)', tasksOpen: (n) => `${n} open`,
     rigsView: {
-      background: (n) => `${n} in the background`,
       seatBgTip: (n) => `Available · ${n} ${pluralEn(n, 'subagent', 'subagents')} working`,
       launch: 'Launch', launchTitle: 'Launch a rig…', machine: (label) => `Machine: ${label}`, machines: 'Machines',
       local: 'local', ssh: 'SSH', manage: 'Manage machines…', add: 'Add a machine',
       runningRigs: (n) => (n === 1 ? '1 rig running' : `${n} rigs running`), openrigStopped: 'OpenRig stopped',
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
-      stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
+      startOpenrig: 'Start OpenRig',
       noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination',
+      whatDaemon: 'the daemon',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
     /** The IDE's OpenRig page (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Roles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', topology: 'Topology', roles: 'Roles', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'roles' | 'infrastructure', string>,
       settings: 'OpenRig settings',
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
@@ -1799,7 +1798,6 @@ export const en: Messages = {
       active: (n: number) => `${n} active`, waiting: (n: number) => (n === 0 ? 'nobody waiting' : `${n} waiting for you`),
       waitingTitle: 'Waiting for you', kind: { perm: 'permission', ask: 'question' } as Record<'perm' | 'ask', string>,
       recent: 'Recent commands', seeAll: 'See all',
-      system: 'system', kernelSub: 'OpenRig’s own rig', openRig: 'Open the Rig view →', newSub: 'From a spec, an empty rig or with the operator',
       notInstalled: 'not installed', rigs: (n: number) => `${n} ${n === 1 ? 'rig' : 'rigs'}`,
       asksCount: (n: number) => pluralEn(n, '1 request', `${n} requests`),
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',

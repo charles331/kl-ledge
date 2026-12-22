@@ -11,8 +11,11 @@ export type OpenRigOpen = { launch: true } | { reseat: string };
 
 /** The OpenRig page's sections, Missions first and by default (#162): the IDE's page has all four (#164); the older page draws its rigs
  *  for anything that is not `roles`. */
-export const OPENRIG_SECTIONS = ['missions', 'rigs', 'roles', 'infrastructure'] as const;
+export const OPENRIG_SECTIONS = ['missions', 'topology', 'roles', 'infrastructure'] as const;
 export type OpenRigSection = (typeof OPENRIG_SECTIONS)[number];
+/** The section an id names: « Topologie » took the place of « Rigs » (#164), and an id this version does not have is the page's home rather
+ *  than an empty body. */
+const sectionOf = (id: string): OpenRigSection => (id === 'rigs' ? 'topology' : OPENRIG_SECTIONS.find(s => s === id) ?? 'missions');
 
 /** What the front tab of the IDE is about, for what reads it (the shell's session state, the keys): the Atelier (`overview`),
  *  a session, Settings or OpenRig. */
@@ -54,8 +57,8 @@ export type NavAction =
   | { type: 'filter'; project: ProjectFilter }
   | { type: 'open'; id: string; helper?: string; focus?: 'reply'; item?: string; /** A file to open in its side pane on arrival (a request's source). */ doc?: string; /** IDE only: where the tab opens, over the setting « Ouvrir une session »; the reducer ignores it. */ where?: 'active' | 'right' }
   | { type: 'settings'; section?: SectionId }
-  /** The OpenRig page, on a machine (the one shown before, else local), on its rigs or its roles (the section shown before,
-   *  else the rigs). `role`: open that role, seen from `seat` (`rig/logicalId`) or from its spec. */
+  /** The OpenRig page, on a machine (the one shown before, else local), on a section (the one shown before,
+   *  else Missions). `role`: open that role, seen from `seat` (`rig/logicalId`) or from its spec. */
   | { type: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; card?: string; open?: OpenRigOpen }
   | { type: 'modal'; modal: Modal }
   | { type: 'helpers' } | { type: 'paused' }
@@ -95,8 +98,7 @@ export function navReducer(s: NavState, a: NavAction): NavState {
       const b = baseOf(place);
       const prev = b.kind === 'openrig' ? b : undefined;
       const machine = a.machine ?? prev?.machine;
-      // A section this version does not have (an older id) is the page's home rather than an empty body.
-      const asked = a.section !== undefined && !OPENRIG_SECTIONS.includes(a.section) ? 'missions' : a.section;
+      const asked = a.section === undefined ? undefined : sectionOf(a.section);
       const section = asked ?? (a.role !== undefined ? 'roles' : prev?.section);
       // A role belongs to its machine: another machine opens on its list. Naming a role names its lens too.
       const same = prev !== undefined && machine === prev.machine;

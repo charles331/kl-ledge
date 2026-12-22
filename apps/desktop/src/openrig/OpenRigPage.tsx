@@ -27,7 +27,7 @@ const Dot = ({ tone }: { tone: Tone }) => <span className={`or-dot or-${tone}`} 
  * OpenRig on a machine (docs/mockups/ledge-openrig.html, view 1): the machines on top, the daemon and the kernel, then
  * the rigs, each unfolding its seats. A stop or a restart asks first (view 2); every action shows the `rig` command it runs.
  */
-export function OpenRigPage({ client, machines, machine, section = 'rigs', role, seat, open, projects = null, sessions = [], dispatch }: { client: DaemonClient; machines: readonly MachineState[]; machine?: string; section?: OpenRigSection; role?: string; seat?: string; open?: OpenRigOpen | undefined; projects?: Projects | null; sessions?: readonly Session[]; dispatch: (a: NavAction) => void }) {
+export function OpenRigPage({ client, machines, machine, section = 'topology', role, seat, open, projects = null, sessions = [], dispatch }: { client: DaemonClient; machines: readonly MachineState[]; machine?: string; section?: OpenRigSection; role?: string; seat?: string; open?: OpenRigOpen | undefined; projects?: Projects | null; sessions?: readonly Session[]; dispatch: (a: NavAction) => void }) {
   const { t, lang } = useI18n();
   const o = t.openrig;
   const shown = machines.find(m => m.id === machine) ?? machines.find(m => m.id === 'local') ?? machines[0];
@@ -63,7 +63,7 @@ export function OpenRigPage({ client, machines, machine, section = 'rigs', role,
     <div className={onRoles ? 'or-page or-page-roles' : 'or-page'} aria-label={o.title}>
       <div className="or-head">
         <div className="orr-seg orr-views" role="group" aria-label={o.roles.views}>
-          <button type="button" aria-pressed={!onRoles} onClick={() => dispatch({ type: 'openrig', section: 'rigs' })}>{o.roles.rigs}</button>
+          <button type="button" aria-pressed={!onRoles} onClick={() => dispatch({ type: 'openrig', section: 'topology' })}>{o.roles.rigs}</button>
           <button type="button" aria-pressed={onRoles} onClick={() => dispatch({ type: 'openrig', section: 'roles' })}>{o.roles.roles}{rolesCount !== null && <small>{rolesCount}</small>}</button>
         </div>
         <div className="or-machines" role="tablist" aria-label={o.machines}>

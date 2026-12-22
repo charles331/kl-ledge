@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Projects, Session } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import { OPENRIG_SECTIONS, initialNav, navReducer, reconcile, SECTIONS, type NavState } from '../src/nav/state';
+import { OPENRIG_SECTIONS, initialNav, navReducer, reconcile, SECTIONS, type NavState, type OpenRigSection } from '../src/nav/state';
 import { loadOverview, saveOverview, type Overview } from '../src/nav/overview';
 
 const o: Overview = { view: 'atelier', helpers: true, paused: false };
@@ -52,13 +52,22 @@ describe('nav state', () => {
     expect(reconcile(s, [], null).place).toEqual({ kind: 'overview', view: 'atelier', project: 'all' });
   });
   it('the OpenRig menu has four sections; Settings has « OpenRig » after « Machines »', () => {
-    expect(OPENRIG_SECTIONS).toEqual(['missions', 'rigs', 'roles', 'infrastructure']);
+    expect(OPENRIG_SECTIONS).toEqual(['missions', 'topology', 'roles', 'infrastructure']);
     expect(SECTIONS[SECTIONS.indexOf('machines') + 1]).toBe('openrig');
   });
   it('a section the page does not have (an older id) falls back to Missions', () => {
     const t0 = navReducer(initialNav(o), { type: 'openrig', section: 'infrastructure' });
     for (const old of ['overview', 'daemon', 'machines', 'output']) {
       expect(navReducer(t0, { type: 'openrig', section: old as 'missions' }).place).toMatchObject({ section: 'missions' });
+    }
+  });
+  it('« Rigs » is « Topologie » now: an older link or a saved position lands on it, whatever was shown before', () => {
+    const old = 'rigs' as unknown as OpenRigSection;
+    for (const before of [initialNav(o), navReducer(initialNav(o), { type: 'openrig', machine: 'srv', section: 'roles', role: 'r1' })]) {
+      const s = navReducer(before, { type: 'openrig', machine: 'srv', section: old });
+      expect(s.place).toMatchObject({ kind: 'openrig', machine: 'srv', section: 'topology' });
+      // It stays there for the navigations that name no section.
+      expect(navReducer(s, { type: 'openrig', machine: 'local' }).place).toMatchObject({ machine: 'local', section: 'topology' });
     }
   });
   it('settings remember where they were opened from; a section change keeps it', () => {

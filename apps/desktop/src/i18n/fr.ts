@@ -298,7 +298,7 @@ export const fr = {
       yImport: 'Importé', ySeat: (seat: string, path: string) => `Membre ${seat} dans ${path}`,
       // States
       loading: 'Lecture des rôles…', loadingRole: 'Lecture du rôle…',
-      daemonStoppedT: (m: string) => `Le daemon OpenRig est arrêté sur ${m}`, daemonStopped: 'La liste des rôles et les sièges viennent du daemon. Démarrez-le sur la page Rigs.', goRigs: 'Aller à Rigs',
+      daemonStoppedT: (m: string) => `Le daemon OpenRig est arrêté sur ${m}`, daemonStopped: 'La liste des rôles et les sièges viennent du daemon. Démarrez-le sur la page Topologie.', goTopology: 'Aller à Topologie',
       outdated: 'Le Ledge de cette machine est trop ancien pour lire les rôles. Mettez-le à jour.',
       failed: (e: string) => `Les rôles n’ont pas pu être lus : ${e}`,
       missingFile: 'Fichier introuvable', missingFileP: 'La bibliothèque liste encore ce rôle, mais le fichier n’existe plus. Ses paramètres sont inconnus.',
@@ -1905,21 +1905,20 @@ export const fr = {
     // #40 D3 (docs/mockups/ledge-remove-chat-d1-d3-d6.html, card 5): the Tasks view of the activity bar.
     tasksView: 'Tâches (Ctrl+/)', tasksOpen: (n: number) => plural(n, `${n} ouverte`, `${n} ouvertes`),
     rigsView: {
-      background: (n: number) => `${n} en arrière-plan`,
       seatBgTip: (n: number) => `Disponible · ${n} ${plural(n, 'sous-agent', 'sous-agents')} au travail`,
       launch: 'Lancer', launchTitle: 'Lancer un rig…', machine: (label: string) => `Machine : ${label}`, machines: 'Machines',
       local: 'locale', ssh: 'SSH', manage: 'Gérer les machines…', add: 'Ajouter une machine',
       runningRigs: (n: number) => (n === 1 ? '1 rig en marche' : `${n} rigs en marche`), openrigStopped: 'OpenRig arrêté',
       daemon: 'Daemon', fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
-      stoppedTitle: 'OpenRig est arrêté.', stoppedBody: 'Les rigs et le kernel repartent avec le daemon.', startOpenrig: 'Démarrer OpenRig',
+      startOpenrig: 'Démarrer OpenRig',
       noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
-      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination',
+      whatDaemon: 'le daemon',
       start: (what: string) => `Démarrer ${what}`, restart: (what: string) => `Redémarrer ${what}`, stop: (what: string) => `Arrêter ${what}`,
       confirmStop: 'Confirmer l’arrêt', confirmRestart: 'Confirmer le redémarrage', cancel: 'Annuler'
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', topology: 'Topologie', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'roles' | 'infrastructure', string>,
       settings: 'Réglages OpenRig',
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
@@ -1928,7 +1927,6 @@ export const fr = {
       active: (n: number) => `${n} ${n > 1 ? 'actifs' : 'actif'}`, waiting: (n: number) => (n === 0 ? 'personne n’attend' : `${n} t’attend${n > 1 ? 'ent' : ''}`),
       waitingTitle: 'T’attendent', kind: { perm: 'permission', ask: 'question' } as Record<'perm' | 'ask', string>,
       recent: 'Dernières commandes', seeAll: 'Tout voir',
-      system: 'système', kernelSub: 'Le rig d’OpenRig lui-même', openRig: 'Ouvrir la vue Rig →', newSub: 'Depuis une spec, un rig vide ou avec l’operator',
       notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
       asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
