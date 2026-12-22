@@ -195,8 +195,8 @@
 .orb-other textarea { display: block; resize: vertical; }
 .orb-other .orb-note { margin: 0; }
 .orb .orb-need .ask-fold { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding: 0; border: 0; background: none; color: var(--b-ink2); font: 11.5px/18px 'Geist', sans-serif; cursor: pointer; }
-.orb-need .ask-src { color: var(--b-ink2); font: 11px/16px 'Geist Mono', monospace; }
-.orb-said-with { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 7px; justify-items: start; }
+.orb-need .ask-src { justify-self: start; max-width: 100%; color: var(--b-ink2); font: 11px/16px 'Geist Mono', monospace; }
+.orb-said-with { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 7px; }
 
 /* The gestures on one task (mockup .more-menu), and on the card of an older daemon. */
 .orb-more { margin-top: 9px; }

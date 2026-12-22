@@ -994,6 +994,12 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(within(need()!).getByRole('button', { name: 'Envoyer' }));
       expect(m.answer).toHaveBeenCalledWith('local', 'ask-1', { kind: 'words', text: 'Oui, demain' });
     });
+    it('a summary that says more than the question is in « Détails », once', async () => {
+      await open(QUESTION, { asks: [ask('ask-1', { summary: 'La CI est verte, la relecture aussi', body: 'La CI est verte, la relecture aussi' })] });
+      expect(need()).not.toHaveTextContent('La CI est verte');
+      await userEvent.click(button('Détails'));
+      expect(within(need()!).getAllByText('La CI est verte, la relecture aussi')).toHaveLength(1);
+    });
     it('a row parked on the person is answered in words, at once in its field', async () => {
       const m = await open(QUESTION, { asks: [ask('ask-1', { kind: 'parked', questions: [], summary: 'Quelle couleur ?' })] });
       expect(need()).toHaveTextContent('Quelle couleur ?');

@@ -135,6 +135,8 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
   const [details, setDetails] = useState(permission && (!action || action.cut));
   const text = q?.question ?? ask.summary;
   const body = ask.body === ask.summary || ask.body === text ? '' : ask.body;
+  // The question is what the block says; what the summary adds to it is with the rest.
+  const about = ask.summary === text ? '' : ask.summary;
 
   const send = async (x: HumanAnswer) => {
     if (flying.current || gone) return;
@@ -188,11 +190,12 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
       )}
       {several && !gone && <span className="orb-note">{a.progress(ask.questions.length - left.length, ask.questions.length)}</span>}
       {failed && !gone && <p className="orb-err" role="alert">{failed.text}</p>}
-      {(body || ask.detail || ask.evidenceRef) && (
+      {(about || body || ask.detail || ask.evidenceRef) && (
         <>
           <button type="button" className="ask-fold" aria-expanded={details} onClick={() => setDetails(d => !d)}><span className={cls('ask-chev', details && 'open')}><Icon d={ICONS.chevronRight.d} size={11} /></span>{a.details}</button>
           {details && (
             <div className="orb-said-with">
+              {about && <p className="ask-body">{about}</p>}
               {body && <div className="ask-body ask-md"><ThreadMarkdown text={body} copyCode /></div>}
               {ask.detail && <div className="ask-body ask-md"><ThreadMarkdown text={ask.detail} copyCode /></div>}
               {ask.evidenceRef && <span className="ask-src ask-src-inert" title={ask.evidenceRef}>{ask.evidenceRef}</span>}
