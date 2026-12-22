@@ -118,7 +118,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
 
   const at = read.infra?.at ?? state?.at;
   const bar = error === 'offline' ? { title: c.offlineTitle(label), text: at ? c.offlineRead(when(at)) : c.offlineUnread, retry: true }
-    : error === 'failed' ? { title: c.failedTitle(label), text: read.infra ? c.failedRead(when(read.infra.at)) : c.failedUnread, retry: true }
+    : error === 'failed' ? { title: c.failedTitle(label), text: input.infra ? c.failedRead(when(input.infra.at)) : c.failedUnread, retry: true }
     : error === 'outdated' ? { title: c.outdatedTitle(label), text: c.outdatedText, retry: false }
     : old && read.infra ? { title: '', text: c.oldRead(when(read.infra.at)), retry: false } : null;
   const drawn = cardsOf(input);

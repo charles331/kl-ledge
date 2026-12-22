@@ -247,9 +247,20 @@ describe('healthCounts', () => {
 
 describe('isStopped', () => {
   it('a daemon that died without a clean stop is stopped too; not knowing is not', () => {
-    expect(isStopped(STOPPED)).toBe(true);
-    expect(isStopped(state({ daemon: { state: 'stale' } }))).toBe(true);
-    expect(isStopped(state({ daemon: { state: 'unknown' } }))).toBe(false);
-    expect(isStopped(null)).toBe(false);
+    const of = (s: OpenRigState | null, i: OpenRigInfra | null = null) => isStopped({ state: s, infra: i });
+    expect(of(STOPPED)).toBe(true);
+    expect(of(state({ daemon: { state: 'stale' } }))).toBe(true);
+    expect(of(state({ daemon: { state: 'unknown' } }))).toBe(false);
+    expect(of(null)).toBe(false);
+  });
+  it('a stale record is no stop while the machine finds the process: what was read of it stays', () => {
+    const stale = state({ daemon: { state: 'stale' } });
+    expect(isStopped({ state: stale, infra: infra() })).toBe(false);
+    expect(isStopped({ state: STOPPED, infra: infra() })).toBe(true);
+    expect(isStopped({ state: stale, infra: infra({ supervision: { kind: 'none', unitInstalled: true }, daemon: undefined } as Partial<OpenRigInfra>) })).toBe(true);
+    const i: InfraInput = { state: stale, infra: infra({ supervision: { kind: 'ledge', unitInstalled: true, pid: 42 } }), board: null };
+    expect(dotOf(i)).toBe('bad');
+    expect(dotOf({ ...i, infra: infra() })).toBeNull();
+    expect(tonesOf(i).daemon).toBe('quiet');
   });
 });

@@ -331,6 +331,92 @@ describe('arrete', () => {
   });
 });
 
+describe('a reading from before OpenRig started', () => {
+  const after = (s: number) => new Date(Date.parse(AT) + s * 1000).toISOString();
+  const none = (at: string) => ({ ...without('health', 'usage', 'daemon'), supervision: { kind: 'none', unitInstalled: true }, at }) as OpenRigInfra;
+  const menu = () => within(screen.getByRole('complementary')).getByRole('button', { name: /^Infrastructure/ });
+  const alarm = /non trouvé|pas pu lire|à vérifier|incomplète|n’a pas répondu/;
+  /** Stopped, read as such, then started from the page: the state says it runs, and no reading has come since. */
+  async function started() {
+    const m = withRail(); m.f.state(STOPPED); m.f.infra({ infra: none(AT) }); m.f.board({ openrig: 'stopped' });
+    await userEvent.click(btn('Démarrer OpenRig'));
+    vi.setSystemTime(new Date(after(5)));
+    m.f.finished();
+    m.f.state(state({ at: after(5) }));
+    return m;
+  }
+  it('is not judged against the start: every part is being read, the menu has no dot, and the next reading is taken', async () => {
+    const m = await started();
+    expect(document.body).not.toHaveTextContent(alarm);
+    for (const c of ['Supervision', 'Passerelle', 'tmux', 'Santé', 'Usage, 24 heures']) expect(card(c)).toHaveTextContent('Lecture…');
+    expect(pill('Daemon')).toHaveTextContent('en marche');
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+    // The daemon's answer from before the start, late: still not this OpenRig's.
+    m.f.infra({ infra: none(after(4)) });
+    expect(document.body).not.toHaveTextContent(alarm);
+    m.f.infra({ infra: infra({ at: after(6) }) });
+    expect(pill('Supervision')).toHaveTextContent('indépendant de Ledge');
+    // The board is on its way too.
+    expect(card('Passerelle')).toHaveTextContent('Lecture…');
+    expect(card('Santé')).not.toHaveTextContent('incomplète');
+    m.f.board();
+    expect(pill('Passerelle')).toHaveTextContent('branchée');
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+  });
+  it('a reading made between the start and the state that shows it is taken when it saw the process', async () => {
+    const m = withRail(); m.f.state(STOPPED); m.f.infra({ infra: none(AT) });
+    await userEvent.click(btn('Démarrer OpenRig'));
+    m.f.finished();
+    m.f.infra({ infra: infra({ at: after(4) }) });
+    m.f.state(state({ at: after(5) }));
+    expect(pill('Supervision')).toHaveTextContent('indépendant de Ledge');
+  });
+  it('one made after the start is judged, and says the process was not found', async () => {
+    const m = await started();
+    m.f.infra({ infra: none(after(6)) });
+    expect(pill('Supervision')).toHaveTextContent('à vérifier');
+  });
+  it('a machine whose clock went back is not waited for forever: an answer that comes a round later is taken', async () => {
+    const m = await started();
+    vi.setSystemTime(new Date(Date.parse(after(5)) + SCREEN_POLL_MS));
+    m.f.infra({ infra: { ...none(AT), tmux: { state: 'ok', sessions: 3, inLedge: true } } });
+    expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+  });
+  it('with no reading at all, it ends as unread', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: new Date(AT) });
+    const m = withRail(); m.f.state(STOPPED); m.f.infra({ infra: none(AT) }); m.f.board({ openrig: 'stopped' });
+    m.f.state(state({ at: after(1) }));
+    act(() => { vi.advanceTimersByTime(2 * SCREEN_POLL_MS - 1); });
+    expect(document.body).not.toHaveTextContent(alarm);
+    act(() => { vi.advanceTimersByTime(21); });
+    for (const c of ['Supervision', 'Passerelle', 'tmux', 'Santé', 'Usage, 24 heures']) expect(card(c)).toHaveTextContent('Ledge n’a pas pu lire cette partie.');
+    expect(document.body).not.toHaveTextContent('non trouvé');
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+  });
+  it('a reading that fails after the start is unread at once', async () => {
+    const m = await started();
+    m.f.infra({ error: 'boom' });
+    expect(card('Supervision')).toHaveTextContent('Ledge n’a pas pu lire cette partie.');
+    expect(document.body).not.toHaveTextContent('non trouvé');
+  });
+  it('a repair: what was read of the process that was replaced is not said of the new one', async () => {
+    const m = withRail(); m.f.state(state()); m.f.board(); m.f.infra({ infra: infra({ supervision: { kind: 'ledge', unitInstalled: true, pid: 9 } }) });
+    expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+    await userEvent.click(btn('Réparer et redémarrer OpenRig…'));
+    await userEvent.click(btn('Confirmer le redémarrage'));
+    // Read while OpenRig is down for its restart, which the state does not say.
+    m.f.infra({ infra: none(after(2)) });
+    expect(document.body).not.toHaveTextContent(alarm);
+    m.f.finished();
+    m.f.state(state({ at: after(5) }));
+    expect(document.body).not.toHaveTextContent(alarm);
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+    m.f.infra({ infra: infra({ at: after(6) }) });
+    expect(pill('Supervision')).toHaveClass('ok');
+  });
+});
+
 describe('passerelle', () => {
   it('not connected: the Missions card, first, with its button', () => {
     calm({}, infra(), state(), { gate: { state: 'not_set_up', isDefault: false, appAnswers: false } });
