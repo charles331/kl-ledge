@@ -17,3 +17,7 @@ CLAUDE.local.md
 
 # The phone build the relay package carries (copied by apps/relay/scripts/copy-web.mjs)
 apps/relay/web/
+
+# The Windows runtime the release assembles for the installer (scripts/windows-runtime/assemble.mjs) and its downloads
+apps/desktop/src-tauri/runtime/
+apps/desktop/src-tauri/.runtime-cache/

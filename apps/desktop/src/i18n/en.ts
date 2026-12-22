@@ -319,6 +319,12 @@ export const en: Messages = {
   },
   foot: { sessions: 'Local and SSH sessions', islandOn: 'Island active', islandOff: 'Island hidden', islandTitle: 'Island settings' },
   native: {
+    noWsl: {
+      title: 'This PC has no WSL',
+      body: 'This version of Ledge Desktop needs WSL. Without WSL, install the version without WSL: it brings Ledge, Node and Git.',
+      download: 'Download the version without WSL'
+    },
+    build: 'without WSL',
     start: {
       title: 'Ledge is starting on this PC',
       body: 'On first launch, Ledge Desktop sets up Ledge, Node and Git in your user folder. This can take a minute.'

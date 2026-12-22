@@ -355,6 +355,12 @@ export const fr = {
   /** Ledge Desktop finds no daemon token in WSL: `{name}` holes are filled with code (the distro, the user, a command). */
   /** Windows without WSL, where Ledge Desktop runs Ledge on this PC (docs/mockups/ledge-windows-native.md, approved 2026-12-22). */
   native: {
+    noWsl: {
+      title: 'Ce PC n’a pas WSL',
+      body: 'Cette version de Ledge Desktop a besoin de WSL. Sans WSL, installe la version sans WSL : elle apporte Ledge, Node et Git.',
+      download: 'Télécharger la version sans WSL'
+    },
+    build: 'sans WSL',
     start: {
       title: 'Ledge démarre sur ce PC',
       body: 'Au premier lancement, Ledge Desktop prépare Ledge, Node et Git dans ton dossier utilisateur. Cela peut prendre une minute.'

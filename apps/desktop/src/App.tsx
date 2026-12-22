@@ -20,8 +20,8 @@ import { MarkdownLinks } from '@ledge/ui/documents/links';
 // The reader's styles stay in the first bundle, before app.css (as when the reader itself was there): session.css overrides them.
 import '@ledge/ui/documents/markdown.css';
 import { DaemonNotFound } from './shell/DaemonNotFound';
-import { NativeNotice, useNativeDaemon } from './native/NativeNotice';
-import { isNative } from './native/state';
+import { NativeNotice, NoWslNotice, useNativeDaemon } from './native/NativeNotice';
+import { isNative, needsNoWslBuild } from './native/state';
 
 /** Whether a session id names one on this PC (an unqualified id is this PC's). */
 const onThisPc = (id: string): boolean => (splitId(id)?.machine ?? 'local') === 'local';
@@ -1178,7 +1178,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           current: currentDisposition && { name: currentDisposition.name, modified: currentDisposition.sig !== signature(ws, { bottom: layout.bottom, right: layout.right }) },
           onApply: applyAndTell, onSave: saveDisposition,
           onManage: () => dispatch({ type: 'settings', section: 'workspace' }), saveAsk }}
-        notice={isNative() ? <NativeNotice state={nativeDaemon} /> : tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
+        notice={isNative() ? (needsNoWslBuild() ? <NoWslNotice /> : <NativeNotice state={nativeDaemon} />) : tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
         prsFailing={prsFailing(forge.prs)} prsStatus={<IdePrsStatus prs={forge.prs} onShow={() => { if (!(layout.sideOpen && layout.sideView === 'prs')) onLayout({ type: 'view', view: 'prs' }); }} />}
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'

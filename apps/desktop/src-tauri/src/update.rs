@@ -197,11 +197,18 @@ fn begin(app: &AppHandle) -> bool {
 
 /// Asks the feed once and downloads a newer version, after [`begin`] claimed the check. Returns whether it all went well.
 async fn check_once(app: &AppHandle) -> bool {
-    let built = app
+    let builder = app
         .updater_builder()
         .timeout(REQUEST_TIMEOUT)
-        .on_before_exit(stop_hook(app))
-        .build();
+        .on_before_exit(stop_hook(app));
+    // An install follows its own kind's feed, so an update never swaps kinds: the installer that carries the runtime
+    // reads its own manifest, the normal one keeps tauri.conf.json's.
+    let kind = crate::native::install_kind(app);
+    let built = match ledge_native::native::update_feed(kind).map(tauri::Url::parse) {
+        None => builder.build(),
+        Some(Ok(feed)) => builder.endpoints(vec![feed]).and_then(|b| b.build()),
+        Some(Err(e)) => Err(tauri_plugin_updater::Error::UrlParse(e)),
+    };
     let found = match built {
         Ok(updater) => updater.check().await,
         Err(e) => Err(e),
