@@ -7,7 +7,7 @@ import { composeSpec, fragmentOf, linksFor, memberOf, readSpec, specSeats } from
 import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_OPERATOR, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, type SpecEntry, operatorOf, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
+import { RigChoiceSchema, type RigChoice, COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_OPERATOR, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, type SpecEntry, operatorOf, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
 import { log } from '../log.js';
 import { cleanRigEnv, createDaemonControl, openrigFiles, type DaemonControl } from './openrigService.js';
 import { installCoordinator, ROLE_PATH } from './openrigCoordinator.js';
@@ -123,6 +123,19 @@ export function failure(r: { code: number | null; stdout: string; stderr: string
   if (said) return said.slice(0, 300);
   const lines = `${r.stderr}\n${r.stdout}`.split('\n').map(l => l.trim()).filter(Boolean);
   return (lines.at(-1) ?? `exit ${r.code}`).slice(0, 300);
+}
+
+/** What a launch changes from its spec, by comparing with it: a form may name a value the spec already gives. */
+function choicesOf(l: RigLaunch, spec: RigSpec): RigChoice[] {
+  const members = spec.pods.flatMap(p => p.members.map(m => ({ ...m, role: `${p.id}.${m.id}` })));
+  const model = members.some(m => (l.runtimes?.[m.role] ?? m.runtime) !== m.runtime || (l.models?.[m.role] ?? m.model) !== m.model);
+  // A member's own policy wins over the rig's, in the spec as in the composed file.
+  const access = members.some(m => {
+    const own = l.policies?.[m.role], rig = l.policy ? `builtin:${l.policy}` : spec.policy;
+    return (own ? `builtin:${own}` : m.policy ?? rig) !== (m.policy ?? spec.policy);
+  });
+  const seats = members.some(m => (l.seats?.[m.role] ?? 1) !== 1);
+  return [...(model ? ['model' as const] : []), ...(access ? ['access' as const] : []), ...(seats ? ['seats' as const] : [])];
 }
 
 /** The rig a `rig up --json` made, from what it printed: also when it only half succeeded, where its import stage names it. */
@@ -466,7 +479,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
     const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
     await settle(st.rigs);
-    for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; const origin = await originOf(r.name, r.id); if (origin) r.origin = origin; }
+    for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; Object.assign(r, await originOf(r.name, r.id)); }
     return st;
   }
 
@@ -509,12 +522,14 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     return path && files.exists(path) ? path : undefined;
   }
 
-  /** The spec a live rig's own was composed from, when it is still there. Only from a marker that names this very rig: without an id,
+  /** The spec a live rig's own was composed from, when it is still there, and what the person changed from it. Only from a marker that names this very rig: without an id,
    *  nothing says the marker is not an earlier team's. */
-  async function originOf(rig: string, id: string): Promise<string | undefined> {
+  async function originOf(rig: string, id: string): Promise<Pick<Rig, 'origin' | 'chosen'>> {
     const marker = join(rigsDir, rig, 'source.json');
     const said = files.exists(marker) ? obj(parse(await files.read(marker).catch(() => 'null'))) : {}, origin = str(said.origin);
-    return origin && said.launched === true && said.rigId === id && files.exists(origin) ? origin : undefined;
+    if (!origin || said.launched !== true || said.rigId !== id || !files.exists(origin)) return {};
+    const chosen = RigChoiceSchema.options.filter(c => Array.isArray(said.chosen) && said.chosen.includes(c));
+    return { origin, ...(chosen.length ? { chosen } : {}) };
   }
 
   /** A rig's spec file: the one it was launched from, else the library spec of its name. Undefined when several bear that name, and never
@@ -802,7 +817,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       // Which file the team comes from, when its name does not say it: chosen by its id, renamed, or launched another way before.
       const other = l.specId !== undefined || l.name !== spec.name || files.exists(join(dir, 'rig.yaml')) || files.exists(marker);
       const mark = async (rigId?: string) => {
-        if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, ...(composed ? { origin: spec.path } : {}), launched: true, ...(rigId ? { rigId } : {}) }));
+        if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, ...(composed ? { origin: spec.path, chosen: choicesOf(l, spec) } : {}), launched: true, ...(rigId ? { rigId } : {}) }));
       };
       await mark();
       const limit = plan ? PLAN_MS : ACTION_MS.up!, wait = limit - (plan ? CLI_MARGIN_MS.plan : CLI_MARGIN_MS.launch);

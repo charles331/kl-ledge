@@ -46,13 +46,19 @@ export const RigSeatSchema = z.object({
 });
 export type RigSeat = z.infer<typeof RigSeatSchema>;
 
+/** What a person can change of a spec when launching it: the models (a changed harness too), the permissions, how many seats. */
+export const RigChoiceSchema = z.enum(['model', 'access', 'seats']);
+export type RigChoice = z.infer<typeof RigChoiceSchema>;
 /** A rig of the machine. `status`: running, stopped, partial… as OpenRig says; `uptime` and `snapshot` are its own words. */
 export const RigSchema = z.object({
   id: z.string(), name: z.string(), status: z.string(), lifecycleState: z.string(),
   seats: z.number().int().min(0), running: z.number().int().min(0), attention: z.number().int().min(0),
   uptime: z.string().nullable(), snapshot: z.string().nullable(), nodes: z.array(RigSeatSchema),
   /** The spec file of a rig Ledge launched, when it is on the machine. */ specPath: z.string().optional(),
-  /** The spec that `specPath` was composed from, when the launch changed it (seats, models, policies…) and it is still on the machine (#164). */ origin: z.string().optional()
+  /** The spec that `specPath` was composed from, when the launch changed it (seats, models, policies…) and it is still on the machine (#164). */ origin: z.string().optional(),
+  /** With `origin`: what the person changed from it at the launch, so that a team that differs from it there is as they chose. A kind this reader does
+   *  not know is left out. */
+  chosen: z.array(RigChoiceSchema.nullable().catch(null)).transform(all => all.filter((c): c is RigChoice => c !== null)).optional()
 });
 export type Rig = z.infer<typeof RigSchema>;
 

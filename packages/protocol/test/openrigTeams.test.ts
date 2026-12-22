@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OpenRigActionSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, PhoneClientMessageSchema, RigLaunchSchema, rigCommands } from '../src/index.js';
+import { OpenRigActionSchema, RigSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, PhoneClientMessageSchema, RigLaunchSchema, rigCommands } from '../src/index.js';
 
 describe('launching and aligning a team with its own spec (#164)', () => {
   it('a launch may name a spec, a change of seats may name who takes the tasks; both optional', () => {
@@ -24,4 +24,10 @@ describe('launching and aligning a team with its own spec (#164)', () => {
     expect([sent(start), checked(start)]).toEqual([true, true]);
     expect([sent(action), checked(action)]).toEqual([false, false]);
   });
+});
+
+it('a kind of choice this reader does not know is left out, and never costs it the rig', () => {
+  const rig = { id: 'r', name: 'team', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [] };
+  expect(RigSchema.parse({ ...rig, chosen: ['model', 'folder', 'seats'] }).chosen).toEqual(['model', 'seats']);
+  expect(RigSchema.parse(rig)).toEqual(rig);
 });

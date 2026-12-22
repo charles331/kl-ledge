@@ -345,6 +345,21 @@ describe('the spec a team was composed from', () => {
     await read('R1');
     expect((await b.rig.act({ kind: 'rig.policy', rig: 'team', policy: 'spec', seats: ['dev-build@team'] })).commands.join()).toContain('yolo');
   });
+  it('says which kinds of things the person changed, against what that spec gives', async () => {
+    const told: [Partial<RigLaunch>, string[] | undefined][] = [
+      [{ policy: 'yolo' }, ['access']], [{ policies: { 'dev.build': 'open' } }, ['access']], [{ models: { 'dev.build': 'opus' } }, ['model']],
+      [{ runtimes: { 'dev.build': 'codex' } }, ['model']], [{ seats: { 'dev.build': 2 } }, ['seats']],
+      [{ seats: { 'dev.build': 2 }, models: { 'dev.build': 'opus' }, policy: 'open' }, ['model', 'access', 'seats']],
+      // Named in the launch, but as the spec has it: nothing was chosen.
+      [{ seats: { 'dev.build': 1 }, runtimes: { 'dev.build': 'claude-code' }, policy: 'locked', policies: { 'dev.build': 'locked' }, save: true }, undefined]
+    ];
+    for (const [l, chosen] of told) {
+      const { path, read } = await ran(l), rig = await read('R1');
+      expect(rig.origin).toBe(path);
+      expect(rig.chosen).toEqual(chosen);
+      expect(await read('R2')).not.toHaveProperty('chosen');
+    }
+  });
   it('only for the very team that was launched, and while that spec is there', async () => {
     const { path, read } = await ran({ policy: 'yolo' });
     expect(await read('R2')).not.toHaveProperty('origin');
