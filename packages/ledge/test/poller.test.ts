@@ -184,6 +184,17 @@ describe('poller', () => {
     expect(store.get('s')!.archivedAt).toBeUndefined();
     p.stop();
   });
+  it('a pane gone ends its session with the code its agent exited with, when the panes know it (ConPTY on Windows)', async () => {
+    store.upsert(mk('a')); store.upsert(mk('b'));
+    const tmux: Tmux = { ...fakeTmux(panes), exitCode: async n => n === 'ledge-a' ? 5 : undefined };
+    const p = startPoller({ store, tmux, intervalMs: 100000, deadCheckMs: 0, now });
+    try {
+      clock += 1000; await p.tick();
+      expect(store.get('a')).toMatchObject({ state: 'exited', exitCode: 5 });
+      // Unknown (tmux has no exitCode at all): gone, as before.
+      expect(store.get('b')).toMatchObject({ state: 'exited', exitCode: null });
+    } finally { p.stop(); }
+  });
   it('archives an exited session after retireMs instead of removing it', async () => {
     const changes: string[] = [];
     store.upsert(mk('a', { state: 'exited', exitCode: 0, exitedAt: now() }));

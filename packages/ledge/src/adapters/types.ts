@@ -13,7 +13,7 @@ import type { AskQuestion, Decision, Pending, RefusalCode, Tool } from '@ledge/p
  * the input box is seen empty, the plan stops as not taken before any key, so nothing is ever added to a draft (#85).
  */
 export type SubmitCheck = { state: (pane: string) => 'held' | 'gone' | 'unknown'; retry: string[]; retries: number; waitMs: number };
-export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true } | { submitted: SubmitCheck } | { empty: (styledPane: string) => boolean }>;
+export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true; /** How long to wait, when not the daemon's default. */ ms?: number } | { submitted: SubmitCheck } | { empty: (styledPane: string) => boolean }>;
 /**
  * A shell command an approval dialog shows as such: its lines on screen (trimmed, without the dialog's own `$` or the
  * folder it runs in) and the pane column each one ends at, which tells a line the TUI wrapped from one the command ends.

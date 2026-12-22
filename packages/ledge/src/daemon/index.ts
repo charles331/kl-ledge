@@ -8,6 +8,8 @@ import { AttachmentStore } from './attachments.js';
 import { startServer } from './server.js';
 import { startPoller } from './poller.js';
 import { isPaneAddress, paneTmux, realTmux, routedTmux, type Tmux } from '../tmux.js';
+import { pickTmux, usesPaneHost } from '../panes/pick.js';
+import { ensureDaemonToken } from '../auth.js';
 import { realProcesses } from './processes.js';
 import { ensureLedgeDir, paths } from '../paths.js';
 import { log } from '../log.js';
@@ -73,7 +75,9 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     const w = store.all().find(s => s.tmuxSession === address && s.state !== 'exited')?.where;
     return !!w && processes.alive(w.pid, w.pidStart) && processes.isAncestor(panePid, w.pid);
   };
-  const tmux = opts.tmux ?? routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null), paneTmux(holds));
+  // The pane host (Windows) is named after the token and proves it: the token exists before the panes are asked.
+  if (!opts.tmux && usesPaneHost(process.platform, process.env)) await ensureDaemonToken();
+  const tmux = opts.tmux ?? pickTmux(process.platform, process.env, () => routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null), paneTmux(holds)));
   let live: Set<string> | null = null;
   try { live = new Set(await tmux.listSessions()); }
   catch (e) { log(`startup prune skipped, tmux unavailable: ${(e as Error).message}`); }
@@ -81,7 +85,9 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     if (!s.tmuxSession || live.has(s.tmuxSession)) continue;
     // Adopted panes are not listed: each is asked whether it still runs its agent.
     if (isPaneAddress(s.tmuxSession) && await tmux.hasSession(s.tmuxSession).catch(() => false)) continue;
-    store.apply(s.id, { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' });
+    // The pane host (Windows) remembers how a pane it kept ended while no daemon ran; tmux does not.
+    const code = s.state === 'exited' ? undefined : await tmux.exitCode?.(s.tmuxSession).catch(() => undefined);
+    store.apply(s.id, code === undefined ? { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' } : { name: 'SessionEnd', at: new Date().toISOString(), source: 'daemon', exitCode: code });
   }
   if (live) await settleTerminals(tmux, live, store.all());
   // An OMP process lives and dies with this daemon: after a restart its session is over, resumable from its journal.

@@ -16,6 +16,9 @@ export default defineConfig({
   // @ledge/protocol is a workspace package that ships TypeScript sources: bundle it into the CLI,
   // otherwise dist/cli/index.js imports src/index.ts at runtime and fails with ERR_MODULE_NOT_FOUND.
   noExternal: ['@ledge/protocol', '@ledge/seal'],
+  // The ConPTY panes' packages (Windows only, carried by its installer, not by the npm package): node-pty loads its own .node
+  // file, and all three are imported only when a pane starts (panes/conpty.ts), so a hook or the Linux daemon never loads them.
+  external: ['node-pty', '@xterm/headless', '@xterm/addon-serialize'],
   // tsup strips `node:` by default, and `sqlite` (the operator's journal) exists only as `node:sqlite`: the prefix stays.
   removeNodeProtocol: false,
   define: { __LEDGE_VERSION__: JSON.stringify(version) },

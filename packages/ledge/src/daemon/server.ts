@@ -779,12 +779,15 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const shellReplies = new Set<Reply>();
   const panes: PaneHost | null = opts.tmux.controlArgs ? createPaneHost({
     controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, typing,
+    // The ConPTY panes (Windows) run their control clients themselves; tmux's are the `tmux` binary.
+    ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}),
     killSession: name => { void opts.tmux.killSession(name).catch(() => log('shell kill failed')); },
     log
   }) : null;
   /** A Claude Code session's `/btw` (#41), held under the same typing lock; absent when this tmux has no control client. */
   const asides: Asides | null = opts.asides ?? (opts.tmux.controlArgs ? createAsides({
     tmux: opts.tmux, typing, session: id => store.get(id), closing: id => closing.has(id), log,
+    ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}),
     emit: (id, aside) => broadcast({ type: 'session.aside', id, aside })
   }) : null);
   /** Sessions being closed: neither the relay nor the mailbox delivers to them, even free; their queues fail once they exit. */
@@ -1054,7 +1057,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (p === null || !step.empty(p)) { log(`reply to ${s.tmuxSession}: the input box is not empty, nothing typed`); throw new Refusal(NOT_TAKEN, 'not_taken'); }
       }
       else {
-        const end = Date.now() + UNTIL_MS;
+        const end = Date.now() + (step.ms ?? UNTIL_MS);
         for (;;) {
           const pane = await tmux.capture(s.tmuxSession, UNTIL_LINES);
           if (pane !== null && step.until(pane)) break;
@@ -2710,6 +2713,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     ...(opts.tmux.controlArgs ? {
       terminal: {
         controlArgs: (n: string) => opts.tmux.controlArgs?.(n) ?? null,
+        ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}),
         inputAllowed: () => mobile.state().terminalInput === true,
         typing,
         onHolder: (id: string, deviceId: string | null) => {

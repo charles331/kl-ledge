@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { paths } from './paths.js';
 import { log } from './log.js';
 import { optionValue } from './term/windowSize.js';
+import type { SpawnControl } from './mobile/terminal.js';
 import { isPaneAddress, paneAddress, parsePaneAddress } from '@ledge/protocol';
 
 /**
@@ -50,6 +51,10 @@ export interface Tmux {
   attachArgs(name: string, opts?: { readOnly?: boolean }): string[];
   /** A control client on the session (`-C`) that only reads and never counts for the window's size: the phone's terminal. */
   controlArgs?(name: string): string[] | null;
+  /** Runs a control client from `controlArgs` when it is not the `tmux` binary (the ConPTY panes on Windows, panes/). */
+  spawnControl?: SpawnControl;
+  /** The code the pane's program exited with, when the panes know it (ConPTY); undefined while it runs, or with tmux. */
+  exitCode?(name: string): Promise<number | null | undefined>;
 }
 
 export function runFile(file: string, args: string[], env?: NodeJS.ProcessEnv, opts?: { timeoutMs?: number }): Promise<{ code: number; stdout: string; stderr: string }> {

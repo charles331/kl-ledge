@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Pending } from '@ledge/protocol';
-import { boxEmpty, codexAdapter, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
+import { boxEmpty, codexAdapter, codexReplyPlan, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
 import { adapterFor } from '../src/adapters/index.js';
 import { buildPreview } from '../src/adapters/preview.js';
 import { assertDialogIs, dialogMismatch } from '../src/adapters/types.js';
@@ -139,12 +139,13 @@ describe('codex adapter: keys', () => {
     expect(codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p)).toEqual([{ keys: ['Escape'] }]);
   });
   it('a reply is typed only into an empty input box, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
-    const plan = codexAdapter.replyPlan('run the\ntests');
+    // Elsewhere than Windows (where Enter also waits for the draft: adapters-codex-win.test.ts).
+    const plan = codexReplyPlan('run the\ntests', undefined, 'linux');
     expect(plan[0]).toEqual({ empty: boxEmpty });
     expect(plan.slice(1, 4)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
     expect(plan[4]).toEqual({ submitted: { state: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
     // A free-text answer to a question is checked by its dialog going, not by the input line.
-    expect(codexAdapter.replyPlan('Vert pomme', pending('question'))).toHaveLength(3);
+    expect(codexReplyPlan('Vert pomme', pending('question'), 'linux')).toHaveLength(3);
   });
   // Option B of #85: the input box read with its colours, as `tmux capture-pane -e` gave it on codex-cli 0.173 (bold `›`, the
   // placeholder dim, a draft and a paste in normal intensity).

@@ -1,0 +1,54 @@
+# Ledge without WSL, first lot: the agents' panes on Windows are ConPTY pseudo-terminals in a pane host that outlives the
+# daemon (packages/ledge/src/panes/). Linux has no node-pty prebuild, so those tests skip there (ci.yml); this job runs
+# them where they are real: ConPTY itself, the pane host and its protocol, `ledge attach` through it, the daemon adopting
+# the panes of the daemon before it (an agent surviving a daemon restart), Desktop's terminal stream on a ConPTY pane, and
+# the adapters on what Claude Code and Codex draw behind ConPTY. The rest of the daemon's suite on Windows is lot 2.
+# Nothing is uploaded: no artifact, so no token or path of the runner is published.
+name: Windows panes
+
+on:
+  pull_request:
+    paths:
+      - packages/ledge/**
+      - packages/protocol/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/windows.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/ledge/**
+      - packages/protocol/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  panes:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      # The fixtures are screens as captured: a checkout that turned their LF into CRLF would change what is read.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@paradow/ledge..."
+      # The tests skip where node-pty does not load (Linux): here it must, or the job would pass on skipped tests.
+      - name: node-pty and xterm load
+        working-directory: packages/ledge
+        run: node -e "require('node-pty'); require('@xterm/headless'); require('@xterm/addon-serialize'); console.log('node-pty', require('node-pty/package.json').version)"
+      - name: Panes, pane host, attach, daemon restart, adapters
+        working-directory: packages/ledge
+        run: pnpm exec vitest run test/panes- test/attach-panehost.test.ts test/adapters-claude-win.test.ts test/adapters-codex-win.test.ts

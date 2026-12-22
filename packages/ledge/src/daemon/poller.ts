@@ -108,7 +108,9 @@ export function startPoller(opts: {
     if ((deadCheck || gitSeen.get(s.id) !== dir) && dir) { gitSeen.set(s.id, dir); const g = await git(dir); if (g) store.patch(s.id, { ...g, repoId: g.repoId }); }
     if (!s.tmuxSession) return;
     if (deadCheck && !(await tmux.hasSession(s.tmuxSession))) {
-      store.apply(s.id, { name: 'PaneGone', at: now(), source: 'daemon' });
+      // A ConPTY pane (Windows) knows the code its agent exited with; a tmux pane does not, and is only gone.
+      const code = await tmux.exitCode?.(s.tmuxSession).catch(() => undefined);
+      store.apply(s.id, code === undefined ? { name: 'PaneGone', at: now(), source: 'daemon' } : { name: 'SessionEnd', at: now(), source: 'daemon', exitCode: code });
       forget(s.id);
       return;
     }

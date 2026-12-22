@@ -1,3 +1,4 @@
+import type { Pending } from '@ledge/protocol';
 import { MCP_TOOL_ASK, NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, shownCommand, type Adapter, type KeyPlan, type PanePromptMatch } from './types.js';
 
 // Codex CLI 0.162 draws its dialogs at the bottom of the pane, without a box, the footer on the last line:
@@ -37,6 +38,8 @@ import { MCP_TOOL_ASK, NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, sho
 const APPROVAL_FOOTER = /^\s*Press enter to confirm or esc to cancel\s*$/;
 const QUESTION_FOOTER = /\benter to submit\b/;
 const SELECT_FOOTER = /^\s*enter select · esc back\s*$/;
+/** The header of the sandbox setup Codex shows on Windows at its first start. */
+const SANDBOX_SETUP = /^\s*Set up the Codex agent sandbox\b/;
 const CONFIRM_FOOTER = /^\s*enter confirm · esc skip\s*$/;
 const START_FOOTER = /^\s*enter continue · esc (?:skip|back)(?: · \^c quit)?\s*$/;
 const FOOTERS = [APPROVAL_FOOTER, QUESTION_FOOTER, SELECT_FOOTER, CONFIRM_FOOTER, START_FOOTER];
@@ -57,7 +60,7 @@ function lastLine(lines: string[]): number {
 }
 
 /** `raw`: each option as drawn, its key hint (`(p)`) still at the end. */
-type Dialog = { kind: 'approval' | 'question' | 'plan' | 'confirm' | 'mcp' | 'trust' | 'update'; header: string[]; options: string[]; details: string[]; raw: string[] };
+type Dialog = { kind: 'approval' | 'question' | 'plan' | 'confirm' | 'mcp' | 'trust' | 'update' | 'sandbox'; header: string[]; options: string[]; details: string[]; raw: string[] };
 
 /** Option label: the description after two spaces and the key hint (`(y)`, `(esc)`) left out. */
 const label = (text: string) => text.split(/\s{2,}/)[0]!.replace(/\s+\([a-z]+\)$/, '').trim();
@@ -93,6 +96,8 @@ function parseDialog(pane: string): Dialog | null {
   }
   const f = lines[footer]!;
   let kind: Dialog['kind'] = APPROVAL_FOOTER.test(f) ? 'approval' : QUESTION_FOOTER.test(f) ? 'question' : SELECT_FOOTER.test(f) ? 'plan' : CONFIRM_FOOTER.test(f) ? 'confirm' : 'update';
+  // On Windows, before anything else, Codex asks how to set up its sandbox (0.166, behind ConPTY), over a select footer.
+  if (kind === 'plan' && header.some(l => SANDBOX_SETUP.test(l))) kind = 'sandbox';
   // A select footer is also any picker the user opens (/model, /permissions): only the plan question is the agent's.
   if (kind === 'plan' && !header.some(l => /^\s*Implement this plan\?\s*$/.test(l))) return null;
   if (kind === 'question' && header.some(l => MCP_TOOL_ASK.test(l))) kind = 'mcp';
@@ -157,6 +162,7 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   if (!d) return null;
   if (d.kind === 'question') return { kind: 'question', text: questionText(d.header), options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) };
   if (d.kind === 'plan') return { kind: 'plan', text: 'Implement this plan?', options: d.options };
+  if (d.kind === 'sandbox') return { kind: 'question', text: 'Set up the Codex agent sandbox (Windows)', options: d.options, noAlways: true, noNote: true };
   if (d.kind === 'confirm') return { kind: 'permission', text: confirmText(d.header), options: d.options };
   if (d.kind === 'mcp') return { kind: 'permission', text: d.header.map(l => l.trim()).find(l => MCP_TOOL_ASK.test(l))!, options: d.options };
   // The screens before the session take no note, and no « always ».
@@ -382,6 +388,39 @@ function optionNumber(options: string[], re: RegExp): number | null {
  */
 export const REPLY_ENTER_DELAY_MS = 300;
 
+/** How long Codex may take to show a typed draft behind ConPTY: ~2 s for 2.3 KB (0.166, Windows), more for longer. */
+const DRAFT_SHOWN_MS = 10_000;
+/** Letters and digits only: Codex on Windows drops some other characters it is typed (·, →, ✓: 0.166). */
+const kept = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '');
+/** The input line holds the start of `text`, or Codex folded it into a paste. A text with no letter or digit gives
+ *  nothing to look for: the step passes and the pause before Enter is all that is left. */
+export function draftShown(text: string): (pane: string) => boolean {
+  const head = kept(text).slice(0, 20);
+  return pane => {
+    if (!head) return true;
+    const lines = split(pane);
+    const i = inputLine(lines);
+    if (i < 0) return false;
+    const draft = lines.slice(i).join('').replace(/\s+/g, '').replace(/^›/, '');
+    return /\[PastedContent\d+chars\]/.test(draft) || kept(draft).startsWith(head);
+  };
+}
+
+/** The keys that send a reply. Behind ConPTY (Windows) Codex takes a long text in for seconds, and an Enter that comes
+ *  before it has is a newline in the paste: there Enter waits for the draft on screen. */
+export function codexReplyPlan(text: string, pending: Pending | undefined, platform: NodeJS.Platform, pane?: string): KeyPlan {
+  const flat = flatten(text);
+  // The sandbox setup (Windows): a digit only moves the cursor to that row, Enter takes it.
+  if (pending?.kind === 'question' && /^[1-9]$/.test(flat) && pane && parseDialog(pane)?.kind === 'sandbox') return [...digit(Number(flat)), { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+  if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
+  const shown: KeyPlan = platform === 'win32' ? [{ until: draftShown(flat), ms: DRAFT_SHOWN_MS }] : [];
+  if (pending) return [{ text: flat }, ...shown, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+  // At rest the text goes to the input line: typed only into an empty one, it must then leave it (a dialog's free-text
+  // answer is checked by the dialog going).
+  return [{ empty: boxEmpty }, { text: flat }, ...shown, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] },
+    { submitted: { state: p => draftState(p, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } }];
+}
+
 // « Always » is the approval's own option, its key at the end of the line: `p` for a command (« … for commands that
 // start with `…` »), `a` for files (« … for these files »). The plan question has none (« Yes, clear context and
 // implement » is not one).
@@ -419,7 +458,7 @@ export const codexAdapter: Adapter = {
     const d = pane ? parseDialog(pane) : null;
     // An approval, the hooks review, an MCP tool's approval or the folder's trust answers a permission (or a diff); the
     // update offered before the session, a question.
-    if (d) assertDialogIs(pending, d.kind === 'approval' || d.kind === 'confirm' || d.kind === 'mcp' || d.kind === 'trust' ? 'permission' : d.kind === 'update' ? 'question' : d.kind);
+    if (d) assertDialogIs(pending, d.kind === 'approval' || d.kind === 'confirm' || d.kind === 'mcp' || d.kind === 'trust' ? 'permission' : d.kind === 'update' || d.kind === 'sandbox' ? 'question' : d.kind);
     if (decision === 'always') return alwaysKeys(d);
     if (decision === 'deny' && note) return noteKeys(d, note);
     if (decision === 'deny') {
@@ -457,15 +496,7 @@ export const codexAdapter: Adapter = {
     // "Yes, proceed" runs this one command (or applies this one edit); `p` / `a` would stop asking.
     return [{ text: 'y' }];
   },
-  replyPlan(text, pending) {
-    const flat = flatten(text);
-    if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
-    if (pending) return [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
-    // At rest the text goes to the input line: typed only into an empty one, it must then leave it (a dialog's free-text
-    // answer is checked by the dialog going).
-    return [{ empty: boxEmpty }, { text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] },
-      { submitted: { state: pane => draftState(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } }];
-  },
+  replyPlan: (text, pending, pane) => codexReplyPlan(text, pending, process.platform, pane),
   // Esc interrupts the turn; Ctrl+C clears the draft and a second one quits Codex.
   interruptKeys: () => ['Escape'],
   // Codex 0.162, seen in tmux: Ctrl+U clears a typed draft, then `/exit` and `/quit` both quit it (a draft cleared that

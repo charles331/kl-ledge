@@ -68,7 +68,13 @@ import { NOT_OFFERED_ANSWER, NO_ALWAYS, NO_AUTO_MODE, NO_NOTE, Refusal, UNCHECKE
 //      2. Beta                                           4. Delta
 //    ↓ 3. Gamma                                        ❯ 5. Type something else
 //    +2 more options                                   +2 more options
-const OPTION = /^\s*(?:[❯↑↓]\s*)?(\d+)\.\s+(\S.*?)\s*$/;
+/** The cursor that marks the input line and the selected option: ❯, and on Windows > (its console lacks the glyph:
+ *  Claude Code 2.1.302 behind ConPTY draws `>` and a no-break space, which `\s` takes). Only there: on Linux a '> ' line
+ *  is ordinary output (a diff, a quote) and must not pass for the cursor. */
+const WIN = process.platform === 'win32';
+const CUR = WIN ? '[❯>]' : '❯';
+const CURSOR = new RegExp(`^${CUR}\\s*`);
+const OPTION = new RegExp(`^\\s*(?:[${WIN ? '❯>' : '❯'}↑↓]\\s*)?(\\d+)\\.\\s+(\\S.*?)\\s*$`);
 /** Under a window of options, how many are not shown; inline, the lines scrolled off may be counted before them. */
 const MORE = /^\s*(?:[↑↓] \d+ more lines? · )?\+(\d+) more options?$/;
 /** The top option of a window that has options above it. */
@@ -83,12 +89,12 @@ const ASK_TABS = /^\s*Ask\s{2,}.*\sSubmit$/;
 /** A checkbox before the label of an option that can be ticked with others (2.1.353). */
 const CHECKBOX = /^\[[^\]]\]\s+/;
 /** The unnumbered row that sends the ticked options, or goes to the next question. */
-const NAV_ROW = /^\s*(?:❯\s*)?(?:Submit|Next)$/;
+const NAV_ROW = new RegExp(`^\\s*(?:${CUR}\\s*)?(?:Submit|Next)$`);
 /** What the review of several questions asks, as 2.1.296 wrote it above its options (2.1.353 lists the answers instead). */
 const REVIEW_TEXT = 'Ready to submit your answers?';
 const PLAN_FOOTER = /^\s*ctrl\+g to edit\b/;
 const PREVIEW_FOOTER = /\bn to add notes\b/;
-const CHAT_LINE = /^\s*(?:❯\s*)?Chat about this$/;
+const CHAT_LINE = new RegExp(`^\\s*(?:${CUR}\\s*)?Chat about this$`);
 /** Where the preview box starts on a line: two spaces at least, then its left edge. */
 const PREVIEW_EDGE = /\s{2,}[┌│└]/;
 const GUTTER = /^│\s*/;
@@ -304,9 +310,9 @@ function parseTrust(pane: string): Trust | null {
   while (o >= 0 && isBlank(lines[o]!)) o--;
   const block: string[] = [];
   while (o >= 0 && !isBlank(lines[o]!)) block.unshift(lines[o--]!);
-  const options = block.map(l => l.trim().replace(/^❯\s*/, ''));
+  const options = block.map(l => l.trim().replace(CURSOR, ''));
   const trust = options.findIndex(l => TRUST_OPTION.test(l));
-  const selected = block.findIndex(l => l.trim().startsWith('❯'));
+  const selected = block.findIndex(l => CURSOR.test(l.trim()));
   if (trust < 0 || selected < 0) return null;
   const at = lines.findIndex(l => TRUST_TITLE.test(l));
   const path = at < 0 ? '' : lines.slice(at + 1, footer).find(l => !isBlank(l))?.trim() ?? '';
@@ -383,7 +389,7 @@ function inputBox(lines: string[]): { top: number; bottom: number } | null {
   // The top rule: the nearest rule above, with the ❯ input line right under it.
   for (let top = bottom - 1; top >= 0 && bottom - top <= INPUT_MAX + 1; top--) {
     if (!isInputTop(lines[top]!)) continue;
-    return lines[top + 1]!.trimStart().startsWith('❯') ? { top, bottom } : null;
+    return CURSOR.test(lines[top + 1]!.trimStart()) ? { top, bottom } : null;
   }
   return null;
 }
@@ -416,7 +422,7 @@ export function claudeDraft(styled: string): string | null {
   const lines = withoutFaint(styled).split('\n').map(l => l.replace(/\s+$/, ''));
   const box = inputBox(lines);
   if (!box) return null;
-  return lines.slice(box.top + 1, box.bottom).map(l => l.trim()).join(' ').replace(/^❯\s*/, '').trim();
+  return lines.slice(box.top + 1, box.bottom).map(l => l.trim()).join(' ').replace(CURSOR, '').trim();
 }
 
 const TITLE_RULE = /^─{10,} (\S.*?) ─+$/;
@@ -464,7 +470,7 @@ const BUSY = /\besc to interrupt\b/;
 //   ✶ Newspapering… (20s · ↓ 1.2k tokens)     working
 //   ✽ Waddling…                               working, its first second
 //   ✻ Sautéed for 25s · done 10:10 AM         at rest
-const SPINNER = /^[^\s❯●⎿│─]\s\S+…(?: \(|$)/;
+const SPINNER = new RegExp(`^[^\\s❯${WIN ? '>' : ''}●⎿│─]\\s\\S+…(?: \\(|$)`);
 
 function spinning(lines: string[], top: number): boolean {
   for (let i = top - 1; i >= 0; i--) if (/^\S/.test(lines[i]!)) return SPINNER.test(lines[i]!);
@@ -483,7 +489,7 @@ function atRest(pane: string): boolean {
 const digit = (n: number): KeyPlan => [{ text: String(n) }];
 
 /** The cursor ❯ is on option `n` (1-based). */
-const focused = (n: number) => { const row = new RegExp(`^\\s*❯\\s*${n}\\.\\s`, 'm'); return (p: string) => row.test(p); };
+const focused = (n: number) => { const row = new RegExp(`^\\s*${CUR}\\s*${n}\\.\\s`, 'm'); return (p: string) => row.test(p); };
 
 /**
  * Option `n` of the dialog on screen. A question with a preview only moves the cursor on a digit: Enter selects, once the
@@ -508,7 +514,7 @@ function optionNumber(text: string, pending: Pending | undefined): number | null
 const FREE_ROW = /^Type something(?: else)?\.?$/;
 // A question with a preview has no such row: « Chat about this », under the last option, declines it and gives the input
 // box back while Claude answers. Typed then, the text is queued and goes after that turn (2.1.310, seen in tmux).
-const CHAT_FOCUSED = /^\s*❯\s*Chat about this\s*$/m;
+const CHAT_FOCUSED = new RegExp(`^\\s*${CUR}\\s*Chat about this\\s*$`, 'm');
 const NO_FREE_ROW = 'no free-text row in this dialog, answer in the terminal';
 
 // Ctrl+U empties the field the cursor is in before a text goes in: a row's text, or the input's draft typed in the
@@ -532,7 +538,7 @@ function sentFrom(text: string): (pane: string) => boolean {
     const lines = pane.split('\n').map(l => l.replace(/\s+$/, ''));
     const box = inputBox(lines);
     if (!box) return true;
-    const draft = lines.slice(box.top + 1, box.bottom).join('').replace(/\s+/g, '').replace(/^❯/, '');
+    const draft = lines.slice(box.top + 1, box.bottom).join('').replace(/\s+/g, '').replace(CURSOR, '');
     return !draft.includes('[Pastedtext#') && !(head && draft.startsWith(head));
   };
 }
@@ -629,8 +635,9 @@ function notePlan(note: string, pane: string | undefined): KeyPlan {
 // it, then the text and Enter. A question taking several: each digit ticks or unticks its box without moving the cursor; a
 // free text is typed with the cursor on its row; « Submit » (« Next » before another question) is sent with Enter. Several
 // questions end on their review, whose first option sends them all.
-const NAV_FOCUSED = /^\s*❯\s*(?:Submit|Next)\s*$/m;
-const TICKED = /^\[✔\]/;
+const NAV_FOCUSED = new RegExp(`^\\s*${CUR}\\s*(?:Submit|Next)\\s*$`, 'm');
+/** A ticked box: ✔, and √ on Windows (2.1.302 behind ConPTY). */
+const TICKED = WIN ? /^\[[✔√]\]/ : /^\[✔\]/;
 const compact = (t: string) => t.replace(/\s+/g, '');
 
 /** The lines of the dialog at the bottom of the pane: under its top rule. */
@@ -656,7 +663,7 @@ function cursorAndTicks(pane: string, count: number): { cursor: number; ticked: 
   let cursor = 1; const ticked = new Set<number>();
   for (const l of dialogLines(pane)) {
     const m = l.match(OPTION);
-    if (m) { const n = Number(m[1]); if (/^\s*❯/.test(l)) cursor = n; if (TICKED.test(m[2]!)) ticked.add(n); }
+    if (m) { const n = Number(m[1]); if (new RegExp(`^\\s*${CUR}`).test(l)) cursor = n; if (TICKED.test(m[2]!)) ticked.add(n); }
     else if (NAV_FOCUSED.test(l)) cursor = count + 1;
   }
   return { cursor, ticked };

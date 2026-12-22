@@ -31,6 +31,20 @@ async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'daemon': { const { startDaemon } = await import('../daemon/index.js'); await startDaemon(); await new Promise(() => {}); return 0; }
+    case 'panehost': {
+      // The agents' panes on Windows (panes/host.ts): started by the daemon, detached, it outlives it.
+      const [{ startPaneHost }, { panehostPath }, { readDaemonToken }, { paths }, { log }] = await Promise.all([
+        import('../panes/host.js'), import('../panes/protocol.js'), import('../auth.js'), import('../paths.js'), import('../log.js')
+      ]);
+      const token = readDaemonToken();
+      if (!token) { console.error('ledge panehost: no daemon token yet (start the daemon first)'); return 1; }
+      // The agents live in this process: a stray error is logged, never allowed to end it and them with it.
+      process.on('uncaughtException', e => log(`pane host: uncaught ${e.stack ?? e.message}`));
+      process.on('unhandledRejection', e => log(`pane host: unhandled ${(e as Error)?.stack ?? String(e)}`));
+      try { await (await startPaneHost({ path: panehostPath(process.platform, paths().dir, token), token })).closed; }
+      catch (e) { if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') return 0; throw e; }
+      return 0;
+    }
     case '--version': case 'version': { const { LEDGE_VERSION } = await import('../version.js'); console.log(LEDGE_VERSION); return 0; }
     // `--from-update` is the daemon's own update running the setup of the version it just installed (run-update.ts).
     case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup({ fromUpdate: rest.includes('--from-update') })) console.log(l); return 0; }

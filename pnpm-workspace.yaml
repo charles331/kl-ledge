@@ -7,5 +7,8 @@ onlyBuiltDependencies:
   - esbuild
 # lefthook's install script would write hooks into .git/hooks, which every worktree of a clone shares: the hooks are opt-in
 # through .githooks/ instead (CONTRIBUTING.md › Git hooks).
+# node-pty's would compile it from source where it has no prebuild (Linux): Ledge loads it on Windows only, from the
+# prebuild it ships for win32-x64 and win32-arm64, and it is a dev dependency, for the tests (the installer carries it).
 ignoredBuiltDependencies:
   - lefthook
+  - node-pty
