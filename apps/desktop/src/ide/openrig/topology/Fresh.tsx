@@ -11,7 +11,7 @@ function Body(p: SeatProps): JSX.Element {
   const c = t.ide.openrigPage.topology.seat, f = c.fresh;
   const g = useGesture(p);
   const [recap, setRecap] = useState(true);
-  const still = g.adopted || g.running !== null || g.said?.over === true;
+  const still = g.adopted || g.running !== null || g.over;
   return (
     <SeatDialog title={f.title(p.seat.name)} doc={p.doc} onClose={p.onClose}>
       <ul>

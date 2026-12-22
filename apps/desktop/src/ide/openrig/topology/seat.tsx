@@ -51,6 +51,7 @@ export function useSeatAsk({ client, machine, seat: { seat } }: SeatProps): (ask
 export interface Gesture {
   /** What runs now. */ running: SeatAsk | null;
   said: (Said & { ok: boolean }) | null;
+  /** It was done, or may have been: from then on the window offers what follows from it, never the gesture again. */ over: boolean;
   /** Known from the map, or from OpenRig's refusal. */ adopted: boolean;
   /** Resolves with the answer, or null when it came too late. */ go(ask: SeatAsk): Promise<SeatResult | null>;
 }
@@ -60,9 +61,13 @@ export function useGesture(p: SeatProps, held = p.seat.held.length): Gesture {
   const { t } = useI18n();
   const ask = useSeatAsk(p);
   const [running, setRunning] = useState<SeatAsk | null>(null);
-  const [last, setLast] = useState<{ ask: SeatAsk; answer: SeatResult; held: number } | null>(null);
+  const [last, setLast] = useState<{ ask: SeatAsk; answer: SeatResult; held: number; down: boolean } | null>(null);
   const [refused, setRefused] = useState(false);
+  const [over, setOver] = useState(false);
+  /** Known to be stopped, until something may have started it. */
+  const down = useRef(false);
   const busy = useRef(false);
+  const words = (what: SeatAsk, answer: SeatResult, o: { held: number; down: boolean }) => saidOf(t.ide.openrigPage, { name: p.seat.name, label: p.label, ...o }, what, answer);
   const go = async (what: SeatAsk) => {
     if (busy.current) return null;
     busy.current = true;
@@ -72,13 +77,16 @@ export function useGesture(p: SeatProps, held = p.seat.held.length): Gesture {
     if (!answer) return null;
     setRunning(null);
     // Its reason is then beside what is greyed.
-    if (answer.reason === 'adopted') setRefused(true); else setLast({ ask: what, answer, held });
+    if (answer.reason === 'adopted' && !over) setRefused(true); else setLast({ ask: what, answer, held, down: down.current });
+    const came = words(what, answer, { held, down: down.current });
+    down.current = came?.restart === true;
+    if (came?.over) setOver(true);
     p.onDone(answer);
-    if (answer.ok && !saidOf(t.ide.openrigPage, { name: p.seat.name, label: p.label, held }, what, answer)) p.onClose();
+    if (answer.ok && !came) p.onClose();
     return answer;
   };
-  const said = last && saidOf(t.ide.openrigPage, { name: p.seat.name, label: p.label, held: last.held }, last.ask, last.answer);
-  return { running, said: said && { ...said, ok: last.answer.ok }, adopted: refused || p.seat.adopted === true, go };
+  const said = last && words(last.ask, last.answer, last);
+  return { running, said: said && { ...said, ok: last.answer.ok }, over, adopted: refused || p.seat.adopted === true, go };
 }
 
 /** The window of a gesture: its keys kept to itself, closed when its tab leaves the front. */
@@ -96,24 +104,23 @@ export function SeatDialog({ title, doc = document, onClose, children }: { title
   return <Dialog title={title} doc={doc} keepFocus={keepFocus} className="topo-dialog" onClose={onClose}><div ref={body} className="inf-dlg topo-dlg">{children}</div></Dialog>;
 }
 
-const runningKey = (a: SeatAsk) => (a.kind === 'model' ? a.when : a.kind === 'capture' || a.kind === 'plan' ? 'write' : a.kind);
+const runningKey = (a: SeatAsk) => (a.kind === 'model' ? a.when : a.kind === 'fresh' || a.kind === 'stop' || a.kind === 'launch' ? a.kind : 'write');
 
 /** The end of a gesture's window: what runs or what came of it, then the buttons. `action` is the gesture's own button; it leaves once
  *  the gesture is over. */
-export function GestureFoot({ p, g, action, more }: { p: SeatProps; g: Gesture; action: ReactNode; /** Another failure to say with this one. */ more?: ReactNode }): JSX.Element {
+export function GestureFoot({ p, g, action, also, more }: { p: SeatProps; g: Gesture; action: ReactNode; /** A last sentence for what came of it. */ also?: string | undefined; /** Another failure to say with this one. */ more?: ReactNode }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.topology.seat;
-  const over = g.said?.over === true;
   return (
     <>
       {g.running && <p role="status">{c.running[runningKey(g.running)]}</p>}
-      {(g.said || more) && <div className={g.said?.ok ? 'topo-said ok' : 'topo-said'} role={g.said?.ok ? 'status' : 'alert'}>{g.said && <p>{g.said.lines.join(' ')}</p>}{more}</div>}
+      {(g.said || more) && <div className={g.said?.ok ? 'topo-said ok' : 'topo-said'} role={g.said?.ok ? 'status' : 'alert'}>{g.said && <p>{[...g.said.lines, also].filter(Boolean).join(' ')}</p>}{more}</div>}
       <div className="inf-dlg-f">
         {g.said?.terminal && <Button variant="primary" onClick={p.onTerminal}>{c.terminal}</Button>}
         {g.said?.restart && <Button variant="primary" onClick={() => void g.go({ kind: 'launch' })}>{c.restart}</Button>}
-        {!over && g.running?.kind !== 'launch' && action}
+        {!g.over && action}
         {/* Closing does not take back what runs. */}
-        <Button onClick={p.onClose}>{over || g.running ? t.close : c.cancel}</Button>
+        <Button onClick={p.onClose}>{g.over || g.running ? t.close : c.cancel}</Button>
       </div>
     </>
   );

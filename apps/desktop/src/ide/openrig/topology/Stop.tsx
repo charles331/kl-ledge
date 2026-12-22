@@ -22,10 +22,14 @@ function Body(p: Props): JSX.Element {
   const coordinator = p.coordinator === seat.seat ? null : p.coordinator;
   const others = p.others.filter(o => o.seat !== seat.seat && o.seat !== coordinator);
   const ask = useSeatAsk(p);
-  const [way, setWay] = useState<'coordinator' | 'other' | 'leave'>(coordinator ? 'coordinator' : others.length ? 'other' : 'leave');
+  const [picked, setWay] = useState<'coordinator' | 'other' | 'leave' | null>(null);
   const [other, setOther] = useState('');
   const [plan, setPlan] = useState<{ to: string; answer: SeatResult } | null>(null);
-  const [tasks, setTasks] = useState<readonly (Pick<SeatTask, 'id' | 'title'> & { skipped?: string | undefined })[]>(seat.held);
+  // The map's until OpenRig has listed them for a move.
+  const [listed, setTasks] = useState<readonly SeatTask[] | null>(null);
+  const tasks: readonly (Pick<SeatTask, 'id' | 'title'> & { skipped?: string | undefined })[] = listed ?? seat.held;
+  // With no coordinator the person says who takes its tasks; there is no one to choose for none.
+  const way = picked ?? (coordinator ? 'coordinator' : others.length && tasks.length ? 'other' : 'leave');
   const [reading, setReading] = useState(false);
   const g = useGesture(p, tasks.length);
   const to = way === 'coordinator' ? coordinator : way === 'other' ? other || null : null;
@@ -61,7 +65,7 @@ function Body(p: Props): JSX.Element {
   const planned = plan && plan.to === to && plan.answer.ok && plan.answer.plan !== undefined && !plan.answer.tasks?.some(x => x.skipped !== undefined);
   const failure = plan && !plan.answer.ok ? saidOf(page, { name: seat.name, label: p.label, held: tasks.length }, { kind: 'plan', to: plan.to }, plan.answer) : null;
   const reminders = plan?.answer.reminders?.length ?? 0;
-  const over = g.said?.over === true, still = adopted || g.running !== null || over;
+  const { over } = g, still = adopted || g.running !== null || over;
   const rigOf = (session: string) => session.slice(session.lastIndexOf('@') + 1);
 
   return (
@@ -83,7 +87,7 @@ function Body(p: Props): JSX.Element {
         {adopted && <p className="topo-why">{c.said.adopted}</p>}
         {reading && !g.running && <p role="status">{s.reading}</p>}
       </>}
-      <GestureFoot p={p} g={g}
+      <GestureFoot p={p} g={g} also={g.said?.relist && plan?.answer.ok ? c.said.listed : undefined}
         more={failure && !over && <p>{failure.lines.join(' ')} <button type="button" className="topo-link" onClick={() => void read(to)}>{page.infra.retry}</button></p>}
         action={<Button className="topo-stop" disabled={still || reading || (way !== 'leave' && !planned)} onClick={() => void stop()}>{s.go}</Button>} />
     </SeatDialog>

@@ -224,6 +224,16 @@ describe('modèle', () => {
     await userEvent.click(radio(/^Tout de suite/));
     expect(btn('Changer')).toBeDisabled();
   });
+  it('a saved model this gesture cannot carry is shown, and not sent', async () => {
+    const m = mount('model', { seat: back({ model: 'x[effort=high]', specModel: null }) });
+    await m.f.models('claude-sonnet-5-5');
+    expect(select()).toHaveDisplayValue('x[effort=high]');
+    expect(select()).toHaveValue('');
+    await userEvent.click(radio(/^Tout de suite/));
+    expect(btn('Changer')).toBeDisabled();
+    await userEvent.selectOptions(select(), 'claude-sonnet-5-5');
+    expect(btn('Changer')).toBeEnabled();
+  });
   const now = async (o: Opts = {}) => {
     const m = mount('model', o);
     await userEvent.click(radio(/^Tout de suite/));
@@ -405,6 +415,19 @@ describe('arrêter', () => {
     await userEvent.click(btn('Arrêter le siège'));
     expect(n.f.asks()).toEqual([{ kind: 'stop', tasks: 'leave' }]);
   });
+  it('no coordinator and no task: it can be stopped at once', async () => {
+    const m = mount('stop', { coordinator: null, seat: back({ held: [] }) });
+    expect(dialog()).toHaveTextContent('Il ne tient aucune tâche.');
+    await userEvent.click(btn('Arrêter le siège'));
+    expect(m.f.asks()).toEqual([{ kind: 'stop', tasks: 'leave' }]);
+    cleanup();
+    // One the map reads while the window is open: shown, and where it goes is asked again.
+    const n = mount('stop', { coordinator: null, seat: back({ held: [] }) });
+    n.again({ seat: back() });
+    expect(items()).toEqual(['Câbler le protocole', 'Lire la supervision']);
+    expect(radio(/^Les confier à un siège précis/)).toBeChecked();
+    expect(btn('Arrêter le siège')).toBeDisabled();
+  });
   it('a task that cannot move holds the stop back, and says which', async () => {
     const m = await opened({}, { ok: true, plan: 'p', tasks: [TASKS[0]!, { ...TASKS[1]!, skipped: 'seat_address_conflict' }] });
     expect(items()).toEqual(['Câbler le protocole', 'Lire la supervision : ne peut pas changer de main (seat_address_conflict)']);
@@ -416,12 +439,14 @@ describe('arrêter', () => {
   const stopped = async (a: SeatAnswer, o: Opts = {}) => { const m = await opened(o); await userEvent.click(btn('Arrêter le siège')); await m.f.answer(a); return m; };
   it('the list changed: nothing moved, nothing stopped, and it is read and shown again', async () => {
     const m = await stopped({ ok: false, reason: 'changed', stopped: false, tasks: [{ id: 'q3', title: 'Nouvelle', claimed: false, skipped: 'added' }] });
-    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Sa liste de tâches a changé : rien n’a bougé. La voici à jour.');
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Sa liste de tâches a changé : rien n’a bougé. Dev back tourne toujours.');
+    // Not before it has arrived.
+    expect(dialog()).not.toHaveTextContent('La voici à jour.');
     expect(m.f.asks().at(-1)).toEqual({ kind: 'plan', to: COORD });
     expect(btn('Arrêter le siège')).toBeDisabled();
     await m.f.answer({ ok: true, plan: 'p2', tasks: [...TASKS, { id: 'q3', title: 'Nouvelle', claimed: false }] });
     expect(items()).toContain('Nouvelle');
-    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Sa liste de tâches a changé');
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Sa liste de tâches a changé : rien n’a bougé. Dev back tourne toujours. La voici à jour.');
     await userEvent.click(btn('Arrêter le siège'));
     expect(m.f.asks().at(-1)).toEqual({ kind: 'stop', tasks: { to: COORD, plan: 'p2' } });
   });
@@ -519,6 +544,60 @@ describe('arrêter', () => {
   });
 });
 
+describe('once a gesture is over', () => {
+  // The window, the button that ran it, and an answer that leaves the seat stopped.
+  const HALF: [Kind, string, SeatAnswer][] = [
+    ['model', 'Changer', { ok: false, reason: 'failed', stopped: true }], ['fresh', 'Relancer à neuf', { ok: false, reason: 'failed', stopped: true }],
+    ['stop', 'Arrêter le siège', { ok: false, reason: 'not_live', stopped: true, tasks: TASKS }]
+  ];
+  const start = async (kind: Kind, action: string) => {
+    const m = mount(kind);
+    if (kind === 'stop') await m.f.answer({ ok: true, plan: 'p', tasks: TASKS });
+    if (kind === 'model') await userEvent.click(radio(/^Tout de suite/));
+    await userEvent.click(btn(action));
+    return m;
+  };
+  const gone = (kind: Kind, action: string) => { noBtn(action); if (kind === 'stop') { expect(screen.queryAllByRole('radio')).toEqual([]); expect(dialog()).not.toHaveTextContent('Son agent se ferme.'); } };
+  it.each(HALF)('%s: a restart that did nothing leaves « arrêté » and « Redémarrer ce siège », and never « %s »', async (kind, action, half) => {
+    const m = await start(kind, action);
+    await m.f.answer(half);
+    for (const [o, said] of [[{ answer: { ok: false, reason: 'busy' } }, 'Une autre action OpenRig est en cours sur cette machine.'], [{ error: 'offline' }, 'Laptop est hors ligne.'], [{ error: 'outdated' }, 'Le Ledge de Laptop est trop ancien'], [{ answer: { ok: false, reason: 'too_old' } }, 'Cet OpenRig est trop ancien']] as const) {
+      await userEvent.click(btn('Redémarrer ce siège'));
+      expect(m.f.asks().at(-1)).toEqual({ kind: 'launch' });
+      expect(within(dialog()).getByRole('status')).toHaveTextContent('Redémarrage en cours…');
+      gone(kind, action);
+      await m.f.reply(m.f.seatAsks().at(-1)!, o as { answer?: SeatAnswer; error?: string });
+      const alert = within(dialog()).getByRole('alert');
+      expect(alert).toHaveTextContent(said);
+      expect(alert).toHaveTextContent('Dev back est arrêté.');
+      gone(kind, action);
+    }
+    expect(btn('Redémarrer ce siège')).toBeEnabled();
+  });
+  it.each(HALF)('%s: a restart whose result is not known leaves only « Fermer »', async (kind, action, half) => {
+    for (const o of [{ answer: { ok: false, reason: 'failed' } }, { error: 'uncertain' }] as const) {
+      const m = await start(kind, action);
+      await m.f.answer(half);
+      await userEvent.click(btn('Redémarrer ce siège'));
+      await m.f.reply(m.f.seatAsks().at(-1)!, o as { answer?: SeatAnswer; error?: string });
+      expect(dialog()).toHaveTextContent('OpenRig ne dit pas si Dev back tourne.');
+      expect(dialog()).not.toHaveTextContent('est arrêté');
+      gone(kind, action); noBtn('Redémarrer ce siège');
+      expect(within(dialog()).getAllByRole('button').map(b => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Fermer', 'Fermer']);
+      cleanup();
+    }
+  });
+  it.each(HALF)('%s: a restart that waits in its terminal offers that terminal, not the gesture', async (kind, action, half) => {
+    const m = await start(kind, action);
+    await m.f.answer(half);
+    await userEvent.click(btn('Redémarrer ce siège'));
+    await m.f.answer({ ok: false, reason: 'attention', conversation: 'new' });
+    expect(dialog()).toHaveTextContent('Dev back attend quelqu’un dans son terminal. Dev back est reparti sur une nouvelle conversation.');
+    expect(btn('Ouvrir son terminal')).toBeEnabled();
+    gone(kind, action); noBtn('Redémarrer ce siège');
+  });
+});
+
 describe('the four windows', () => {
   it.each(['capture', 'model', 'fresh', 'stop'] as const)('%s: keys stay in it, Escape closes, the focus comes back', async kind => {
     const opener = document.body.appendChild(document.createElement('button')), heard = vi.fn();
@@ -593,4 +672,19 @@ describe('what came of it', () => {
     expect(said(now, { ok: false, reason: 'protected', stopped: false })!.lines).not.toContain('rien n’a bougé');
   });
   it('a restart that is refused while the agent runs does not say « toujours »', () => { expect(said({ kind: 'launch' }, { ok: false, reason: 'failed', stopped: false })!.lines).toBe('Le geste n’a pas abouti. Dev back tourne.'); });
+  it('a new conversation is said on a failure too, unless it was asked for', () => {
+    for (const ask of [now, { kind: 'launch' }] as SeatAsk[]) expect(said(ask, { ok: false, reason: 'attention', conversation: 'new' })!.lines).toContain('Dev back est reparti sur une nouvelle conversation.');
+    expect(said({ kind: 'fresh', recap: false }, { ok: false, reason: 'attention', conversation: 'new' })!.lines).toBe('Dev back attend quelqu’un dans son terminal.');
+  });
+  it('a conversation OpenRig does not name is not taken for the same one', () => {
+    for (const ask of [now, { kind: 'launch' }] as SeatAsk[]) {
+      expect(said(ask, { ok: true, stopped: false })!.lines).toBe('OpenRig ne dit pas sur quelle conversation il est.');
+      expect(said(ask, { ok: true, stopped: false, conversation: 'same' })).toBeNull();
+    }
+  });
+  it('nothing to move is not a move that is unknown', () => {
+    expect(said(move, { ok: false, reason: 'changed', stopped: false, tasks: [] }, 0)!.lines).toBe('Le siège a changé entre-temps. Dev back tourne toujours.');
+    expect(said(move, { ok: false, reason: 'changed', stopped: false })!.lines).toBe('Sa liste de tâches a changé : rien n’a bougé. Dev back tourne toujours.');
+    expect(said(move, { ok: false, reason: 'unconfirmed', tasks: [] }, 0)!.lines).toBe('OpenRig n’a pas confirmé le geste. OpenRig ne dit pas si Dev back tourne.');
+  });
 });

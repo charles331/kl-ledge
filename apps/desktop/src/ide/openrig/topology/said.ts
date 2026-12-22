@@ -12,14 +12,17 @@ export interface Said {
   /** The gesture is over, or may be: the window no longer offers it. */ over: boolean;
   /** It is stopped: its restart is offered. */ restart: boolean;
   /** Someone has to look at its terminal. */ terminal: boolean;
+  /** Its list of tasks is no longer the one shown. */ relist?: boolean;
 }
 
 const names = (tasks: readonly SeatTask[]): string => tasks.map(t => (t.skipped ? `${t.title} (${t.skipped})` : t.title)).join(', ');
+/** Answers that say the restart asked for launched nothing: a seat that was stopped still is. */
+const UNTOUCHED: readonly (string | undefined)[] = ['busy', 'too_old', 'adopted'];
 const now = (ask: SeatAsk): boolean => ask.kind === 'model' && ask.when === 'now';
 
 /** Null when the gesture did just what the window announced: there is nothing more to say.
- *  `held`: how many tasks the seat had when the window showed them. */
-export function saidOf(c: Copy, o: { name: string; label: string; held: number }, ask: SeatAsk, a: SeatResult): Said | null {
+ *  `held`: how many tasks the seat had when the window showed them; `down`: it was known to be stopped when this was asked. */
+export function saidOf(c: Copy, o: { name: string; label: string; held: number; down?: boolean }, ask: SeatAsk, a: SeatResult): Said | null {
   const s = c.topology.seat.said, { name } = o;
   const touches = ask.kind === 'stop' || ask.kind === 'fresh' || ask.kind === 'launch' || now(ask);
   const moves = ask.kind === 'stop' && ask.tasks !== 'leave';
@@ -33,8 +36,11 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number }
     if (a.recap === 'unconfirmed') lines.push(s.recapMaybe);
   };
 
+  const down = o.down === true && ask.kind === 'launch' && a.stopped === undefined && (a.error === 'offline' || a.error === 'outdated' || (!a.error && UNTOUCHED.includes(a.reason)));
+
   if (a.ok) {
     if (a.conversation === 'new' && ask.kind !== 'fresh') lines.push(s.newConversation(name));
+    if (a.conversation === undefined && (ask.kind === 'launch' || now(ask))) lines.push(s.conversationUnknown);
     recap();
     left();
     if (touches && a.stopped === undefined) lines.push(s.unknown(name));
@@ -46,7 +52,8 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number }
 
   if (a.error === 'offline' || a.error === 'outdated' || a.error === 'timeout') {
     lines.push(a.error === 'offline' ? c.infra.offlineTitle(o.label) : a.error === 'outdated' ? s.outdated(o.label) : s.timeout(o.label));
-    return { lines, over: false, restart: false, terminal: false };
+    if (down) lines.push(s.stopped(name));
+    return { lines, over: down, restart: down, terminal: false };
   }
   // The gesture was perhaps done: its answer was lost on the way (`uncertain`), or OpenRig gave none it stands by.
   const maybe = a.error === 'uncertain' || a.reason === 'unconfirmed', reason = a.reason ?? 'failed';
@@ -56,14 +63,18 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number }
   const already = reason === 'not_live' && a.stopped === true;
   /** Nothing at all was done, as far as this answer goes. Before « now » stops the seat, its model is saved. */
   const still = ask.kind === 'stop' && !moved.length;
+  // Only a move names tasks: without any, or with one that is not as listed, it is the list that changed, not the seat.
+  const relist = moves && reason === 'changed' && !moved.length && (!a.tasks || stuck.length > 0);
   if (maybe) {
-    if (a.error) lines.push(s.lost); else if (!moves) lines.push(s.unconfirmed);
-    if (moves && !moved.length) lines.push(s.tasksMaybe);
+    // An empty list, before or in the answer, is a move that had nothing to move.
+    const unsure = moves && !a.tasks && o.held > 0;
+    if (a.error) lines.push(s.lost); else if (!unsure && !moved.length) lines.push(s.unconfirmed);
+    if (unsure) lines.push(s.tasksMaybe);
   } else switch (reason) {
     case 'adopted': lines.push(s.adopted); break;
     case 'busy': lines.push(still ? s.busyStill : s.busy); break;
     case 'protected': lines.push(still ? s.protectedStill(name) : s.protected(name)); break;
-    case 'changed': lines.push(moves && !moved.length ? s.changedTasks : s.changedSeat); break;
+    case 'changed': lines.push(relist ? s.changedTasks : s.changedSeat); break;
     case 'skipped': lines.push(s.notMoved(names(stuck))); break;
     case 'not_live':
       if (already) { lines.push(s.already(name)); if (moves && !a.tasks && o.held > 0) lines.push(s.tasksStayed); }
@@ -79,7 +90,7 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number }
   // Tasks that moved and an agent that was not stopped are said together: one without the other would mislead.
   if (moved.length) lines.push(a.stopped === false ? s.movedYetRuns(moved.length, name) : s.moved(moved.length));
   if (touches && !already) {
-    if (a.stopped === true) lines.push(s.stopped(name));
+    if (a.stopped === true || down) lines.push(s.stopped(name));
     else if (a.stopped === false) { if (!moved.length) lines.push(ask.kind === 'stop' || (!maybe && ask.kind !== 'launch') ? s.stillRuns(name) : s.runs(name)); }
     // A refusal that comes before anything is done leaves the agent as it was; past that, only OpenRig could tell.
     else if (maybe || reason === 'failed' || reason === 'no_snapshot') lines.push(s.unknown(name));
@@ -88,9 +99,10 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number }
     if (reason === 'attention' || (a.stopped === true && !already)) lines.push(s.modelSaved);
     else if (maybe || already || reason === 'failed' || reason === 'changed' || reason === 'protected') lines.push(s.modelMaybe);
   } else if (ask.kind === 'model' && maybe) lines.push(s.modelMaybe);
+  if (a.conversation === 'new' && ask.kind !== 'fresh') lines.push(s.newConversation(name));
   recap();
   left();
   // A stop that left the agent running can be asked again; anything else perhaps done is not offered a second time.
   const over = a.stopped === true || reason === 'attention' || (maybe && !(ask.kind === 'stop' && a.stopped === false));
-  return { lines, over, restart: a.stopped === true, terminal: reason === 'attention' || reason === 'prompt_open' };
+  return { lines, over: over || down, restart: a.stopped === true || down, terminal: reason === 'attention' || reason === 'prompt_open', ...(relist ? { relist } : {}) };
 }

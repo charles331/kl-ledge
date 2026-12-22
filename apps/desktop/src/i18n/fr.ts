@@ -2081,7 +2081,7 @@ export const fr = {
             adopted: 'OpenRig n’a pas démarré cet agent : il refuse de l’arrêter.',
             busy: 'Une autre action OpenRig est en cours sur cette machine.', busyStill: 'Une autre action OpenRig est en cours sur cette machine : rien n’a bougé.',
             protected: (n: string) => `La protection de saisie de ${n} refuse l’arrêt.`, protectedStill: (n: string) => `La protection de saisie de ${n} refuse l’arrêt : rien n’a bougé.`,
-            changedTasks: 'Sa liste de tâches a changé : rien n’a bougé. La voici à jour.', changedSeat: 'Le siège a changé entre-temps.',
+            changedTasks: 'Sa liste de tâches a changé : rien n’a bougé.', listed: 'La voici à jour.', changedSeat: 'Le siège a changé entre-temps.',
             notLive: (n: string) => `${n} ne tourne pas.`, already: (n: string) => `${n} s’était déjà arrêté.`, receiverDown: 'Le siège qui reçoit ses tâches ne tourne pas.', eitherDown: 'Ce siège, ou celui qui reçoit ses tâches, ne tourne pas.',
             tasksStayed: 'Ses tâches sont restées à ce siège.', tasksMaybe: 'Ses tâches ont peut-être changé de main.',
             notMoved: (what: string) => `N’a pas changé de main : ${what}.`,
@@ -2096,7 +2096,7 @@ export const fr = {
             noSnapshot: 'Sans snapshot de son équipe, sa conversation ne pourrait pas revenir.', noSnapshotLeft: 'OpenRig n’a pas de snapshot d’où reprendre sa conversation.',
             tooOld: 'Cet OpenRig est trop ancien pour ce geste.', failed: 'Le geste n’a pas abouti.', outdated: (machine: string) => `Le Ledge de ${machine} est trop ancien pour ce geste. Mets-le à jour.`,
             modelSaved: 'Le nouveau modèle est enregistré.', modelMaybe: 'Le nouveau modèle est peut-être déjà enregistré.',
-            freshDone: (n: string) => `${n} est relancé à neuf.`, newConversation: (n: string) => `${n} est reparti sur une nouvelle conversation.`,
+            freshDone: (n: string) => `${n} est relancé à neuf.`, newConversation: (n: string) => `${n} est reparti sur une nouvelle conversation.`, conversationUnknown: 'OpenRig ne dit pas sur quelle conversation il est.',
             recapNone: 'OpenRig n’avait pas d’échanges à lui redonner.', recapMaybe: 'OpenRig ne dit pas si ses derniers échanges lui sont parvenus.'
           }
         }

@@ -18,18 +18,18 @@ function Body(p: SeatProps): JSX.Element {
   const { model: saved, specModel, runtime } = p.seat;
   const g = useGesture(p);
   const list = useModels(p.client, p.machine, Object.hasOwn(TOOLS, runtime) ? TOOLS[runtime]! : null);
-  const [model, setModel] = useState(saved ?? '');
+  const [model, setModel] = useState(saved && carried(saved) ? saved : '');
   const [chosen, setWhen] = useState<'next' | 'now'>('next');
   // « Tout de suite » stops the agent, which OpenRig refuses for one it did not start.
   const when = g.adopted ? 'next' : chosen;
   const ids = [...new Set([saved, specModel, ...list.models.map(x => x.id)])].filter((x): x is string => !!x && carried(x));
-  const still = g.running !== null || g.said?.over === true;
+  const still = g.running !== null || g.over;
   return (
     <SeatDialog title={m.title(p.seat.name)} doc={p.doc} onClose={p.onClose}>
       <div className="topo-f">
         <label><span>{m.label}</span>
           <select value={model} disabled={still} onChange={e => setModel(e.target.value)}>
-            {!saved && <option value="" disabled>{m.unset}</option>}
+            {!(saved && carried(saved)) && <option value="" disabled>{saved ?? m.unset}</option>}
             {ids.map(id => <option key={id}>{id}</option>)}
           </select>
         </label>

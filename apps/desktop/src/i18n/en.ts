@@ -1940,7 +1940,7 @@ export const en: Messages = {
             adopted: 'OpenRig did not start this agent: it refuses to stop it.',
             busy: 'Another OpenRig action is running on this machine.', busyStill: 'Another OpenRig action is running on this machine: nothing moved.',
             protected: (n) => `${n}’s typing protection refuses the stop.`, protectedStill: (n) => `${n}’s typing protection refuses the stop: nothing moved.`,
-            changedTasks: 'Its list of tasks changed: nothing moved. Here it is up to date.', changedSeat: 'The seat changed in the meantime.',
+            changedTasks: 'Its list of tasks changed: nothing moved.', listed: 'Here it is up to date.', changedSeat: 'The seat changed in the meantime.',
             notLive: (n) => `${n} is not running.`, already: (n) => `${n} had already stopped.`, receiverDown: 'The seat that receives its tasks is not running.', eitherDown: 'This seat, or the one that receives its tasks, is not running.',
             tasksStayed: 'Its tasks stayed on this seat.', tasksMaybe: 'Its tasks may have changed hands.',
             notMoved: (what) => `Did not change hands: ${what}.`,
@@ -1955,7 +1955,7 @@ export const en: Messages = {
             noSnapshot: 'Without a snapshot of its team, its conversation could not come back.', noSnapshotLeft: 'OpenRig has no snapshot to resume its conversation from.',
             tooOld: 'This OpenRig is too old for this.', failed: 'This did not go through.', outdated: (machine) => `${machine}’s Ledge is too old for this. Update it.`,
             modelSaved: 'The new model is saved.', modelMaybe: 'The new model may already be saved.',
-            freshDone: (n) => `${n} has started afresh.`, newConversation: (n) => `${n} came back on a new conversation.`,
+            freshDone: (n) => `${n} has started afresh.`, newConversation: (n) => `${n} came back on a new conversation.`, conversationUnknown: 'OpenRig does not say which conversation it is on.',
             recapNone: 'OpenRig had no exchanges to give it back.', recapMaybe: 'OpenRig does not say whether its last exchanges reached it.'
           }
         }
