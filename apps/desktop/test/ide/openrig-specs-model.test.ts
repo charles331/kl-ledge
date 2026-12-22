@@ -113,6 +113,19 @@ describe('teamOf', () => {
     expect(teamOf(entry(), null)).toBeNull();
     expect(teamOf(entry(), { ...state(r), daemon: { state: 'stopped' } } as OpenRigState)).toBeNull();
   });
+  it('a team composed from this spec is its own, under its name or another', () => {
+    const composed = { specPath: '/home/me/.ledge/rigs/x/rig.yaml', origin: entry().path };
+    for (const name of ['ledge-dev', 'copy']) {
+      const r = rig([], { name, ...composed });
+      expect(teamOf(entry(), state(r))).toEqual({ rig: r, known: true });
+    }
+    // Its name's own team first, when two run from this file.
+    const named = rig([], composed);
+    expect(teamOf(entry(), state(rig([], { name: 'copy', specPath: entry().path }), named))).toEqual({ rig: named, known: true });
+    // A namesake composed from another spec.
+    const other = rig([], { ...composed, origin: '/elsewhere/rig.yaml' });
+    expect(teamOf(entry(), state(other))).toEqual({ rig: null, other });
+  });
   it('an agent never is a team', () => expect(teamOf(entry({ group: 'agent' }), state(rig([])))).toEqual({ rig: null }));
 });
 

@@ -55,7 +55,7 @@ export function summaryOf(entry: SpecEntry, ref: string | undefined, roles: read
 
 // ── The team ──
 
-/** The team that runs from a spec. `known`: Ledge launched it from this very file; otherwise it only bears the spec's name and
+/** The team that runs from a spec. `known`: Ledge launched it from this very file, or from one it composed of it; otherwise it only bears the spec's name and
  *  nothing says which file it came from. `other`: the running team of that name comes from another file, so it is not compared.
  *  Null: what runs is not known. */
 export type Team = { rig: Rig; known: boolean } | { rig: null; other?: Rig };
@@ -63,7 +63,8 @@ export function teamOf(entry: SpecEntry, state: OpenRigState | null): Team | nul
   if (entry.group === 'agent') return { rig: null };
   if (!state || state.daemon.state !== 'running') return null;
   const rigs = state.rigs.filter(isRunning), named = rigs.find(r => r.name === entry.name);
-  const own = named?.specPath === entry.path ? named : rigs.find(r => r.specPath === entry.path);
+  const from = (r: Rig) => r.specPath === entry.path || r.origin === entry.path;
+  const own = named && from(named) ? named : rigs.find(from);
   if (own) return { rig: own, known: true };
   if (!named) return { rig: null };
   return named.specPath === undefined ? { rig: named, known: false } : { rig: null, other: named };
