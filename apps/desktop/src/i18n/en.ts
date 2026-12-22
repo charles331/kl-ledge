@@ -176,7 +176,7 @@ export const en: Messages = {
       preview: 'Preview · rig.yaml', previewHint: 'Check to see the spec that will launch.',
       launched: (name) => `Rig “${name}” launched.`,
       where2: 'Where specs live', whereBuiltin: 'OpenRig library: shipped with OpenRig, read-only.', whereMine: 'My specs: the machine’s OpenRig library (rig specs add).', whereLedge: 'A spec Ledge composes is written to ~/.ledge/rigs/<name>/.',
-      errors: { daemon_stopped: 'Start the OpenRig daemon first.', cwd_missing: 'This folder does not exist on this machine.', spec_not_found: 'This spec is no longer in the library.', busy: 'Another OpenRig action is running on this machine.', not_installed: 'OpenRig is not installed on this machine.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old.' } as Record<string, string>,
+      errors: { daemon_stopped: 'Start the OpenRig daemon first.', cwd_missing: 'This folder does not exist on this machine.', spec_not_found: 'This spec is no longer in the library.', busy: 'Another OpenRig action is running on this machine.', not_installed: 'OpenRig is not installed on this machine.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old.', rig_exists_running: 'A team of this name is already running: choose another name.', rig_exists_stopped: 'A stopped team already has this name: resume it, or choose another name.', spec_changed: 'The file has changed since it was read. Check it again before launching.', launch_slow: 'OpenRig didn’t finish in time and may still be going on: wait for the team to show up, launch it under another name, or restart OpenRig if nothing comes.', openrig_too_old: 'This OpenRig is too old for this action: update it.', uncertain: 'The answer didn’t arrive: see whether the team is there before trying again.' } as Record<string, string>,
       loadingSpecs: 'Reading specs…', noSpecs: 'No rig spec on this machine.'
     },
     reseat: {
@@ -192,7 +192,7 @@ export const en: Messages = {
       done: (add, remove, links) => `${[add && `+${add}`, remove && `−${remove}`].filter(Boolean).join(' ')} ${pluralEn(add + remove, 'seat', 'seats')}${links ? `, ${links} ${pluralEn(links, 'link', 'links')}` : ''}.`,
       noLinks: 'This OpenRig cannot link seats added to a running rig (before 0.7): they have no delegation link.',
       snapshotNote: 'A snapshot follows, so a restart keeps the new size.',
-      errors: { rig_not_running: 'This rig is not running.', rig_root_unknown: 'This rig’s agents cannot be found: a seat cannot be copied.' } as Record<string, string>
+      errors: { rig_not_running: 'This rig is not running.', rig_root_unknown: 'This rig’s agents cannot be found: a seat cannot be copied.', no_fallback: 'No running seat can take over the open tasks: nothing changed.', openrig_too_old: 'This OpenRig can’t move tasks from one seat to another: update it to remove a seat.' } as Record<string, string>
     },
     seatSettings: {
       open: (role) => `${role} settings`, title: (role, rig) => `Settings of the seat ${role} · ${rig}`,
@@ -1824,6 +1824,71 @@ export const en: Messages = {
         backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again. Its open rows go back to Max.'],
         incomplete: 'Incomplete switch: the kernel is still running while the coordinator receives the requests.',
         seat: 'Ledge', seatRole: 'coordinator'
+      },
+      specActions: {
+        add: '+ New', duplicate: 'Duplicate…', launch: 'Launch…', align: 'Align…', more: 'More actions', remove: 'Remove…', cancel: 'Cancel',
+        other: 'OpenRig couldn’t do it. Nothing more was said.', needsOpenrig: 'OpenRig must be running on this machine.', refusedSpec: 'OpenRig refuses this spec: fix its errors first.',
+        name: 'Name', free: 'Free.', goesTo: 'The copy goes to', taken: 'This name is already taken.', reserved: 'This name is reserved for OpenRig and Ledge.',
+        errors: {
+          offline: 'This machine is offline: nothing was done.', outdated: 'This machine’s Ledge is too old.', busy: 'Another OpenRig action is running on this machine. Try again when it is over.',
+          daemon_stopped: 'OpenRig is stopped on this machine: start it first.', not_installed: 'OpenRig isn’t installed on this machine.', unknown_spec: 'This spec is no longer in the list.',
+          not_a_rig_spec: 'This file describes no team.', not_read: 'This spec’s folder isn’t answering. Nothing was done.', cancelled: 'The screen changed before the answer: look at the team before trying again.'
+        },
+        alignment: {
+          title: (rig) => `Align ${rig} with its spec`,
+          model: (who, model) => `${who} goes back to ${model}`, modelWhen: 'At its next resume. Nothing is interrupted.',
+          access: (who, access) => `${who} goes back to ${access} access`, accessDefault: (who) => `${who} goes back to the default access`,
+          accessWhen: (access) => `It runs in ${access}. At its next resume.`, accessWhenDefault: 'It runs with the default access. At its next resume.',
+          missing: (who) => `${who} joins the team`, missingWhen: (from) => `A new seat, copied from ${from}. The others go on.`,
+          missingCannot: 'Ledge adds a seat by copying another one of the same role, and this team has none.',
+          extra: (who) => `${who} leaves the team`, extraWhen: 'It stops, and its conversation with it. Its open tasks go to another seat.', working: 'It is working right now.',
+          extraOrder: (seat) => `OpenRig removes the last seat of a role first: here ${seat}.`, unread: 'Ledge couldn’t read all the team’s seats: it neither adds nor removes any.',
+          never: 'A seat too many or missing shows here too, never ticked in advance.', keep: 'To keep what is running, change the spec instead.',
+          origin: (rig) => `Ledge doesn’t know which file the team ${rig} comes from.`, confirm: 'It is this file:',
+          fallback: 'Who takes over their open tasks?', choose: 'Choose a seat…', toCoordinator: 'Their open tasks go to the coordinator.',
+          go: (n) => (n > 1 ? `Align ${n} differences` : n === 1 ? 'Align 1 difference' : 'Align'), going: 'In progress…', done: 'done',
+          aligned: 'The team is aligned.', rerouted: (n, to) => (n > 1 ? `${n} tasks went to ${to}.` : `1 task went to ${to}.`),
+          partly: (n) => (n > 1 ? `${n} differences were aligned before it stopped.` : '1 difference was aligned before it stopped.'),
+          errors: {
+            no_fallback: 'No running seat can take over the open tasks: nothing was removed.', openrig_too_old: 'This OpenRig can’t move tasks from one seat to another: update it to remove a seat.',
+            changed: 'The team has changed meanwhile. Close this window and look at its differences again.', uncertain: 'The answer didn’t arrive: look at the team before trying again.', not_added: 'OpenRig added no seat.'
+          }
+        },
+        copy: {
+          title: (name) => `Duplicate ${name}`, what: (file) => ['Copies ', file, ', the roles and their files. The original spec doesn’t change.'],
+          go: 'Duplicate', goOpen: (editor) => `Duplicate and open in ${editor}`, going: 'Copying…',
+          done: 'The copy is in', depends: 'It still depends on these paths, outside its folder:', keep: 'Keep them where they are, or change them in the copy.',
+          errors: {
+            exists: 'A spec or a folder already has this name on this machine.', invalid_name: 'OpenRig doesn’t accept this name for a spec.', unreadable: 'Ledge can’t read this spec: it can’t be copied.',
+            link: 'Its folder holds a link or a special file: Ledge doesn’t copy it.', too_large: 'Its folder is too big: 5 MB and 500 files at most.', needs_files: 'It uses files that sit beside it in the library: Ledge can’t tell which ones to copy.',
+            uncertain: 'The answer didn’t arrive: the copy may be there, look at the list before trying again.', failed: 'The copy didn’t complete. Nothing was kept.'
+          }
+        },
+        fresh: {
+          title: 'New spec', how: 'How to start', from: 'Start from a spec', fromText: 'You choose the spec to copy, then open it in your editor.', which: 'Spec to copy', none: 'No spec to copy on this machine.',
+          small: 'Start from a small team', smallText: (members) => (members ? `OpenRig’s starter spec, to be completed: ${members}.` : 'OpenRig’s starter spec, to be completed.'),
+          ask: 'Describe the team to Ledge', askText: 'The coordinator proposes a team in its thread. Nothing starts without your agreement.', want: 'What you want',
+          go: 'Create', send: 'Send to Ledge', sending: 'Sending…', sent: 'Ledge is preparing a team in its thread.',
+          errors: {
+            no_operator: 'No coordinator receives requests on this machine.', openrig_stopped: 'OpenRig is stopped on this machine: start it first.', unreachable: 'OpenRig isn’t answering. The request didn’t go.',
+            uncertain: 'The request may have gone: look at Ledge’s thread before sending it again.', refused: 'OpenRig refused the request.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old.'
+          }
+        },
+        start: {
+          title: (name) => `Launch ${name}`, running: (rig, machine) => `${rig} is already running on ${machine}.`, see: 'See the rig',
+          stopped: (rig, machine) => `The team ${rig} already exists on ${machine}, stopped.`, resume: 'Resume this team', resuming: 'Resuming…',
+          copyName: 'Launch a copy under the name', name: 'Name', folder: 'Folder', seats: (n, parts) => `${n > 1 ? `${n} seats` : `${n} seat`}: ${parts}.`,
+          folders: (n) => `Its members have ${n} different folders: a launch from Ledge puts them all in this one.`, checkAgain: 'Check again'
+        },
+        removal: {
+          title: (name) => `Remove ${name}?`, leaves: 'The spec leaves OpenRig’s library, which deletes its file. Ledge keeps its text in',
+          stays: 'The rest of its folder stays, and its name stays taken:', runs: (rig) => `The rig ${rig} runs with it: it goes on.`, noRig: 'No rig runs with it.',
+          go: 'Remove', going: 'Removing…', done: 'The spec is removed. Its text is in', mayStill: 'OpenRig didn’t answer in time and may still delete the file. A copy of the text is in',
+          errors: {
+            not_yours: 'This spec isn’t in your specs folder: Ledge doesn’t remove it.', not_listed: 'OpenRig doesn’t know this spec: it has nothing to remove.', changed: 'The file has changed meanwhile: read the spec again before removing it.',
+            uncertain: 'The answer didn’t arrive: look at the list before trying again.', failed: 'The spec couldn’t be removed.'
+          }
+        }
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
       specs: {

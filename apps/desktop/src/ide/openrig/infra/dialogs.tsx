@@ -5,6 +5,7 @@ import type { OpenRigLogText } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
+import { cls } from '../../../shell/cls';
 import { Modal } from '../../../shell/Modal';
 import { trapTab } from '../../../shell/trapTab';
 import { Seg } from '../../../openrig/roles/bits';
@@ -14,18 +15,20 @@ import '../../../styles/openrig-roles.css';
 /** « Journal » and « Copier le rapport » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-journal`, `infra-rapport`). */
 
 /** Where a dialog opens. */
-interface Frame {
+export interface Frame {
   /** The document it opens in (a detached window has its own). */ doc: Document;
   /** Its screen is no longer on show: closing leaves the focus to what came in front. */ keepFocus(): boolean;
 }
 
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
- *  inside the dialog never runs (nothing needs one). */
-function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: string; onClose(): void; children: ReactNode }): JSX.Element {
+ *  inside the dialog never runs. `onGo`: what Ctrl Enter does. */
+export function Dialog({ title, doc, keepFocus, onClose, onGo, className, children }: Frame & { title: string; onClose(): void; onGo?: (() => void) | null; className?: string; children: ReactNode }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const go = useRef(onGo);
+  go.current = onGo;
   // On the window, before anything below it: the focus can leave the dialog (a right click on the backdrop) and the keys still are its.
   useLayoutEffect(() => {
     const view = doc.defaultView!;
@@ -35,11 +38,12 @@ function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: s
       // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
       if (e.key === 'Escape') { e.preventDefault(); close.current(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && go.current) { e.preventDefault(); go.current(); }
     };
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);
   }, [doc]);
-  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className={cls('inf-dialog', className)}>{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */

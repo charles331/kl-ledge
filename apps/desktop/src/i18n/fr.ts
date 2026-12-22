@@ -203,7 +203,7 @@ export const fr = {
       preview: 'Aperçu · rig.yaml', previewHint: 'Vérifiez pour voir la spec qui sera lancée.',
       launched: (name: string) => `Rig « ${name} » lancé.`,
       where2: 'Où vivent les specs', whereBuiltin: 'Bibliothèque OpenRig : livrée avec OpenRig, en lecture seule.', whereMine: 'Mes specs : la bibliothèque OpenRig de la machine (rig specs add).', whereLedge: 'Une spec composée par Ledge est écrite dans ~/.ledge/rigs/<nom>/.',
-      errors: { daemon_stopped: 'Démarrez le daemon OpenRig d’abord.', cwd_missing: 'Ce dossier n’existe pas sur cette machine.', spec_not_found: 'Cette spec n’est plus dans la bibliothèque.', busy: 'Une autre action OpenRig est en cours sur cette machine.', not_installed: 'OpenRig n’est pas installé sur cette machine.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.' } as Record<string, string>,
+      errors: { daemon_stopped: 'Démarrez le daemon OpenRig d’abord.', cwd_missing: 'Ce dossier n’existe pas sur cette machine.', spec_not_found: 'Cette spec n’est plus dans la bibliothèque.', busy: 'Une autre action OpenRig est en cours sur cette machine.', not_installed: 'OpenRig n’est pas installé sur cette machine.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.', rig_exists_running: 'Une équipe de ce nom tourne déjà : choisis un autre nom.', rig_exists_stopped: 'Une équipe arrêtée porte déjà ce nom : reprends-la, ou choisis un autre nom.', spec_changed: 'Le fichier a changé depuis sa lecture. Revérifie-le avant de lancer.', launch_slow: 'OpenRig n’a pas fini à temps et continue peut-être : attends que l’équipe apparaisse, lance-la sous un autre nom, ou redémarre OpenRig si rien ne vient.', openrig_too_old: 'Cet OpenRig est trop ancien pour cette action : mets-le à jour.', uncertain: 'La réponse n’est pas arrivée : regarde si l’équipe est là avant de recommencer.' } as Record<string, string>,
       loadingSpecs: 'Lecture des specs…', noSpecs: 'Aucune spec de rig sur cette machine.'
     },
     reseat: {
@@ -219,7 +219,7 @@ export const fr = {
       done: (add: number, remove: number, links: number) => `${[add && `+${add}`, remove && `−${remove}`].filter(Boolean).join(' ')} ${add + remove > 1 ? 'sièges' : 'siège'}${links ? `, ${links} ${links > 1 ? 'liens' : 'lien'}` : ''}.`,
       noLinks: 'Cet OpenRig ne sait pas lier des sièges ajoutés à un rig en marche (avant 0.7) : ils n’ont pas de lien de délégation.',
       snapshotNote: 'Un snapshot suit, pour qu’un redémarrage garde la nouvelle taille.',
-      errors: { rig_not_running: 'Ce rig ne tourne pas.', rig_root_unknown: 'Les agents de ce rig sont introuvables : impossible de copier un siège.' } as Record<string, string>
+      errors: { rig_not_running: 'Ce rig ne tourne pas.', rig_root_unknown: 'Les agents de ce rig sont introuvables : impossible de copier un siège.', no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a changé.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.' } as Record<string, string>
     },
     seatSettings: {
       open: (role: string) => `Réglages de ${role}`, title: (role: string, rig: string) => `Réglages du siège ${role} · ${rig}`,
@@ -2008,6 +2008,73 @@ export const fr = {
           what: 'Ce qui serait lancé', seats: 'Sièges', groups: 'Groupes', folder: 'Dossier', know: 'À savoir', runs: 'ce rig tourne déjà',
           folders: (n: number) => `ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci`,
           why: { failed: 'OpenRig n’a pas donné de réponse lisible.', timeout: 'OpenRig n’a pas répondu à temps.', spec_not_found: 'Cette spec n’est plus dans la liste.', unknown_spec: 'Cette spec n’est plus dans la liste.', spec_changed: 'Le fichier a changé entre-temps.', cwd_missing: 'Le dossier de l’équipe n’existe pas sur cette machine.', bad_name: 'Son nom ne peut pas être celui d’une équipe.' } as Record<string, string>
+        }
+      },
+      /** #164: the windows of « Spécifications » (docs/mockups/ledge-openrig-screens-complete.html, `spec-aligner`, `-dupliquer`, `-nouvelle`,
+       *  `-lancer`, `-retirer`). `errors`: by the code the machine answers; `other`: a code that nothing here knows. */
+      specActions: {
+        add: '+ Nouvelle', duplicate: 'Dupliquer…', launch: 'Lancer…', align: 'Aligner…', more: 'Autres actions', remove: 'Retirer…', cancel: 'Annuler',
+        other: 'OpenRig n’a pas pu le faire. Rien d’autre n’a été dit.', needsOpenrig: 'OpenRig doit tourner sur cette machine.', refusedSpec: 'OpenRig refuse cette spec : corrige d’abord ses erreurs.',
+        name: 'Nom', free: 'Libre.', goesTo: 'La copie va dans', taken: 'Ce nom est déjà pris.', reserved: 'Ce nom est réservé à OpenRig et à Ledge.',
+        errors: {
+          offline: 'Cette machine est hors ligne : rien n’a été fait.', outdated: 'Le Ledge de cette machine est trop ancien.', busy: 'Une autre action OpenRig est en cours sur cette machine. Réessaie quand elle est finie.',
+          daemon_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', not_installed: 'OpenRig n’est pas installé sur cette machine.', unknown_spec: 'Cette spec n’est plus dans la liste.',
+          not_a_rig_spec: 'Ce fichier ne décrit aucune équipe.', not_read: 'Le dossier de cette spec ne répond pas. Rien n’a été fait.', cancelled: 'L’écran a changé avant la réponse : regarde l’équipe avant de recommencer.'
+        } as Record<string, string>,
+        alignment: {
+          title: (rig: string) => `Aligner ${rig} sur sa spec`,
+          model: (who: string, model: string) => `${who} repasse sur ${model}`, modelWhen: 'À sa prochaine reprise. Rien n’est interrompu.',
+          access: (who: string, access: string) => `${who} repasse en accès ${access}`, accessDefault: (who: string) => `${who} reprend l’accès par défaut`,
+          accessWhen: (access: string) => `Il tourne en ${access}. À sa prochaine reprise.`, accessWhenDefault: 'Il tourne avec l’accès par défaut. À sa prochaine reprise.',
+          missing: (who: string) => `${who} rejoint l’équipe`, missingWhen: (from: string) => `Un siège neuf, copié de ${from}. Les autres continuent.`,
+          missingCannot: 'Ledge ajoute un siège en copiant un autre du même rôle, et cette équipe n’en a aucun.',
+          extra: (who: string) => `${who} quitte l’équipe`, extraWhen: 'Il s’arrête et sa conversation avec lui. Ses tâches ouvertes changent de siège.', working: 'Il travaille en ce moment.',
+          extraOrder: (seat: string) => `OpenRig retire d’abord le dernier siège d’un rôle : ici ${seat}.`, unread: 'Ledge n’a pas pu lire tous les sièges de l’équipe : il n’en ajoute ni n’en retire.',
+          never: 'Un siège en trop ou absent apparaît aussi ici, jamais coché d’avance.', keep: 'Pour garder ce qui tourne, modifie plutôt la spec.',
+          origin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}.`, confirm: 'C’est bien ce fichier :',
+          fallback: 'Qui reprend leurs tâches ouvertes ?', choose: 'Choisir un siège…', toCoordinator: 'Leurs tâches ouvertes passent au coordinateur.',
+          go: (n: number) => (n > 1 ? `Aligner ${n} écarts` : n === 1 ? 'Aligner 1 écart' : 'Aligner'), going: 'En cours…', done: 'fait',
+          aligned: 'L’équipe est alignée.', rerouted: (n: number, to: string) => (n > 1 ? `${n} tâches sont passées à ${to}.` : `1 tâche est passée à ${to}.`),
+          partly: (n: number) => (n > 1 ? `${n} écarts ont été alignés avant l’arrêt.` : '1 écart a été aligné avant l’arrêt.'),
+          errors: {
+            no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a été retiré.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.',
+            changed: 'L’équipe a changé entre-temps. Ferme cette fenêtre et regarde à nouveau ses écarts.', uncertain: 'La réponse n’est pas arrivée : regarde l’équipe avant de recommencer.', not_added: 'OpenRig n’a ajouté aucun siège.'
+          } as Record<string, string>
+        },
+        copy: {
+          title: (name: string) => `Dupliquer ${name}`, /** Text and code alternating (odd parts are code). */ what: (file: string): readonly string[] => ['Copie ', file, ', les rôles et leurs fichiers. La spec d’origine ne change pas.'],
+          go: 'Dupliquer', goOpen: (editor: string) => `Dupliquer et ouvrir dans ${editor}`, going: 'Copie en cours…',
+          done: 'La copie est dans', depends: 'Elle dépend encore de ces chemins, hors de son dossier :', keep: 'Garde-les en place, ou change-les dans la copie.',
+          errors: {
+            exists: 'Une spec ou un dossier porte déjà ce nom sur cette machine.', invalid_name: 'OpenRig n’accepte pas ce nom pour une spec.', unreadable: 'Ledge ne peut pas lire cette spec : elle ne peut pas être copiée.',
+            link: 'Son dossier contient un lien ou un fichier spécial : Ledge ne le copie pas.', too_large: 'Son dossier est trop gros : 5 Mo et 500 fichiers au plus.', needs_files: 'Elle utilise des fichiers posés à côté d’elle dans la bibliothèque : Ledge ne sait pas lesquels copier.',
+            uncertain: 'La réponse n’est pas arrivée : la copie est peut-être faite, regarde la liste avant de recommencer.', failed: 'La copie n’a pas abouti. Rien n’a été gardé.'
+          } as Record<string, string>
+        },
+        fresh: {
+          title: 'Nouvelle spec', how: 'Comment commencer', from: 'Partir d’une spec', fromText: 'Tu choisis la spec à copier, puis tu l’ouvres dans ton éditeur.', which: 'Spec à copier', none: 'Aucune spec à copier sur cette machine.',
+          small: 'Partir d’une petite équipe', smallText: (members: string) => (members ? `La spec starter d’OpenRig, à compléter : ${members}.` : 'La spec starter d’OpenRig, à compléter.'),
+          ask: 'Décrire l’équipe à Ledge', askText: 'Le coordinateur propose une équipe dans son fil. Rien ne démarre sans ton accord.', want: 'Ce que tu veux',
+          go: 'Créer', send: 'Envoyer à Ledge', sending: 'Envoi…', sent: 'Ledge prépare une équipe dans son fil.',
+          errors: {
+            no_operator: 'Aucun coordinateur ne reçoit les demandes sur cette machine.', openrig_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', unreachable: 'OpenRig ne répond pas. La demande n’est pas partie.',
+            uncertain: 'La demande est peut-être partie : regarde le fil de Ledge avant de la renvoyer.', refused: 'OpenRig a refusé la demande.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.'
+          } as Record<string, string>
+        },
+        start: {
+          title: (name: string) => `Lancer ${name}`, running: (rig: string, machine: string) => `${rig} tourne déjà sur ${machine}.`, see: 'Voir le rig',
+          stopped: (rig: string, machine: string) => `L’équipe ${rig} existe déjà sur ${machine}, arrêtée.`, resume: 'Reprendre cette équipe', resuming: 'Reprise en cours…',
+          copyName: 'Lancer une copie sous le nom', name: 'Nom', folder: 'Dossier', seats: (n: number, parts: string) => `${n > 1 ? `${n} sièges` : `${n} siège`} : ${parts}.`,
+          folders: (n: number) => `Ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci.`, checkAgain: 'Revérifier'
+        },
+        removal: {
+          title: (name: string) => `Retirer ${name} ?`, leaves: 'La spec quitte la bibliothèque d’OpenRig, qui supprime son fichier. Ledge en garde le texte dans',
+          stays: 'Le reste de son dossier ne bouge pas, et son nom reste pris :', runs: (rig: string) => `Le rig ${rig} tourne avec elle : il continue.`, noRig: 'Aucun rig ne tourne avec elle.',
+          go: 'Retirer', going: 'Retrait en cours…', done: 'La spec est retirée. Son texte est dans', mayStill: 'OpenRig n’a pas répondu à temps et peut encore supprimer le fichier. Une copie du texte est dans',
+          errors: {
+            not_yours: 'Cette spec n’est pas dans ton dossier de specs : Ledge ne la retire pas.', not_listed: 'OpenRig ne connaît pas cette spec : il n’a rien à retirer.', changed: 'Le fichier a changé entre-temps : relis la spec avant de la retirer.',
+            uncertain: 'La réponse n’est pas arrivée : regarde la liste avant de recommencer.', failed: 'La spec n’a pas pu être retirée.'
+          } as Record<string, string>
         }
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */

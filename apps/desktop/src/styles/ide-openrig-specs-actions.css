@@ -1,0 +1,42 @@
+/* The windows of OpenRig › Spécifications (#164; docs/mockups/ledge-openrig-screens-complete.html: .dlg, .f, .o, .conf), over the dialogs of
+   ide-openrig-infra.css. Loaded with the IDE. */
+.modal.spd { width: min(560px, calc(100vw - 32px)); }
+.spd .inf-dlg { padding: 10px 18px 0; line-height: 19px; }
+/* The buttons stay in sight when the options make the window scroll. */
+.spd .inf-dlg-f { position: sticky; bottom: 0; padding-bottom: 12px; background: var(--popover); }
+.spd .inf-dlg > p, .spd-all > p { overflow-wrap: anywhere; }
+.spd .inf-dlg p:not(.inf-refused, .spd-note) { color: var(--foreground); }
+.spd .spd-note { font-size: 12px; line-height: 17px; }
+.spd code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 12px/18px 'Geist Mono', monospace; overflow-wrap: anywhere; }
+/* What the window asks, held as one while its action runs. */
+.spd-all { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.spd-f { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-weight: 500; }
+.spd-f small { min-height: 18px; font-size: 12px; font-weight: 400; line-height: 18px; color: var(--muted-foreground); }
+.spd-f small.bad { color: var(--danger-text); }
+.spd-f :is(input, textarea, select), .spd-o select { width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--well); color: var(--foreground); font: inherit; font-weight: 400; }
+.spd-f textarea { resize: vertical; }
+.spd :is(select option, select optgroup) { background: var(--card); }
+.spd-f [aria-invalid=true] { border-color: var(--destructive); }
+.spd-os { display: flex; flex-direction: column; gap: 12px; }
+.spd-o { border: 1px solid var(--input); border-radius: 9px; }
+.spd-o:has(:checked) { border-color: var(--muted-foreground); background: var(--card); }
+.spd-o > label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 9px; padding: 9px 11px; cursor: pointer; }
+.spd-o > label:has(:disabled) { cursor: default; }
+.spd-o > label:has(:disabled) > span { color: var(--muted-foreground); }
+.spd-o small { grid-column: 2; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.spd-o > :is(select, p) { width: calc(100% - 47px); margin: 0 11px 10px 36px; }
+.spd :is(input[type=radio], input[type=checkbox]) { margin: 3px 0 0; accent-color: var(--primary); }
+.spd-conf { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; }
+.spd-conf b { font-weight: 600; }
+.spd-conf label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 9px; cursor: pointer; }
+.spd-conf .ledge-btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; }
+.spd-cmd { align-self: flex-start; }
+.spd-paths { display: flex; flex-direction: column; gap: 5px; margin: 0; padding-left: 18px; }
+.spd .ide-rl.spd-more { gap: 10px; padding: 10px 0 0; }
+.spd-plan { padding: 9px 12px; border: 1px solid var(--input); border-radius: 10px; overflow-wrap: anywhere; }
+.spd-plan.bad { border-color: var(--destructive); }
+.spd-plan b { font-weight: 600; }
+.spd-plan ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted-foreground); }
+.spd .ledge-btn.spd-stop { color: var(--danger-text) !important; }
+.spd-more { position: relative; }
+.session-menu.spd-menu { left: auto; right: 0; width: max-content; min-width: 120px; }
