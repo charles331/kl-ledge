@@ -48,8 +48,26 @@ l'interface WSL. Tout `docker compose up` / `docker network create` déclare un 
 ## Commandes qui n'arrêtent pas l'utilisateur
 
 Commandes simples, une à la fois : `rig` tel quel (sans pipe ni `$VARIABLE`), fichiers écrits avec l'outil
-d'écriture et non par heredoc, tests via la commande du projet (`pnpm test`, `pnpm --filter <app> test`). Une
-demande de permission bloquée est un travail incomplet : nommer la décision manquante et garder la ligne.
+d'écriture et non par heredoc, tests via la commande du projet (`pnpm test`, `pnpm --filter <app> test`).
+
+Quand le harnais refuse ou retient une action qui demande l'accord de l'utilisateur (mode auto qui refuse, règle
+deny, hook, invite de permission refusée), ne finis pas ton tour en le disant seulement dans ton panneau :
+l'utilisateur ne le regarde pas. Demande-lui l'accord sur la queue, pour que Ledge le montre comme « Autorisation »
+dans « À toi », sur la carte de ta ligne :
+1. Écris avec l'outil d'écriture, dans ton dossier temporaire, le texte de la demande : l'action exacte refusée
+   (commande complète et cible), pourquoi elle est nécessaire, ce que tu feras après l'accord. Puis le fichier de
+   questions, une seule question d'id `permission` :
+   `[{"id":"permission","question":"<action exacte> ?","options":[{"id":"oui","label":"Oui, autorisé"},{"id":"non","label":"Non"}]}]`
+2. `rig queue create --destination ledge@external --tags runner-permission --summary "<action exacte>" --body-file <texte> --human-questions-file <questions> --evidence-ref <issue, PR ou fichier concerné>`
+   (jamais `--alert`). Ledge accroche la demande à ta ligne réclamée ou en cours.
+3. `rig queue block <ta ligne> --on <id de la demande> --continuation "<ce que tu feras après la réponse>"`, puis
+   finis ton tour. La réponse te réveille : lis-la (`rig queue show <id de la demande> --full`) ; sur « oui », refais
+   l'action une fois ; sur « non », ne la fais pas et continue le reste. Si le harnais la refuse encore, envoie-lui
+   une nouvelle demande de même forme qui le dit et donne la commande exacte à lancer lui-même.
+
+Si un moyen déjà permis fait le travail (la commande simple au lieu d'un pipe, la commande du projet, l'outil de
+lecture), utilise-le : pas de demande. Mais une action refusée ne se refait jamais par un autre outil, un script, un
+wrapper ou un sous-agent : c'est ce que la règle du mode auto interdit, et c'est l'accord de l'utilisateur qu'il faut.
 
 ## Rendre compte
 

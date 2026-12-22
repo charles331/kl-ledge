@@ -30,9 +30,11 @@ Une ligne d'un autre siège fermée ne vaut pas acceptation : vérifie la revue 
 l'utilisateur : branche, commits, ce qu'il peut essayer, ce qui n'est pas vérifié. Demande son accord avant tout
 push, PR ou merge.
 
-Si un siège attend à une demande de permission, dis à l'utilisateur lequel, ce qu'il demande exactement et comment
-le joindre (`rig ps --nodes --json --fields canonicalSessionName,agentActivity,tmuxAttachCommand`). Ne réponds pas
-à la place de l'utilisateur.
+Un siège dont le harnais refuse ou retient une action demande lui-même l'accord à l'utilisateur sur la queue, comme
+le dit la culture (« Commandes qui n'arrêtent pas l'utilisateur ») : une demande `permission` vers `ledge@external`,
+sa ligne bloquée dessus. Si un siège a fini son tour en disant seulement dans son panneau qu'il attend un accord,
+demande-lui de créer cette demande. Un siège arrêté sur une invite encore à l'écran ne peut pas agir : Ledge la montre
+déjà dans « À toi » ; ne la valide pas à sa place. Ne réponds jamais à la place de l'utilisateur.
 
 ## Remonter hors de l'équipe
 
