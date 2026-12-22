@@ -78,6 +78,9 @@ export const BOARD_CARDS: BoardCard[] = [
   card('l7', { mission: 'ledge-258', column: 'waiting', kind: 'unclaimed', title: 'Captures du site', since: ago(8), holder: { seat: 'design@ledge-dev' }, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } }),
   card('l4', { mission: 'ledge-258', column: 'waiting', kind: 'held', title: 'Migration des jetons de couleur', since: ago(6), holder: { seat: 'review@ledge-dev', activity: 'idle' },
     waitsOn: { kind: 'wake', text: 'la CI', at: new Date(Date.now() + 24 * 60_000).toISOString() } }),
+  // #217: a task no mission holds, and one whose agent has not resumed since the person answered.
+  card('t1', { loose: true, title: 'Relire le format du fichier CSV', since: ago(2), holder: { seat: 'qa@ledge-dev', activity: 'running' } }),
+  card('s1', { mission: 'csv-dates', column: 'waiting', kind: 'blocked', title: 'Nom du fichier exporté', since: ago(1), holder: { seat: 'design@ledge-dev', activity: 'idle' }, sent: { at: ago(1), seat: 'design@ledge-dev', what: 'answered' } }),
   card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: ago(60 * 22), holder: { seat: 'review@ledge-dev' } }),
   card('l8', { mission: 'ledge-258', column: 'delivered', kind: 'canceled', title: 'Ancien thème clair', since: ago(60 * 23), holder: { seat: 'dev@ledge-dev' }, waitsOn: { kind: 'row', text: 'remplacé par le DS', qitemId: 'l8' } })
 ];

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
-import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage } from '@ledge/protocol';
+import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage, Session } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
@@ -22,18 +22,18 @@ function fake() {
   return {
     client, sent, emit, last,
     of: (type: string) => sent.filter(m => m.type === type) as unknown as Array<Record<string, unknown>>,
-    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string; archiveAfterMs?: number } = {}) => emit({
+    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string; archiveAfterMs?: number; missions?: Array<{ id: string; title: string }> } = {}) => emit({
       type: 'openrig.boardChanged', ...(o.requestId === undefined ? { requestId: last('openrig.board')!.requestId } : {}), machineId: 'local',
       openrig: o.openrig ?? 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: new Date(Date.now() - 4000).toISOString(), ...o.gate },
       coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
-      missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards, ...(o.archiveAfterMs !== undefined ? { archiveAfterMs: o.archiveAfterMs } : {})
+      missions: o.missions ?? [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards, ...(o.archiveAfterMs !== undefined ? { archiveAfterMs: o.archiveAfterMs } : {})
     } as ServerMessage),
     /** The answer to the last `openrig.archive`. */
     archived: (o: Record<string, unknown>) => emit({ type: 'openrig.archived', requestId: last('openrig.archive')!.requestId, machineId: 'local', cards: [], ...o } as ServerMessage)
   };
 }
 const machine = (o: Record<string, unknown> = {}) => ({ id: 'local', label: 'Laptop', ready: true, status: 'open', recents: [], sessions: [], launcher: null,
-  daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigBoard: true }, ...o }) as unknown as MachineState;
+  daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigBoard: true, openrigTasks: true }, ...o }) as unknown as MachineState;
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: ago(4), title: `Titre ${id}`, asks: [], updates: 0, holder: { seat: 'dev@ledge-dev', activity: 'running' }, ...o });
 const ask = (id: string, o: Partial<HumanAsk> = {}): HumanAsk => ({
@@ -49,18 +49,20 @@ const BLOCKED = card('h2', { column: 'waiting', kind: 'blocked', title: 'Tests M
 const HELD = card('l4', { column: 'waiting', kind: 'held', title: 'Jetons', waitsOn: { kind: 'wake', text: 'la CI', at: '2026-12-21T14:30:00.000Z' } });
 const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut de ligne' });
 
-function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn> } = {}) {
+function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn>; sessions?: Session[] } = {}) {
   const f = fake(), dispatch = vi.fn();
   const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
   const view = (asks: HumanAsk[]) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
-    sessions={[]} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
+    sessions={o.sessions ?? []} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
   const r = render(view(o.asks ?? []));
   /** The person's asks as a later `openrig.asksChanged` gives them. */
   const asksNow = (asks: HumanAsk[]) => act(() => { r.rerender(view(asks)); });
   return { f, dispatch, answer, r, asksNow };
 }
 const region = () => screen.getByRole('region', { name: 'Missions' });
-const cardOf = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
+/** A card opens by its « Détails » button, stretched over it; the card itself is what holds its texts. */
+const hitOf = (title: string) => screen.getByRole('button', { name: new RegExp(`^Détails : .*${title}`) });
+const cardOf = (title: string) => hitOf(title).closest<HTMLElement>('.kc')!;
 
 describe('the Missions board', () => {
   it('is the first section of the sidebar\'s menu (#194), with the À toi count', () => {
@@ -79,16 +81,17 @@ describe('the Missions board', () => {
     expect(screen.getByRole('region', { name: 'Vue d’ensemble' })).toBeInTheDocument();
     expect(screen.queryByRole('grid')).toBeNull();
   });
-  it('four columns, the « Coordinateur » lane first, each card in its column; a waiting line only on a card that waits', () => {
+  it('four columns and no row per mission, each card in its column; a waiting line only on a card that waits (#217)', () => {
     const m = mount(); m.f.board([QUESTION, WORKING, STALLED, DONE]);
     const heads = screen.getAllByRole('columnheader').map(h => h.textContent);
     expect(heads.map(h => h?.replace(/\d.*$/, ''))).toEqual(['À toi', 'En attente', 'En cours', 'Livré']);
-    const lanes = screen.getAllByRole('rowheader').map(h => h.textContent ?? '');
-    expect(lanes[0]).toMatch(/^Coordinateur/);
-    expect(lanes[1]).toMatch(/^Hold · lot 1/);
+    expect(screen.queryByRole('rowheader')).toBeNull();
+    const cells = screen.getAllByRole('gridcell');
+    expect(cells.map(c => within(c).queryAllByRole('button').map(b => b.getAttribute('aria-label')))).toEqual([
+      ['Détails : Miniatures au premier scan'], ['Détails : Doc d’installation'], ['Détails : Bloc de code qui dépasse'], ['Détails : Saut de ligne']]);
     expect(cardOf('Miniatures au premier scan')).toHaveTextContent('Fusionner la PR #12 maintenant ?');
     expect(cardOf('Bloc de code qui dépasse').querySelector('.kc-w')).toBeNull();
-    expect(cardOf('Doc d’installation')).toHaveTextContent(/Personne n’y travaille/i);
+    expect(cardOf('Doc d’installation')).toHaveTextContent('dev-2 ne donne plus signe d’activité.');
   });
   it('the gateway pill is green only once the gate is ready; « non branchée » or « à redémarrer » leaves it neutral', () => {
     const m = mount();
@@ -100,17 +103,17 @@ describe('the Missions board', () => {
     m.f.board([WORKING]);
     expect(dot()).not.toHaveClass('off');
   });
-  it('a « lâchée » card is red', () => {
+  it('a card whose agent went silent says « Sans activité »', () => {
     const m = mount(); m.f.board([STALLED]);
     expect(cardOf('Doc d’installation')).toHaveClass('stalled');
-    expect(cardOf('Doc d’installation')).toHaveTextContent('Lâchée');
+    expect(cardOf('Doc d’installation')).toHaveTextContent('Sans activité');
   });
   it('« Masquer les livrées » hides the delivered cards', async () => {
     const m = mount(); m.f.board([WORKING, DONE]);
     expect(cardOf('Saut de ligne')).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map(h => h.textContent?.split(/\d/)[0])).toContain('Livré');
     await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
-    expect(screen.queryByRole('button', { name: /Saut de ligne/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Détails : Saut de ligne/ })).toBeNull();
     // The column goes with its cards, and comes back with the button off.
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
     expect(screen.queryByRole('columnheader', { name: /^Livré/ })).toBeNull();
@@ -119,16 +122,21 @@ describe('the Missions board', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(4);
     expect(cardOf('Saut de ligne')).toBeInTheDocument();
   });
-  it('« Masquer les livrées » is remembered for this machine, and a mission left with nothing to show loses its band', async () => {
-    const DONE_M = card('l7', { column: 'delivered', kind: 'delivered', title: 'Spec livrée', mission: 'site' });
-    const first = mount(); first.f.board([WORKING, DONE, DONE_M]);
-    expect(within(region()).getByText('site')).toBeInTheDocument();
+  it('« Masquer les livrées » is remembered for this machine', async () => {
+    const first = mount(); first.f.board([WORKING, DONE]);
     await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
-    expect(within(region()).queryByText('site')).toBeNull();
     first.r.unmount();
-    const again = mount(); again.f.board([WORKING, DONE, DONE_M]);
+    const again = mount(); again.f.board([WORKING, DONE]);
     expect(screen.getByRole('button', { name: 'Masquer les livrées' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+  });
+  it('the strip, the search, « Archives » and « + Nouvelle demande » stay; the search finds a card by its mission\'s title', async () => {
+    const m = mount(); m.f.board([WORKING, STALLED]);
+    expect(screen.getByText(/^Passerelle Ledge · relay \(pull\)/)).toBeInTheDocument();
+    for (const name of ['Masquer les livrées', 'Archives', '+ Nouvelle demande']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox'), 'hold · lot');
+    expect(cardOf('Bloc de code qui dépasse')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Détails : Doc d’installation/ })).toBeNull();
   });
   it('the machine offline: the last board stays, marked « hors ligne »', () => {
     const m = mount(); m.f.board([WORKING]);
@@ -150,10 +158,148 @@ describe('the Missions board', () => {
   });
 });
 
+describe('a card (#217; docs/mockups/ledge-missions-answer.html)', () => {
+  const session = (id: string, seat: string, machineId?: string) => ({ id, name: seat, tool: 'claude', cwd: '/w', title: seat, tmuxSession: seat, rig: { seat }, state: 'idle', helpers: [], startedAt: ago(9), lastActivityAt: ago(1), source: 'openrig', ...(machineId ? { machineId } : {}) }) as unknown as Session;
+  it('a waiting card\'s agent opens its session on this machine, not the panel', async () => {
+    const m = mount({ sessions: [session('far', 'review@hold-dev', 'nas'), session('here', 'review@hold-dev')] });
+    m.f.board([QUESTION]);
+    const jump = within(cardOf('Miniatures')).getByRole('button', { name: 'Ouvrir la session de review' });
+    expect(jump.closest('button button')).toBeNull();
+    await userEvent.click(jump);
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'open', id: 'here' });
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+  it('without a session Ledge knows, or on a card that moves, the agent is plain text', () => {
+    const m = mount({ sessions: [session('dev', 'dev@ledge-dev'), session('far', 'review@hold-dev', 'nas')] });
+    m.f.board([QUESTION, WORKING]);
+    expect(screen.queryByRole('button', { name: /^Ouvrir la session/ })).toBeNull();
+    expect(cardOf('Miniatures')).toHaveTextContent('review · t’attend');
+    expect(cardOf('Bloc de code')).toHaveTextContent('dev · travaille');
+  });
+  it('says what was sent, while the agent has not resumed', () => {
+    const m = mount();
+    const all = [['answered', 'Réponse envoyée'], ['allowed', 'Autorisé une fois'], ['refused', 'Refusé'], ['woken', 'Réveil envoyé'], ['lifted', 'Attente levée']] as const;
+    m.f.board(all.map(([what]) => card(what, { column: 'waiting', kind: 'blocked', sent: { at: ago(1), seat: 'dev@ledge-dev', what } })));
+    for (const [what, label] of all) {
+      expect(cardOf(`Titre ${what}`).querySelector('.kc-sl')).toHaveTextContent(new RegExp(`^${label}`));
+      expect(cardOf(`Titre ${what}`)).toHaveTextContent('En attente de la reprise de dev.');
+      expect(cardOf(`Titre ${what}`)).toHaveTextContent('dev · en attente');
+    }
+  });
+  it('a row nobody took says « À prendre »', () => {
+    const m = mount(); m.f.board([card('u', { column: 'waiting', kind: 'unclaimed', waitsOn: { kind: 'nobody', text: 'x' } })]);
+    expect(cardOf('Titre u')).toHaveTextContent('À prendre');
+    expect(cardOf('Titre u')).toHaveTextContent('dev n’a pas encore commencé.');
+  });
+});
+
+describe('a task without a mission (#217)', () => {
+  const LOOSE = card('t1', { title: 'Relire le format du fichier CSV', loose: true, holder: { seat: 'qa@ledge-dev', activity: 'running' } });
+  const OTHER = card('t2', { title: 'Nom du fichier exporté', loose: true });
+  const badge = (title = 'Relire le format') => within(cardOf(title)).getByRole('button', { name: /^Sans mission/ });
+  const select = () => screen.getByRole('combobox', { name: 'Mission' });
+  const submit = () => screen.getByRole('button', { name: 'Rattacher' });
+  const answered = (m: ReturnType<typeof mount>, o: Record<string, unknown>) => {
+    m.f.emit({ type: 'openrig.attached', requestId: m.f.last('openrig.attach')!.requestId, machineId: 'local', ...o } as ServerMessage);
+    return act(async () => {});
+  };
+  const opened = async () => { const m = mount(); m.f.board([LOOSE, WORKING]); await userEvent.click(badge()); return m; };
+
+  it('« Sans mission » opens the choice in the card, not the panel, with nothing chosen', async () => {
+    await opened();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(badge()).toHaveAttribute('aria-expanded', 'true');
+    expect(cardOf('Relire le format')).toContainElement(select());
+    expect(select()).toHaveValue('');
+    expect(select()).toHaveFocus();
+    expect(within(select()).getAllByRole('option').map(o => o.textContent)).toEqual(['Choisir une mission…', 'Hold · lot 1', 'Nouvelle mission']);
+    expect(cardOf('Relire le format')).toHaveTextContent('Définitif : OpenRig ne permet pas de le retirer.');
+    expect(within(cardOf('Bloc de code')).queryByText(/Sans mission/)).toBeNull();
+  });
+  it('« Rattacher » with nothing chosen sends nothing', async () => {
+    const m = await opened();
+    await userEvent.click(submit());
+    expect(m.f.of('openrig.attach')).toEqual([]);
+  });
+  it('« Annuler » and Escape close it, and the badge has the focus again', async () => {
+    await opened();
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+    expect(badge()).toHaveFocus();
+    await userEvent.click(badge());
+    const above = vi.fn(); window.addEventListener('keydown', above);
+    await userEvent.keyboard('{Escape}');
+    window.removeEventListener('keydown', above);
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+    expect(badge()).toHaveFocus();
+    expect(above).not.toHaveBeenCalled();
+  });
+  it('sends the mission chosen, buttons off meanwhile, then closes and leaves the card to the next board', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    await userEvent.click(submit());
+    expect(m.f.of('openrig.attach')).toEqual([expect.objectContaining({ machineId: 'local', qitemId: 't1', mission: 'hold-lot-1' })]);
+    expect(submit()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeDisabled();
+    await userEvent.click(submit());
+    expect(m.f.of('openrig.attach')).toHaveLength(1);
+    await answered(m, { ok: true, mission: 'hold-lot-1' });
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+    expect(badge()).toBeInTheDocument();
+    expect(region()).toHaveTextContent('Tâche rattachée à « Hold · lot 1 ».');
+  });
+  it('« Nouvelle mission » sends none', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'Nouvelle mission');
+    await userEvent.click(submit());
+    expect(m.f.last('openrig.attach')!.mission).toBeNull();
+    await answered(m, { ok: true, mission: 'ledge-relire' });
+    expect(region()).toHaveTextContent('Mission « Relire le format du fichier CSV » créée.');
+  });
+  it('a refusal says why, and the choice stays', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    for (const [error, text] of [['already', 'Cette tâche a déjà une mission.'], ['unreachable', 'Pas envoyé : OpenRig ne répond pas'], ['invalid', 'Pas envoyé : identifiant de mission invalide']]) {
+      await userEvent.click(submit());
+      await answered(m, { ok: false, error });
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      expect(select()).toHaveValue('hold-lot-1');
+      expect(submit()).toBeEnabled();
+    }
+  });
+  it('a board pushed meanwhile keeps the form and its choice, even when the card changes column', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    m.f.board([{ ...LOOSE, column: 'waiting', kind: 'stalled' }, WORKING]);
+    expect(select()).toHaveValue('hold-lot-1');
+    expect(select()).toHaveFocus();
+    // The mission chosen is over: back to « Choisir une mission… », never to another.
+    m.f.board([LOOSE], { missions: [{ id: 'other', title: 'Autre' }] });
+    expect(select()).toHaveValue('');
+    m.f.board([{ ...LOOSE, loose: undefined, mission: 'other' }], { missions: [{ id: 'other', title: 'Autre' }] });
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+    m.f.board([LOOSE]);
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+  });
+  it('one form at a time: another badge takes it over', async () => {
+    const m = mount(); m.f.board([OTHER, LOOSE]);
+    await userEvent.click(badge());
+    await userEvent.click(badge('Nom du fichier'));
+    expect(cardOf('Nom du fichier')).toContainElement(select());
+    expect(select()).toHaveFocus();
+    expect(badge()).toHaveAttribute('aria-expanded', 'false');
+  });
+  it('a machine that cannot attach: the badge is plain text', () => {
+    const m = mount({ machine: machine({ daemon: { version: '0.83.0', install: 'npm', systemd: true, openrigBoard: true } }) }); m.f.board([LOOSE]);
+    expect(within(cardOf('Relire le format')).getByText('Sans mission')).toBeInTheDocument();
+    expect(within(cardOf('Relire le format')).queryByRole('button', { name: /^Sans mission/ })).toBeNull();
+  });
+});
+
 describe('the drawer', () => {
   it('opening a card asks its detail; Fil, Preuves, Historique', async () => {
     const m = mount(); m.f.board([WORKING]);
-    await userEvent.click(cardOf('Bloc de code qui dépasse'));
+    await userEvent.click(hitOf('Bloc de code qui dépasse'));
     expect(m.f.of('openrig.card')).toEqual([expect.objectContaining({ id: 'l2', machineId: 'local' })]);
     const req = m.f.last('openrig.card')!;
     m.f.emit({ type: 'openrig.cardDetail', requestId: req.requestId, machineId: 'local', id: 'l2',
@@ -171,7 +317,7 @@ describe('the drawer', () => {
   });
   it('the reply modes follow replyModes; « Répondre » sends openrig.answer, the others openrig.note', async () => {
     const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION, WORKING]);
-    await userEvent.click(cardOf('Miniatures au premier scan'));
+    await userEvent.click(hitOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     const modes = within(drawer).getByRole('group', { name: 'Répondre' });
     expect(within(modes).getAllByRole('radio').map(b => b.textContent)).toEqual(['Répondre', 'Commenter', 'Dire maintenant', 'Relancer']);
@@ -186,14 +332,14 @@ describe('the drawer', () => {
   });
   it('a card without an ask offers no « Répondre »', async () => {
     const m = mount(); m.f.board([WORKING]);
-    await userEvent.click(cardOf('Bloc de code qui dépasse'));
+    await userEvent.click(hitOf('Bloc de code qui dépasse'));
     const modes = screen.getByRole('group', { name: 'Répondre' });
     expect(within(modes).getAllByRole('radio').map(b => b.textContent)).toEqual(['Commenter', 'Dire maintenant', 'Relancer']);
   });
   it('the ask\'s options are there; answered elsewhere, a late click shows « Déjà réglée ailleurs »', async () => {
     const m = mount({ asks: [ask('ask-1')], answer: vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'already' })) });
     m.f.board([QUESTION]);
-    await userEvent.click(cardOf('Miniatures au premier scan'));
+    await userEvent.click(hitOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     await userEvent.click(within(drawer).getByRole('button', { name: /Fusionner/ }));
     expect(m.answer).toHaveBeenCalledWith('local', 'ask-1', { kind: 'choice', questionId: 'q1', optionId: 'yes' });
@@ -202,13 +348,13 @@ describe('the drawer', () => {
   it('a question answered elsewhere greys its buttons', async () => {
     const answered = ask('ask-1', { questions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Fusionner', recommended: false }, { id: 'no', label: 'Attendre', recommended: false }], answer: { kind: 'option', id: 'yes' } }] });
     const m = mount({ asks: [answered] }); m.f.board([QUESTION]);
-    await userEvent.click(cardOf('Miniatures au premier scan'));
+    await userEvent.click(hitOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     expect(within(drawer).queryByRole('button', { name: /^Attendre$/ })).toBeNull();
   });
   it('a question settled elsewhere while the drawer is open stays greyed, and the « Répondre » draft never becomes a note', async () => {
     const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
-    await userEvent.click(cardOf('Miniatures au premier scan'));
+    await userEvent.click(hitOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     await userEvent.type(within(drawer).getByRole('textbox'), 'Oui, fusionne.');
     // The TUI answered: the row is closed, so it leaves the open asks, and the card leaves « À toi ».
@@ -227,7 +373,7 @@ describe('the drawer', () => {
   });
   it('a question kept open with its answers filled elsewhere greys the same way', async () => {
     const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
-    await userEvent.click(cardOf('Miniatures au premier scan'));
+    await userEvent.click(hitOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     await userEvent.type(within(drawer).getByRole('textbox'), 'Oui.');
     m.asksNow([ask('ask-1', { questions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Fusionner', recommended: true }], answer: { kind: 'option', id: 'yes' } }] })]);
@@ -237,7 +383,7 @@ describe('the drawer', () => {
   });
   it('« Réassigner… » asks for the seat, then sends openrig.unblock', async () => {
     const m = mount(); m.f.board([STALLED]);
-    await userEvent.click(cardOf('Doc d’installation'));
+    await userEvent.click(hitOf('Doc d’installation'));
     const drawer = screen.getByRole('complementary', { name: /Doc d’installation/ });
     expect(within(drawer).getByRole('button', { name: 'Réveiller dev-2' })).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: 'Lever l’attente' })).toBeNull();
@@ -250,12 +396,12 @@ describe('the drawer', () => {
   });
   it('« Lever l\'attente » only on a held card; « Aller à ce qui bloque » opens the blocking card', async () => {
     const m = mount(); m.f.board([QUESTION, BLOCKED, HELD]);
-    await userEvent.click(cardOf('Jetons'));
+    await userEvent.click(hitOf('Jetons'));
     let drawer = screen.getByRole('complementary', { name: /Jetons/ });
     await userEvent.click(within(drawer).getByRole('button', { name: 'Lever l’attente' }));
     await userEvent.click(within(drawer).getByRole('button', { name: 'Confirmer' }));
     expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l4', gesture: 'resume' })]);
-    await userEvent.click(cardOf('Tests Mica'));
+    await userEvent.click(hitOf('Tests Mica'));
     drawer = screen.getByRole('complementary', { name: /Tests Mica/ });
     expect(within(drawer).queryByRole('button', { name: 'Lever l’attente' })).toBeNull();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Aller à ce qui bloque' }));
@@ -278,7 +424,7 @@ describe('the new request (#194; docs/mockups/ledge-openrig-new-request.html §1
     expect(dialog).toHaveTextContent('facultatif');
     const mission = within(dialog).getByRole('combobox', { name: 'Mission' });
     expect(within(mission).getAllByRole('option').map(o => o.textContent)).toEqual(['Ledge choisit : une mission existante ou une nouvelle', 'Hold · lot 1']);
-    expect(dialog).toHaveTextContent('Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.');
+    expect(dialog).toHaveTextContent('Une mission regroupe les tâches d’un même objectif. C’est une carte du tableau.');
     expect(within(dialog).getByRole('radiogroup', { name: 'Confier à' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('textbox', { name: /Projet|Branche/ })).toBeNull();
   });
@@ -441,6 +587,17 @@ describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
     expect(screen.getByRole('grid')).toBeInTheDocument();
     // The archived tasks count nowhere on the board: « Livré » holds its one card.
     expect(screen.getAllByRole('columnheader')[3]).toHaveTextContent(/^Livré1/);
+  });
+
+  it('a delivered mission no list names shows its own title, once and never its id', async () => {
+    const { f } = mount(); f.board([WORKING], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    f.archived({ cards: [{ ...OLD, mission: 'ledge-miniatures-1234' }], total: 1 });
+    const row = within(screen.getByRole('list', { name: 'Tâches archivées' })).getByRole('listitem');
+    expect(within(row).getAllByText('Miniatures en tâche de fond')).toHaveLength(1);
+    expect(row).not.toHaveTextContent('ledge-miniatures-1234');
+    await userEvent.click(row);
+    expect(screen.getByRole('complementary')).not.toHaveTextContent('ledge-miniatures-1234');
   });
 
   it('« Plus anciennes » asks the next page after the cursor; a partial read says « au moins N »', async () => {

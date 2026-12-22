@@ -1802,15 +1802,24 @@ export const en: Messages = {
           empty: 'Nothing archived yet.', noMatch: 'No archived task matches.', listLabel: 'Archived tasks'
         },
         columns: { mine: 'Yours', waiting: 'Waiting', running: 'In progress', delivered: 'Delivered' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        columnSub: { mine: 'question, decision', waiting: 'blocked, planned, dropped', running: 'someone is on it', delivered: 'done' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        lane: 'Coordinator', laneSub: 'not handed out yet', mineCount: (n: number) => `${n} yours`,
+        lane: 'Coordinator',
         kinds: {
-          question: 'Question', permission: 'Permission', team_choice: 'Team choice', blocked: 'Blocked', held: 'Planned wait', stalled: 'Dropped',
-          unclaimed: 'Waiting', working: 'In progress', delivered: '✓ Delivered', denied: 'Denied', canceled: 'Canceled'
+          question: 'Question', permission: 'Permission', team_choice: 'Team choice', blocked: 'Blocked', held: 'Planned wait', stalled: 'No activity',
+          unclaimed: 'To take', working: 'In progress', delivered: 'Delivered', denied: 'Denied', canceled: 'Canceled'
         } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
         step: (step: string) => `In progress · ${step}`,
-        nobody: 'nobody is working on it', nobodySince: (d: string) => `for ${d}`, waitsRow: 'Waits for', wakeAt: (time: string) => `wake-up at ${time}`,
-        acts: { waits: 'waits for you', works: 'working', prompt: 'at the prompt' },
+        /** What the person last sent, in place of the kind until the agent resumes (#217; docs/mockups/ledge-missions-answer.html). */
+        sentLabels: { answered: 'Answer sent', allowed: 'Allowed once', refused: 'Refused', woken: 'Wake-up sent', lifted: 'Wait lifted' } as Record<'answered' | 'allowed' | 'refused' | 'woken' | 'lifted', string>,
+        resuming: (who: string) => `Waiting for ${who} to resume.`, silentLine: (who: string) => `${who} shows no sign of activity.`, notStarted: (who: string) => `${who} has not started yet.`,
+        openCard: (title: string) => `Details: ${title}`, openSession: (who: string) => `Open ${who}’s session`,
+        attach: {
+          badge: 'No mission', tip: 'Attach to a mission', mission: 'Mission', choose: 'Choose a mission…', fresh: 'New mission',
+          forGood: 'For good: OpenRig cannot remove it.', submit: 'Attach',
+          already: 'This task already has a mission.', invalid: 'invalid mission identifier',
+          attached: (mission: string) => `Task attached to “${mission}”.`, created: (mission: string) => `Mission “${mission}” created.`
+        },
+        nobody: 'nobody is working on it', waitsRow: 'Waits for', wakeAt: (time: string) => `wake-up at ${time}`,
+        acts: { waits: 'waits for you', works: 'working', prompt: 'at the prompt', waiting: 'waiting', silent: 'no activity', ended: 'finished' },
         details: 'Details ›', updates: (n: number) => `${n} ${n > 1 ? 'updates' : 'update'}`,
         empty: 'Nothing here.',
         drawer: (title: string) => `Card: ${title}`, close: 'Close',
@@ -1846,7 +1855,7 @@ export const en: Messages = {
           title: 'New request', want: 'Request', wantPlaceholder: 'Describe what you want and name the project.',
           doneWhen: 'Expected result', optional: 'optional', doneWhenPlaceholder: 'E.g. the export opens in Excel and the tests pass',
           mission: 'Mission', missionAuto: 'Ledge picks: an existing mission or a new one',
-          missionHint: 'A mission groups the tasks of one goal. It is a row of the board.',
+          missionHint: 'A mission groups the tasks of one goal. It is a card of the board.',
           target: 'Hand to', coordinator: 'Ledge', coordinatorHint: 'It picks the team and passes the request on.',
           team: 'The mission’s team', teamHint: (mission: string) => `The lead of “${mission}” receives it directly.`, teamFirst: 'Pick an existing mission first.',
           seat: 'A specific agent', seatHint: 'It receives the request directly, without going through Ledge.', seatLabel: 'Agent', noSeat: 'No agent running',

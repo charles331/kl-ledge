@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '@ledge/protocol';
-import { ARCHIVE_DELAYS, boardColumns, delayOf, gesturesOf, lanesOf, lanesShown, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
+import { ARCHIVE_DELAYS, boardColumns, delayOf, gesturesOf, keepAttaching, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
 
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...o });
 
@@ -38,13 +38,21 @@ describe('boardColumns', () => {
   });
 });
 
-describe('lanesOf', () => {
-  it('the « Coordinateur » lane first (cards with no mission), then each mission, an unknown mission by its id', () => {
-    const lanes = lanesOf([card('a'), card('b', { mission: 'm1' }), card('c', { mission: 'm9' })], [{ id: 'm1', title: 'Hold · lot 1' }]);
-    expect(lanes.map(l => [l.id, l.title, l.cards.map(c => c.id)])).toEqual([[null, null, ['a']], ['m1', 'Hold · lot 1', ['b']], ['m9', 'm9', ['c']]]);
+describe('keepAttaching (#217)', () => {
+  const missions = [{ id: 'm1', title: 'Export CSV' }];
+  const form = { machine: 'local', id: 't1', choice: 'm1', busy: false, error: null };
+  it('a board read keeps the form and its choice, wherever the card went', () => {
+    expect(keepAttaching(form, [card('t1', { loose: true, column: 'waiting', kind: 'stalled' })], missions)).toBe(form);
+    const fresh = { ...form, choice: '+' };
+    expect(keepAttaching(fresh, [card('t1', { loose: true })], [])).toBe(fresh);
   });
-  it('the « Coordinateur » lane is always there, empty or not', () => {
-    expect(lanesOf([], []).map(l => l.id)).toEqual([null]);
+  it('a card gone, or no longer without a mission, closes it', () => {
+    expect(keepAttaching(form, [], missions)).toBeNull();
+    expect(keepAttaching(form, [card('t1', { mission: 'm1' })], missions)).toBeNull();
+    expect(keepAttaching(null, [card('t1', { loose: true })], missions)).toBeNull();
+  });
+  it('a chosen mission that left the list is chosen no more', () => {
+    expect(keepAttaching(form, [card('t1', { loose: true })], [{ id: 'm2' }])).toEqual({ ...form, choice: '' });
   });
 });
 
@@ -78,15 +86,7 @@ describe('gesturesOf', () => {
   });
 });
 
-describe('the archive and the lanes (docs/mockups/ledge-openrig-board-archive.md)', () => {
-  const missions = [{ id: 'm1', title: 'One' }, { id: 'm2', title: 'Two' }, { id: 'm3', title: 'Three' }];
-  it('a mission with no card to show loses its band; « Coordinateur » always stays', () => {
-    const cards = [card('a', { mission: 'm1' }), card('d', { mission: 'm2', column: 'delivered', kind: 'delivered' })];
-    // m3 has no card at all; m2 only a delivered one.
-    expect(lanesShown(lanesOf(cards, missions), false).map(l => l.id)).toEqual([null, 'm1', 'm2']);
-    expect(lanesShown(lanesOf(cards, missions), true).map(l => l.id)).toEqual([null, 'm1']);
-    expect(lanesShown(lanesOf([], missions), true).map(l => l.id)).toEqual([null]);
-  });
+describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
   it('the delays: 12 h, 1 day, 3 days, 1 week; 1 day by default; an unknown value reads as the nearest', () => {
     expect(ARCHIVE_DELAYS.map(d => d.id)).toEqual(['12h', '1d', '3d', '7d']);
     expect(delayOf(undefined).id).toBe('1d');

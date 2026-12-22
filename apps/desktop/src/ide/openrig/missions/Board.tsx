@@ -1,28 +1,29 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import { setArchiveAfter, useOpenRigArchive, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
-import { COORDINATOR_SEAT, type BoardCard, type BoardColumn, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
+import { sendAttach, setArchiveAfter, useOpenRigArchive, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
+import { COORDINATOR_SEAT, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { sessionOfSeat } from '../../../openrig/model';
 import { Archive } from './Archive';
-import { Card, useAge } from './Card';
+import { Card, useAge, type CardAttach } from './Card';
 import { Drawer } from './Drawer';
 import { GateCard } from './GateCard';
-import { boardColumns, lanesOf, lanesShown, runningSeats, seatName, shownColumns, urgencyFrom } from './model';
+import { boardColumns, keepAttaching, NEW_MISSION, runningSeats, seatName, shownColumns, urgencyFrom, type Attaching } from './model';
 import { hiddenOn, setHiddenOn } from './prefs';
 import { NewRequest } from './NewRequest';
 import '../../../styles/openrig-board.css';
 
 /**
- * The Missions section (#162; docs/mockups/ledge-openrig-gate-board-flow.html §1): the gateway's strip, the gate card while it is not
- * ready, the coordinator's bar, then four columns (À toi · En attente · En cours · Livré) with one row per mission, the
- * « Coordinateur » row first. A card opens its drawer. An unreachable or offline board keeps the last one read, « hors ligne ».
+ * The Missions section (#162, #217; docs/mockups/ledge-missions-answer.html): the gateway's strip, the gate card while it is not ready,
+ * the coordinator's bar, then four columns (À toi · En attente · En cours · Livré) with one card per mission. A card opens its drawer;
+ * the card of a task without a mission also attaches it, when the machine can (`canAttach`). An unreachable or offline board keeps the
+ * last one read, « hors ligne ».
  */
-export function Board({ client, machine, label, board, asks, answer, sessions, state, dispatch }: {
+export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, dispatch }: {
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  sessions: readonly Session[]; state: OpenRigState | null; dispatch(a: NavAction): void;
+  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -41,6 +42,9 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [choosing, setChoosing] = useState<number | null>(null);
   // The daemon refused or could not keep the last delay: « Délai non enregistré. » until the next choice (sheet, 2026-12-22).
   const [notSaved, setNotSaved] = useState(false);
+  // The attach form open in a card, and the word of the last attach done (#217). Each names its machine: another's is not shown.
+  const [attachState, setAttaching] = useState<Attaching | null>(null);
+  const [attachedOn, setAttachedOn] = useState<{ machine: string; text: string } | null>(null);
   // The « il y a N s » of the last event, kept current.
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
@@ -48,7 +52,9 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
 
   const read = board.read;
   const missions = useMemo(() => read?.missions ?? [], [read]);
-  const titleOf = (id: string | null): string => (id === null ? m.lane : missions.find(x => x.id === id)?.title ?? archive.missions.find(x => x.id === id)?.title ?? id);
+  /** The title of a card's mission. One no list names any more (delivered) has its card's title. */
+  const missionOf = (c: BoardCard): string => (!c.mission ? (c.loose ? m.attach.badge : m.lane)
+    : missions.find(x => x.id === c.mission)?.title ?? archive.missions.find(x => x.id === c.mission)?.title ?? c.title);
   // A new delay moves tasks between « Livré » and the archive: read the archive again.
   const after = read?.archiveAfterMs;
   const { reload } = archive;
@@ -64,25 +70,49 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       if (r.error === 'invalid' || r.error === 'not_saved') setNotSaved(true);
     }, () => setChoosing(null));
   };
-  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); };
+  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); setAttachedOn(null); };
+  const openCard = (id: string) => { setOpen(id); setAttachedOn(null); };
   const archived = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return archive.cards;
-    return archive.cards.filter(c => [c.title, c.holder?.seat ?? '', c.mission ? titleOf(c.mission) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
+    return archive.cards.filter(c => [c.title, c.holder?.seat ?? '', c.mission ? missionOf(c) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
   }, [archive.cards, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useMemo(() => {
     const all = read?.cards ?? [];
     const q = query.trim().toLowerCase();
     if (!q) return all;
-    return all.filter(c => [c.title, c.id, c.holder?.seat ?? '', c.mission ? titleOf(c.mission) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
+    return all.filter(c => [c.title, c.id, c.holder?.seat ?? '', c.mission ? missionOf(c) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
   }, [read, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const urgency = useMemo(() => urgencyFrom(asks), [asks]);
-  const lanes = lanesShown(lanesOf(cards, missions), hide);
   const all = read?.cards ?? [];
+  const attaching = keepAttaching(attachState?.machine === machine ? attachState : null, all, missions);
+  // What a board read closed or cleared stays so, should its card or its mission come back.
+  useEffect(() => { setAttaching(a => keepAttaching(a?.machine === machine ? a : null, read?.cards ?? [], missions)); }, [read, missions, machine]);
   const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) : undefined;
   const coordinator = read?.coordinator;
   const coordSession = coordinator ? sessionOfSeat(sessions, coordinator.seat, machine) : undefined;
-  const counts = boardColumns(cards, false, urgency);
+  /** Opens the session of the card's holder on this machine, when Ledge follows it. */
+  const openSeat = (c: BoardCard): (() => void) | undefined => {
+    const s = c.holder && sessionOfSeat(sessions, c.holder.seat, machine);
+    return s && (() => dispatch({ type: 'open', id: s.id }));
+  };
+  const attach = async (c: BoardCard) => {
+    if (!attaching || attaching.busy || !attaching.choice) return;
+    const { choice } = attaching, fresh = choice === NEW_MISSION;
+    const text = fresh ? m.attach.created(c.title) : m.attach.attached(missions.find(x => x.id === choice)?.title ?? choice);
+    const mine = (a: Attaching | null): a is Attaching => a?.machine === machine && a.id === c.id;
+    setAttaching({ ...attaching, busy: true, error: null });
+    const r = await sendAttach(client, machine, { qitemId: c.id, mission: fresh ? null : choice });
+    // Done: the board the machine pushes next moves the card, nothing is guessed here.
+    if (r.ok) { setAttaching(a => (mine(a) ? null : a)); setAttachedOn({ machine, text }); }
+    else setAttaching(a => (mine(a) ? { ...a, busy: false, error: r.error ?? 'refused' } : a));
+  };
+  const attachOf = (c: BoardCard): CardAttach | undefined => (!c.loose || !canAttach ? undefined : {
+    form: attaching?.id === c.id ? attaching : null, busy: attaching?.busy === true, missions,
+    toggle: () => { setAttachedOn(null); setAttaching(attaching?.id === c.id ? null : { machine, id: c.id, choice: '', busy: false, error: null }); },
+    choose: choice => setAttaching(a => a && { ...a, choice }), submit: () => void attach(c)
+  });
+  const byColumn = boardColumns(cards, false, urgency);
   const columns = shownColumns(hide);
 
   if (!read) return <p className="ide-orp-note flat" role="status">{board.error ? (board.error === 'offline' ? t.openrig.offline : board.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable) : m.loading}</p>;
@@ -92,15 +122,6 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const secs = Number.isNaN(last) ? null : Math.max(0, Math.round((Date.now() - last) / 1000));
   const liveText = board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt));
 
-  const cell = (laneCards: BoardCard[], col: BoardColumn) => {
-    const inCol = boardColumns(laneCards, hide, urgency)[col];
-    return (
-      <div key={col} role="gridcell" className={`orb-cell c-${col}`}>
-        {inCol.map(c => <Card key={c.id} card={c} selected={open === c.id} onOpen={() => setOpen(c.id)} />)}
-      </div>
-    );
-  };
-
   return (
     <div className={`orb${board.stale ? ' stale' : ''}`}>
       <div className="orb-strip">
@@ -108,6 +129,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
         <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
         <span className="orb-fill" />
+        <span className="orb-said" aria-live="polite">{attachedOn?.machine === machine ? attachedOn.text : ''}</span>
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}
       </div>
       {/* A low window: the gate card and the bar scroll away, the board keeps a minimum height (openrig-board.css). */}
@@ -128,34 +150,28 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         <button type="button" className={`orb-chip${archiving ? ' on' : ''}`} aria-pressed={archiving} onClick={() => toggleArchive(!archiving)}>{m.archive.button}</button>
         <button type="button" className="orb-btn p" onClick={() => setAsking(true)}>{m.newRequest}</button>
       </div>
-      <div className="orb-board">
+      <div className={`orb-board${archiving ? '' : ' cols'}`}>
         {archiving && (archive.error
           ? <p className="ide-orp-note flat" role="status">{archive.error === 'offline' ? t.openrig.offline : archive.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable}</p>
-          : <Archive cards={archived} total={archive.loading && archive.cards.length === 0 ? null : archive.total ?? archive.cards.length} partial={archive.partial} notSaved={notSaved} query={query} titleOf={titleOf} open={open} onOpen={setOpen}
+          : <Archive cards={archived} total={archive.loading && archive.cards.length === 0 ? null : archive.total ?? archive.cards.length} partial={archive.partial} notSaved={notSaved} query={query} missionOf={missionOf} open={open} onOpen={openCard}
               delay={after === undefined ? null : choosing ?? after} onDelay={chooseDelay} onBack={() => toggleArchive(false)} more={archive.hasMore} onMore={archive.more} />)}
         <div className={`orb-grid${hide ? ' no-delivered' : ''}`} hidden={archiving} role="grid" aria-label={t.ide.openrigPage.sections.missions}>
           <div role="row" className="orb-heads">
             {columns.map(c => (
-              <div key={c} role="columnheader" className={`orb-bh c-${c}`}>{m.columns[c]}<span className="orb-n">{counts[c].length}</span><small>{m.columnSub[c]}</small></div>
+              <div key={c} role="columnheader" className={`orb-bh c-${c}`}>{m.columns[c]}<span className="orb-n">{byColumn[c].length}</span></div>
             ))}
           </div>
-          {lanes.map(l => {
-            const n = l.cards.filter(c => c.column === 'mine').length;
-            return (
-              <div key={l.id ?? ''} role="row" className="orb-lanerow">
-                <div role="rowheader" className="orb-lane">
-                  <b>{titleOf(l.id)}</b>
-                  {l.id === null && <span className="orb-mut">{m.laneSub}</span>}
-                  <span className="orb-right">{n > 0 && <span className="orb-pill mine">{m.mineCount(n)}</span>}</span>
-                </div>
-                {columns.map(c => cell(l.cards, c))}
+          <div role="row" className="orb-cells">
+            {columns.map(c => (
+              <div key={c} role="gridcell" className={`orb-cell c-${c}`}>
+                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x)} attach={attachOf(x)} />)}
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </div>
       </div>
-      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={titleOf(shown.mission ?? null)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={missionOf(shown)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

@@ -17,7 +17,7 @@ const hold = { id: '1', name: 'hold-dev', status: 'running', lifecycleState: 'ru
 const stateOf = (rigs: unknown[]) => ({
   installed: true, version: '0.8.1', daemon: { state: 'running' as const, pid: 1, port: 7433 }, kernel: { state: 'ready' as const }, at: new Date().toISOString(), rigs
 } as unknown as OpenRigState);
-const DAEMON = { version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigRig: true, ping: true };
+const DAEMON = { version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigTasks: true, openrigRig: true, ping: true };
 const orp = (page: Page) => page.locator('.ide-orp');
 /** The sidebar's OpenRig menu (#194: the OpenRig window's former rail). */
 const menu = (page: Page) => page.getByRole('navigation', { name: 'Sections d’OpenRig' });
@@ -25,13 +25,13 @@ const board = (page: Page) => page.locator('.orb');
 const drawer = (page: Page) => page.locator('.orb-drawer');
 const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter({ has: page.locator('.kc-t', { hasText: title }) });
 
-async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved' } = {}) {
+async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string } = {}) {
   await seedAtelier(page);
   await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
-  const daemon = await fakeDaemon(page, [session('otto')], {
+  const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } })], {
     projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
     asks: { channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
-    board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS },
+    board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS }, ...(o.refuseAttach ? { fails: { attach: o.refuseAttach } } : {}),
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
@@ -89,7 +89,10 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(menu(page).getByRole('button', { name: /^Missions/ })).toHaveText(/Missions\s*3/);
     await expect(menu(page).getByRole('button', { name: /^Missions/ })).toHaveAttribute('aria-current', 'page');
     await expect(board(page).getByRole('columnheader')).toHaveText([/^À toi/, /^En attente/, /^En cours/, /^Livré/]);
-    await expect(board(page).getByRole('rowheader').first()).toHaveText(/^Coordinateur/);
+    // One card per mission, no band above them (#217).
+    await expect(board(page).getByRole('rowheader')).toHaveCount(0);
+    await expect(board(page).getByRole('gridcell')).toHaveCount(4);
+    await expect(cardOf(page, 'Nom du fichier exporté')).toContainText('Réponse envoyée');
     await expect(cardOf(page, 'Doc d’installation à jour')).toHaveClass(/stalled/);
     await expect(cardOf(page, 'Bloc de code qui dépasse')).not.toContainText('Attend');
     await expect(board(page).getByText('Passerelle Ledge · relay (pull) · OpenRig 0.8.1')).toBeVisible();
@@ -204,6 +207,68 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+// #217: a task without a mission is attached from its card, and a waiting card's agent opens its session.
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme}: « Sans mission » attaches the task from its card, then the card leaves with the next board`, async ({ page }) => {
+    const daemon = await boot(page, { theme });
+    const card = cardOf(page, 'Relire le format du fichier CSV');
+    await card.getByRole('button', { name: /^Sans mission/ }).click();
+    await expect(drawer(page)).toHaveCount(0);
+    const choice = card.getByRole('combobox', { name: 'Mission' });
+    await expect(choice).toBeFocused();
+    await expect(choice).toHaveValue('');
+    await shot(page, page.locator('.ide-orp-main'), `attach-board-${theme}`);
+    await shot(page, card, `attach-form-${theme}`);
+    // Escape closes the form alone and gives the badge the focus back.
+    await page.keyboard.press('Escape');
+    await expect(choice).toHaveCount(0);
+    await expect(card.getByRole('button', { name: /^Sans mission/ })).toBeFocused();
+    await shot(page, card, `attach-badge-focus-${theme}`);
+    await page.keyboard.press('Enter');
+    // Nothing chosen: nothing is sent.
+    await card.getByRole('button', { name: 'Rattacher' }).click();
+    expect(daemon.received.filter(m => m.type === 'openrig.attach')).toEqual([]);
+    await choice.selectOption({ label: 'Hold · lot 1' });
+    await card.getByRole('button', { name: 'Rattacher' }).click();
+    await expect(card).toHaveCount(0);
+    expect(daemon.received.filter(m => m.type === 'openrig.attach')).toEqual([expect.objectContaining({ qitemId: 't1', mission: 'hold-lot-1' })]);
+    await expect(board(page).getByText('Tâche rattachée à « Hold · lot 1 ».')).toBeVisible();
+    await shot(page, page.locator('.ide-orp-main'), `attach-done-${theme}`);
+  });
+
+  test(`${theme}: 820 px, the attach form and a refusal`, async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 900 });
+    await boot(page, { theme, refuseAttach: 'already' });
+    await shot(page, page.locator('.ide-orp-main'), `narrow-board-${theme}`);
+    const card = cardOf(page, 'Relire le format du fichier CSV');
+    await card.getByRole('button', { name: /^Sans mission/ }).click();
+    await card.getByRole('combobox', { name: 'Mission' }).selectOption({ label: 'Nouvelle mission' });
+    await card.getByRole('button', { name: 'Rattacher' }).click();
+    await expect(card.getByRole('alert')).toHaveText('Cette tâche a déjà une mission.');
+    await expect(card.getByRole('combobox', { name: 'Mission' })).toHaveValue('+');
+    await shot(page, page.locator('.ide-orp-main'), `narrow-attach-${theme}`);
+    // The form stays inside its card.
+    const box = (await card.boundingBox())!, form = (await card.locator('form').boundingBox())!;
+    expect(form.x + form.width).toBeLessThanOrEqual(box.x + box.width);
+  });
+}
+
+test('a waiting card\'s agent opens its session, not the panel; Tab reaches each control', async ({ page }) => {
+  await boot(page);
+  const card = cardOf(page, 'Miniatures au premier scan');
+  await card.getByRole('button', { name: /^Détails/ }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(card.getByRole('button', { name: /^Détails/ })).toBeFocused();
+  await shot(page, page.locator('.ide-orp-main'), 'focus-card');
+  await page.keyboard.press('Tab');
+  await expect(card.getByRole('button', { name: 'Ouvrir la session de review' })).toBeFocused();
+  await shot(page, page.locator('.ide-orp-main'), 'focus-agent');
+  await page.keyboard.press('Enter');
+  await expect(drawer(page)).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /review/ })).toBeVisible();
+});
+
 // #194: « Confier à » beyond Ledge — the chosen mission's team, one started seat, and no seat at all.
 test('« Nouvelle demande » to the mission\'s team: the radio waits for a mission, the footer names its lead', async ({ page }) => {
   const daemon = await boot(page);
@@ -263,12 +328,6 @@ test('« Nouvelle demande » with no agent running: the radio and the list are d
 for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: « Archives » — tasks out of Livré by day, search, drawer, the delay`, async ({ page }) => {
     await boot(page, { theme, archive: true });
-    // « Masquer les livrées » also takes away a mission whose only card is delivered.
-    await expect(board(page).getByRole('rowheader', { name: /Site · version 0\.82/ })).toHaveCount(1);
-    await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
-    await expect(board(page).getByRole('rowheader', { name: /Site · version 0\.82/ })).toHaveCount(0);
-    await expect(board(page).getByRole('rowheader').first()).toHaveText(/^Coordinateur/);
-    await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
     const archives = board(page).getByRole('button', { name: 'Archives' });
     await archives.click();
     await expect(archives).toHaveAttribute('aria-pressed', 'true');

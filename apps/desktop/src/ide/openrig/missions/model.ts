@@ -1,6 +1,7 @@
 import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigState } from '@ledge/protocol';
 
-/** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, lanes, what a card offers. */
+/** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
+ *  choice. */
 
 export const COLUMNS: readonly BoardColumn[] = ['mine', 'waiting', 'running', 'delivered'];
 /** The columns on screen: « Masquer les livrées » takes « Livré » away with its cards, and the others share its space (Guillaume,
@@ -42,23 +43,15 @@ export function boardColumns(cards: readonly BoardCard[], hideDelivered: boolean
   return out;
 }
 
-/** A row of the board: the coordinator's (`id` null: the requests no team has yet), then one per mission. */
-export interface Lane { id: string | null; title: string | null; cards: BoardCard[] }
-export function lanesOf(cards: readonly BoardCard[], missions: ReadonlyArray<{ id: string; title: string }>): Lane[] {
-  const lanes: Lane[] = [{ id: null, title: null, cards: [] }, ...missions.map(m => ({ id: m.id, title: m.title, cards: [] as BoardCard[] }))];
-  for (const c of cards) {
-    const id = c.mission ?? null;
-    let lane = lanes.find(l => l.id === id);
-    if (!lane) { lane = { id, title: id, cards: [] }; lanes.push(lane); }
-    lane.cards.push(c);
-  }
-  return lanes;
-}
-
-/** The lanes on screen: a mission with no card left to show loses its band (all delivered while « Masquer les livrées » is on, or
- *  archived, or none found); « Coordinateur » always stays, it is where new requests arrive (board-archive sheet §1, Guillaume (a)). */
-export function lanesShown(lanes: readonly Lane[], hideDelivered: boolean): Lane[] {
-  return lanes.filter(l => l.id === null || l.cards.some(c => !(hideDelivered && c.column === 'delivered')));
+/** « Nouvelle mission » in the attach choice: never a mission's id, which starts with a letter or a digit. */
+export const NEW_MISSION = '+';
+/** The attach form open in the card of a task without a mission (#217): `choice` is a mission's id, `NEW_MISSION`, or empty while nothing
+ *  is chosen; `busy` while the machine answers; `error` its last refusal. */
+export interface Attaching { machine: string; id: string; choice: string; busy: boolean; error: string | null }
+/** The form after a board read: closed once its card is gone or has a mission, and with nothing chosen once the chosen mission is over. */
+export function keepAttaching(a: Attaching | null, cards: readonly BoardCard[], missions: ReadonlyArray<{ id: string }>): Attaching | null {
+  if (!a || !cards.some(c => c.id === a.id && c.loose)) return null;
+  return a.choice === '' || a.choice === NEW_MISSION || missions.some(x => x.id === a.choice) ? a : { ...a, choice: '' };
 }
 
 export type ReplyMode = 'answer' | 'comment' | 'say_now' | 'relaunch';

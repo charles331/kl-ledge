@@ -115,7 +115,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
-      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} dispatch={dispatch} />;
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} dispatch={dispatch} />;
     }
     if (section === 'roles') return <div className="or-page ide-orp-roles"><RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(role !== undefined ? { roleId: role } : {})} {...(seat !== undefined ? { seat } : {})} dispatch={onMachine} /></div>;
     if (!state) return null;

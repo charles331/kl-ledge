@@ -57,7 +57,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   peer?: { name: string; hostname: string; machines?: PeerStatus[] };
   /** #162: the Missions board `openrig.board` answers (give `daemon.openrigBoard` too, or the fleet answers « outdated »), each card's
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
-  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>>;
+  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup' | 'attach', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
     archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved' } };
@@ -163,7 +163,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
       if (msg.type === 'openrig.answer' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered', ...extras.asks.answered }));
       // #162: the Missions board and its gestures.
       if (extras.board) {
-        const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
+        const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup' | 'attach') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
         const arch = b.archive;
         const ended = () => [...(b.board.cards as BoardCard[]).filter(c => c.column === 'delivered'), ...(arch?.cards ?? [])].sort((x, y) => Date.parse(y.since) - Date.parse(x.since));
         const young = (c: BoardCard) => Date.now() - Date.parse(c.since) < archiveAfterMs;
@@ -188,6 +188,14 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
         if (msg.type === 'openrig.request') ws.send(JSON.stringify({ type: 'openrig.requested', requestId: msg.requestId, ...end('request'), qitemId: `qitem-ledge-req-${msg.id}` }));
         if (msg.type === 'openrig.unblock') ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') }));
         if (msg.type === 'openrig.note') ws.send(JSON.stringify({ type: 'openrig.noted', requestId: msg.requestId, ...end('note'), qitemId: msg.qitemId }));
+        // #217: the task leaves its card for the mission's, on the board pushed after the answer.
+        if (msg.type === 'openrig.attach') {
+          ws.send(JSON.stringify({ type: 'openrig.attached', requestId: msg.requestId, ...end('attach'), ...(b.fails?.attach ? {} : { mission: msg.mission ?? 'ledge-new' }) }));
+          if (!b.fails?.attach) {
+            b.board = { ...b.board, cards: (b.board.cards as BoardCard[]).flatMap(c => { if (c.id !== msg.qitemId) return [c]; if (msg.mission) return []; const { loose: _, ...rest } = c; return [{ ...rest, mission: 'ledge-new' }]; }) };
+            ws.send(JSON.stringify({ type: 'openrig.boardChanged', ...boardNow() }));
+          }
+        }
         if (msg.type === 'openrig.gate.setup') ws.send(JSON.stringify({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...end('gateSetup') }));
       }
       // Lot 7d: a machine's latency. A test that wants `pong` gives `extras.daemon` `ping: true` (the fleet sends no ping otherwise); `rig.start` with `fresh` needs `openrigFresh: true`.

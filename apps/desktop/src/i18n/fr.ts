@@ -1933,15 +1933,24 @@ export const fr = {
           empty: 'Rien aux archives pour l’instant.', noMatch: 'Aucune tâche archivée ne correspond.', listLabel: 'Tâches archivées'
         },
         columns: { mine: 'À toi', waiting: 'En attente', running: 'En cours', delivered: 'Livré' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        columnSub: { mine: 'question, décision', waiting: 'bloquée, prévue, lâchée', running: 'quelqu’un y travaille', delivered: 'fini' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        lane: 'Coordinateur', laneSub: 'pas encore confié', mineCount: (n: number) => `${n} à toi`,
+        lane: 'Coordinateur',
         kinds: {
-          question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Lâchée',
-          unclaimed: 'En attente', working: 'En cours', delivered: '✓ Livré', denied: 'Refusée', canceled: 'Annulée'
+          question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Sans activité',
+          unclaimed: 'À prendre', working: 'En cours', delivered: 'Livré', denied: 'Refusée', canceled: 'Annulée'
         } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
         step: (step: string) => `En cours · ${step}`,
-        nobody: 'personne n’y travaille', nobodySince: (d: string) => `depuis ${d}`, waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
-        acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite' },
+        /** What the person last sent, in place of the kind until the agent resumes (#217; docs/mockups/ledge-missions-answer.html). */
+        sentLabels: { answered: 'Réponse envoyée', allowed: 'Autorisé une fois', refused: 'Refusé', woken: 'Réveil envoyé', lifted: 'Attente levée' } as Record<'answered' | 'allowed' | 'refused' | 'woken' | 'lifted', string>,
+        resuming: (who: string) => `En attente de la reprise ${deName(who)}.`, silentLine: (who: string) => `${who} ne donne plus signe d’activité.`, notStarted: (who: string) => `${who} n’a pas encore commencé.`,
+        openCard: (title: string) => `Détails : ${title}`, openSession: (who: string) => `Ouvrir la session ${deName(who)}`,
+        attach: {
+          badge: 'Sans mission', tip: 'Rattacher à une mission', mission: 'Mission', choose: 'Choisir une mission…', fresh: 'Nouvelle mission',
+          forGood: 'Définitif : OpenRig ne permet pas de le retirer.', submit: 'Rattacher',
+          already: 'Cette tâche a déjà une mission.', invalid: 'identifiant de mission invalide',
+          attached: (mission: string) => `Tâche rattachée à « ${mission} ».`, created: (mission: string) => `Mission « ${mission} » créée.`
+        },
+        nobody: 'personne n’y travaille', waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
+        acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite', waiting: 'en attente', silent: 'sans activité', ended: 'terminé' },
         details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
         empty: 'Rien ici.',
         drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
@@ -1977,7 +1986,7 @@ export const fr = {
           title: 'Nouvelle demande', want: 'Demande', wantPlaceholder: 'Décris ce que tu veux et cite le projet concerné.',
           doneWhen: 'Résultat attendu', optional: 'facultatif', doneWhenPlaceholder: 'Ex. : l’export s’ouvre dans Excel et les tests passent',
           mission: 'Mission', missionAuto: 'Ledge choisit : une mission existante ou une nouvelle',
-          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.',
+          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une carte du tableau.',
           target: 'Confier à', coordinator: 'Ledge', coordinatorHint: 'Il choisit l’équipe et lui transmet la demande.',
           team: 'L’équipe de la mission', teamHint: (mission: string) => `Le responsable de « ${mission} » la reçoit directement.`, teamFirst: 'Choisis d’abord une mission existante.',
           seat: 'Un agent précis', seatHint: 'Il reçoit la demande directement, sans passer par Ledge.', seatLabel: 'Agent', noSeat: 'Aucun agent démarré',
