@@ -1,7 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, type Stats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, stat, statfs, symlink, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import type { CopyResult } from './sqliteCopyWorker.js';
 
@@ -15,7 +17,13 @@ export interface BackupEntry { id: string; at: number; bytes: number; by: 'ledge
 export interface OpenRigBackups {
   /** Newest first. */
   list(): Promise<BackupEntry[]>;
-  make(o: { from?: string; to?: string }): Promise<{ ok: true; id: string } | { ok: false; reason: 'no_database' | 'no_space' | 'not_whole' | 'failed' }>;
+  /**
+   * The database OpenRig uses, to read before a stop: a clean one takes `daemon.json` away, and with it a path given at the
+   * start. Null when it cannot be told for sure (not a whole path) or is not there: what follows must not go on without it.
+   */
+  databasePath(): Promise<string | null>;
+  /** `db`: the database to save, as `databasePath` gave it before the stop; without it, the one OpenRig uses now. */
+  make(o: { from?: string; to?: string; db?: string }): Promise<{ ok: true; id: string } | { ok: false; reason: 'no_database' | 'no_space' | 'not_whole' | 'failed' }>;
   /**
    * Puts `id` back; what it replaces becomes an `aside` entry. Each move goes through `journal` before it is made; run again with
    * the same journal, it finishes. No OpenRig may live meanwhile. After a `failed`, an empty journal says that nothing moved;
@@ -37,18 +45,24 @@ export interface BackupsDeps {
   /** Copies and checks a database; for tests. By default in a worker thread (`sqliteCopyWorker.ts`). */ copy?: (source: string, dest: string) => Promise<CopyResult>;
 }
 
-/** What `ledge.json` says. `db`, `parts` and `executable` are what a return needs: where the database goes, what must be there, and which files run (all are saved 0600). */
-interface Card { from?: string; to?: string; at: number; bytes: number; db: string; parts: string[]; executable: string[] }
+/**
+ * What `ledge.json` says. A return needs the rest: where the database goes, the rows of each of its tables, and the real mode of
+ * each file and folder of Studio and the plugins (saved 0600 and 0700), which also tells what must be there.
+ */
+interface Card { from?: string; to?: string; at: number; bytes: number; db: string; rows: Record<string, number>; modes: Record<string, number> }
 interface Found { id: string; by: BackupEntry['by']; path: string; /** All that counts and goes with it. */ files: string[] }
 
 const DB = 'openrig.sqlite';
 const CARD = 'ledge.json';
 const PARTS = ['studio', 'plugins'];
+/** In a return's prepared copy, the names of the asides its moves fill, one a line. */
+const ASIDES = 'asides';
 /** SQLite's files beside a database: one left beside another database would be read as its own. */
 const SIDECARS = ['-wal', '-shm', '-journal'];
 const LEDGE = /^ledge-(\d{8}-\d{6})(-\d+)?$/;
 const ASIDE = /^ledge-aside-(\d{8}-\d{6})(-\d+)?$/;
 const PARTIAL = /^ledge-.+\.partial$/;
+const RESTORING = /^ledge-.+\.restoring$/;
 const HAND_HOME = /^openrig\.sqlite\.before-/;
 const HAND_BACKUPS = /^openrig-before-/;
 const SIDECAR = /-(wal|shm|journal)$/;
@@ -87,32 +101,55 @@ async function sizeOf(path: string): Promise<number> {
   return total;
 }
 
-/**
- * Copies a file or a folder, its links as links. `modeOf` gives each file's and folder's mode, from its path under the root
- * (`''` for the root) and its own mode. `live`: the source is in use, and what goes away during the copy is left out.
- */
-async function copyTree(from: string, to: string, modeOf: (path: string, mode: number, folder: boolean) => number, live = false, path = ''): Promise<void> {
-  const s = await lstat(from);
-  if (s.isSymbolicLink()) return symlink(await readlink(from), to);
-  if (s.isFile()) {
+/** Two writes closer than the file system's clock (a few ms) give a file the same time: the copy of one just written waits (ms). */
+const CLOCK = 20;
+
+/** A file that is written faster than it is copied. */
+class NotWhole extends Error {}
+
+/** Copies one file. `live`: it may be written meanwhile; then it is copied once more, and a second time is one too many. */
+async function copyWhole(from: string, to: string, live: boolean): Promise<Stats> {
+  for (let left = live ? 2 : 1; left > 0; left--) {
+    if (live && Date.now() - (await lstat(from)).mtimeMs < CLOCK) await setTimeout(CLOCK);
+    const before = await lstat(from);
     await copyFile(from, to);
-    await chmod(to, 0o600);
-    await utimes(to, s.atime, s.mtime);
-    await sync(to);
-    return chmod(to, modeOf(path, s.mode & 0o777, false));
+    const after = await lstat(from);
+    if (before.size === after.size && before.mtimeMs === after.mtimeMs && (await lstat(to)).size === after.size) return after;
+    await rm(to, { force: true });
   }
-  if (!s.isDirectory()) return; // a socket or a pipe: it belongs to a running process, and holds nothing
+  throw new NotWhole(`${from} changed while it was copied`);
+}
+
+/**
+ * Copies a file or a folder, its links as links, and gives the mode each file and folder had, by its path from `path` (the
+ * root's own). `modeOf` gives the copy's modes. `live`: the source is in use, and what goes away during the copy is left out.
+ */
+async function copyTree(from: string, to: string, path: string, modeOf: (path: string, mode: number, folder: boolean) => number, live = false): Promise<Array<[string, number]>> {
+  const s = await lstat(from);
+  const own = s.mode & 0o777;
+  if (s.isSymbolicLink()) { await symlink(await readlink(from), to); return []; }
+  if (s.isFile()) {
+    const { atime, mtime } = await copyWhole(from, to, live);
+    await chmod(to, 0o600);
+    await utimes(to, atime, mtime);
+    await sync(to);
+    await chmod(to, modeOf(path, own, false));
+    return [[path, own]];
+  }
+  if (!s.isDirectory()) return []; // a socket or a pipe: it belongs to a running process, and holds nothing
   await mkdir(to, { mode: 0o700 });
+  const modes: Array<[string, number]> = [[path, own]];
   for (const name of await readdir(from)) {
-    const at = join(from, name);
     try {
-      await copyTree(at, join(to, name), modeOf, live, path ? `${path}/${name}` : name);
+      modes.push(...await copyTree(join(from, name), join(to, name), `${path}/${name}`, modeOf, live));
     } catch (e) {
-      if (!live || !missing(e) || await exists(at)) throw e;
+      if (!live || !missing(e) || await exists(join(from, name))) throw e;
+      await rm(join(to, name), { recursive: true, force: true });
     }
   }
   await sync(to, true);
-  await chmod(to, modeOf(path, s.mode & 0o777, true));
+  await chmod(to, modeOf(path, own, true));
+  return modes;
 }
 
 /** Moves `from` to `to`, which does not exist. To another disk, `to` appears whole or not at all, and `from` goes last. */
@@ -124,7 +161,7 @@ async function move({ from, to }: Move): Promise<void> {
     if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
     const partial = `${to}.ledge-partial`;
     await rm(partial, { recursive: true, force: true });
-    await copyTree(from, partial, (_path, mode) => mode);
+    await copyTree(from, partial, '', (_path, mode) => mode);
     await rename(partial, to);
     await sync(dirname(to), true);
     await rm(from, { recursive: true, force: true });
@@ -159,13 +196,17 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
   };
 
   /**
-   * The database OpenRig uses: the one `daemon.json` names. OpenRig may take that file away when it stops: then the one its
-   * settings name, else its default.
+   * The path of the database: `given`, else the one `daemon.json` names, else the one OpenRig's settings name, else its default.
+   * The first that names one decides: a path that is not whole (whose folder is unknown) gives null, never another database.
    */
-  async function databasePath(): Promise<string> {
+  async function database(given?: string): Promise<string | null> {
     const running = (await parse(join(openrigHome, 'daemon.json')) as { db?: unknown } | null | undefined)?.db;
     const settings = (await parse(join(openrigHome, 'config.json')) as { db?: { path?: unknown } | null } | null | undefined)?.db?.path;
-    return [running, settings].find((p): p is string => typeof p === 'string' && isAbsolute(p)) ?? join(openrigHome, DB);
+    const named = [given, running, settings].find((p): p is string => typeof p === 'string' && p !== '') ?? join(openrigHome, DB);
+    if (!isAbsolute(named)) { console.error(`openrig: the database's path is not absolute: ${named}`); return null; }
+    if ((await orNull(stat(named)))?.isFile()) return named;
+    console.error(`openrig: no database at ${named}`);
+    return null;
   }
 
   /** The backups there are. An id is only ever compared with these names, so none leads elsewhere. */
@@ -189,13 +230,25 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
 
   async function card(f: Found): Promise<Card | null> {
     const c = await parse(join(f.path, CARD)) as Partial<Card> | null | undefined;
-    const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(s => typeof s === 'string');
-    if (!c || typeof c.at !== 'number' || typeof c.bytes !== 'number' || typeof c.db !== 'string' || !isAbsolute(c.db) || !strings(c.parts) || !strings(c.executable)) return null;
-    return { at: c.at, bytes: c.bytes, db: c.db, parts: c.parts, executable: c.executable, ...(typeof c.from === 'string' ? { from: c.from } : {}), ...(typeof c.to === 'string' ? { to: c.to } : {}) };
+    const numbers = (v: unknown): v is Record<string, number> => typeof v === 'object' && v !== null && Object.values(v).every(n => Number.isInteger(n));
+    if (!c || typeof c.at !== 'number' || typeof c.bytes !== 'number' || typeof c.db !== 'string' || !isAbsolute(c.db) || !numbers(c.rows) || !numbers(c.modes)) return null;
+    return { at: c.at, bytes: c.bytes, db: c.db, rows: c.rows, modes: c.modes, ...(typeof c.from === 'string' ? { from: c.from } : {}), ...(typeof c.to === 'string' ? { to: c.to } : {}) };
   }
 
-  async function entry(f: Found, kept: string | null): Promise<BackupEntry | null> {
-    const base = { id: f.id, by: f.by, deletable: f.id !== kept };
+  /** The backups that cannot be removed: the unfinished update's, and the asides of a return whose database is not back yet. */
+  async function kept(): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const update = await keep();
+    if (update !== null) ids.add(update);
+    for (const name of await orNull(readdir(root)) ?? []) {
+      if (!RESTORING.test(name) || !await exists(join(root, name, DB))) continue;
+      for (const id of (await orNull(readFile(join(root, name, ASIDES), 'utf8')) ?? '').split('\n')) if (id) ids.add(id);
+    }
+    return ids;
+  }
+
+  async function entry(f: Found, keeps: Set<string>): Promise<BackupEntry | null> {
+    const base = { id: f.id, by: f.by, deletable: !keeps.has(f.id) };
     const c = f.by === 'ledge' ? await card(f) : null;
     if (c) return { ...base, at: c.at, bytes: c.bytes, ...(c.from !== undefined ? { from: c.from } : {}), ...(c.to !== undefined ? { to: c.to } : {}) };
     const s = await orNull(lstat(f.path));
@@ -215,16 +268,18 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
     }
   }
 
-  async function make({ from, to }: { from?: string; to?: string }): ReturnType<OpenRigBackups['make']> {
+  async function make({ from, to, db: given }: { from?: string; to?: string; db?: string }): ReturnType<OpenRigBackups['make']> {
     const at = now();
     let partial: string | undefined;
     try {
-      const db = await orNull(realpath(await databasePath()));
-      if (!db || !(await stat(db)).isFile()) return { ok: false, reason: 'no_database' };
+      const named = await database(given);
+      if (!named) return { ok: false, reason: 'no_database' };
+      const db = await realpath(named);
       await mkdir(root, { recursive: true, mode: 0o700 });
-      for (const name of await readdir(root)) if (PARTIAL.test(name)) await rm(join(root, name), { recursive: true, force: true }); // a dead Ledge's
+      for (const name of await readdir(root)) if (PARTIAL.test(name)) await rm(join(root, name), { recursive: true, force: true }).catch(() => undefined); // a dead Ledge's
 
-      // The folder itself may be a link: it is what the link leads to that must be saved. Links inside are copied as links.
+      // The folder itself may be a link: what it leads to is saved, and a return sets the link aside (not what it leads to) and
+      // puts a plain folder in its place. Links inside are copied as links.
       const parts: Array<{ name: string; path: string }> = [];
       for (const name of PARTS) { const path = await orNull(realpath(join(openrigHome, name))); if (path) parts.push({ name, path }); }
       let needed = MARGIN;
@@ -241,15 +296,9 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
       }
       await chmod(join(partial, DB), 0o600);
       await sync(join(partial, DB));
-      const executable: string[] = [];
-      for (const { name, path } of parts) {
-        await copyTree(path, join(partial, name), (inside, mode, folder) => {
-          if (folder) return 0o700;
-          if (mode & 0o100) executable.push(`${name}/${inside}`);
-          return 0o600;
-        }, true);
-      }
-      const about: Card = { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}), at, bytes: await sizeOf(partial), db, parts: parts.map(p => p.name), executable };
+      const modes: Array<[string, number]> = [];
+      for (const { name, path } of parts) modes.push(...await copyTree(path, join(partial, name), name, (_path, _mode, folder) => folder ? 0o700 : 0o600, true));
+      const about: Card = { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}), at, bytes: await sizeOf(partial), db, rows: copied.rows, modes: Object.fromEntries(modes) };
       await writeFile(join(partial, CARD), JSON.stringify(about, null, 2), { mode: 0o600 });
       await sync(join(partial, CARD));
       await sync(partial, true);
@@ -259,6 +308,7 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
       return { ok: true, id };
     } catch (e) {
       console.error(`openrig: backup not made: ${(e as Error).message}`);
+      if (e instanceof NotWhole) return { ok: false, reason: 'not_whole' };
       const { code } = e as NodeJS.ErrnoException;
       return { ok: false, reason: code === 'ENOSPC' || code === 'EDQUOT' ? 'no_space' : 'failed' };
     } finally {
@@ -266,38 +316,56 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
     }
   }
 
-  /** Copies the backup to `staging`, checked and with the modes it runs with, and lists the moves: everything current aside, then the copy in, the database last. */
-  async function prepare(f: Found, staging: string): Promise<Move[] | null> {
+  /**
+   * Copies the backup to `staging`, checked against its card and with the real modes, and lists the moves: everything current
+   * aside, then the copy in, the database last. Throws, saying why, when the backup is not what its card says.
+   */
+  async function prepare(f: Found, staging: string): Promise<Move[]> {
     const about = await card(f);
-    if (!about) return null;
-    for (const name of about.parts) if (!PARTS.includes(name) || !(await orNull(lstat(join(f.path, name))))?.isDirectory()) return null;
+    if (!about) throw new Error(`its ${CARD} cannot be read`);
     await mkdir(staging, { mode: 0o700 });
     const copied = await copy(join(f.path, DB), join(staging, DB));
-    if (!copied.ok) return null;
+    if (!copied.ok) throw new Error(`its database was not copied: ${copied.reason}${copied.detail ? ` (${copied.detail})` : ''}`);
+    if (!isDeepStrictEqual(copied.rows, about.rows)) throw new Error('its database has not the rows it was saved with');
     await sync(join(staging, DB));
-    const executable = new Set(about.executable);
-    for (const name of about.parts) await copyTree(join(f.path, name), join(staging, name), (inside, _mode, folder) => folder || executable.has(`${name}/${inside}`) ? 0o755 : 0o644);
-    await sync(staging, true);
-    await sync(root, true);
+    const parts = PARTS.filter(name => name in about.modes);
+    const seen: string[] = [];
+    for (const name of parts) seen.push(...(await copyTree(join(f.path, name), join(staging, name), name, (path, mode) => about.modes[path] ?? mode)).map(([path]) => path));
+    const lost = Object.keys(about.modes).filter(path => !new Set(seen).has(path));
+    if (lost.length) throw new Error(`files are missing: ${lost[0]}`);
 
-    const aside = join(root, await freeName('ledge-aside-'));
-    const current = [...['', ...SIDECARS].map(s => ({ from: about.db + s, to: join(aside, DB + s) })), ...PARTS.map(name => ({ from: join(openrigHome, name), to: join(aside, name) }))];
+    const aside = await freeName('ledge-aside-');
+    await fills(staging, [aside]);
+    await sync(root, true);
+    const current = [...['', ...SIDECARS].map(s => ({ from: about.db + s, to: join(root, aside, DB + s) })), ...PARTS.map(name => ({ from: join(openrigHome, name), to: join(root, aside, name) }))];
     const moves: Move[] = [];
     for (const m of current) if (await exists(m.from)) moves.push(m);
-    for (const name of about.parts) moves.push({ from: join(staging, name), to: join(openrigHome, name) });
+    for (const name of parts) moves.push({ from: join(staging, name), to: join(openrigHome, name) });
     return [...moves, { from: join(staging, DB), to: about.db }];
   }
 
+  /** Notes the asides a return fills, which keeps them until its database is back. */
+  async function fills(staging: string, asides: string[]): Promise<void> {
+    await writeFile(join(staging, ASIDES), asides.join('\n'), { mode: 0o600 });
+    await sync(join(staging, ASIDES));
+    await sync(staging, true);
+  }
+
   /**
-   * Makes the moves not made yet. A move in is made once its copy has left `staging`, a move aside once its place there is taken;
-   * so a return that ended does nothing more, whatever OpenRig wrote since. What stands where a copy goes (something made it
-   * after the current one was set aside) is set aside too, never written over.
+   * Makes the moves not made yet. The database goes in last: once its copy has left `staging` the return is finished, and nothing
+   * moves any more, whatever OpenRig wrote since. Before that, a move is made when its source is there, except a move aside whose
+   * place is taken, or of a part whose copy already went in: what stands there is the restored one. What stands where a copy goes
+   * (something made it after the current one was set aside) is set aside too, never written over.
    */
   async function finish(moves: Move[], staging: string, journal: MoveJournal): Promise<void> {
     const movesIn = (m: Move) => m.from.startsWith(staging + sep);
-    for (let i = 0; i < moves.length;) {
+    const database = moves.find(m => m.from === join(staging, DB))!;
+    const goesIn = new Map(moves.filter(movesIn).map(m => [m.to, m.from]));
+    for (let i = 0; i < moves.length && await exists(database.from);) {
       const m = moves[i]!;
-      if (!await exists(m.from) || (!movesIn(m) && await exists(m.to))) { i++; continue; }
+      const copy = goesIn.get(m.from);
+      const done = !await exists(m.from) || (!movesIn(m) && (await exists(m.to) || (copy !== undefined && !await exists(copy))));
+      if (done) { i++; continue; }
       if (movesIn(m)) {
         const name = basename(m.from);
         const standing: string[] = [];
@@ -305,6 +373,7 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
         if (standing.length) {
           const known = moves.map(o => o.to).find(to => ASIDE.test(basename(dirname(to))) && dirname(dirname(to)) === root);
           const aside = known ? dirname(known) : join(root, await freeName('ledge-aside-'));
+          if (!known) await fills(staging, [basename(aside)]);
           let n = 1;
           while (await exists(join(aside, `other-${n}`)) || moves.some(o => o.to.startsWith(join(aside, `other-${n}`) + sep))) n++;
           moves.splice(i, 0, ...standing.map(s => ({ from: m.to + s, to: join(aside, `other-${n}`, name + s) })));
@@ -317,6 +386,7 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
     }
     for (const m of moves) if (!movesIn(m) && basename(m.to).startsWith(DB) && await exists(m.to)) await chmod(m.to, 0o600);
     await rm(staging, { recursive: true, force: true });
+    if (!await exists(database.to)) throw new Error(`no database at ${database.to}`);
   }
 
   async function restore(id: string, journal: MoveJournal): ReturnType<OpenRigBackups['restore']> {
@@ -329,11 +399,13 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
         const f = await find(id);
         if (!f) return { ok: false, reason: 'not_found' };
         if (f.by !== 'ledge') return { ok: false, reason: 'not_ledge' };
-        await rm(staging, { recursive: true, force: true }); // of a return that died before its first move
-        let planned: Move[] | null = null;
-        try { planned = await prepare(f, staging); } finally { if (!planned) await rm(staging, { recursive: true, force: true }); }
-        if (!planned) { console.error(`openrig: ${id} is damaged or incomplete, not put back`); return { ok: false, reason: 'failed' }; }
-        moves = planned;
+        for (const name of await readdir(root)) if (RESTORING.test(name)) await rm(join(root, name), { recursive: true, force: true }); // of returns that died before their first move
+        try {
+          moves = await prepare(f, staging);
+        } catch (e) {
+          await rm(staging, { recursive: true, force: true });
+          throw e;
+        }
         await journal.plan(moves);
       }
       await finish([...moves], staging, journal);
@@ -347,7 +419,7 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
   async function remove(id: string): ReturnType<OpenRigBackups['remove']> {
     const f = await find(id);
     if (!f) return 'not_found';
-    if (await keep() === id) return 'kept';
+    if ((await kept()).has(id)) return 'kept';
     if (f.by === 'hand') {
       for (const file of [...f.files].reverse()) await rm(file, { recursive: true, force: true }); // the copy itself last: it is what lists the others
     } else {
@@ -366,10 +438,11 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
 
   return {
     async list() {
-      const kept = await keep();
-      const all = await Promise.all((await scan()).map(f => entry(f, kept)));
+      const keeps = await kept();
+      const all = await Promise.all((await scan()).map(f => entry(f, keeps)));
       return all.filter(e => e !== null).sort((a, b) => b.at - a.at);
     },
+    databasePath: () => database(),
     make: o => alone(() => make(o)),
     restore: (id, journal) => alone(() => restore(id, journal)),
     remove: id => alone(() => remove(id)),

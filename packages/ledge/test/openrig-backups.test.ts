@@ -7,11 +7,12 @@ import { createOpenRigBackups, type MoveJournal } from '../src/daemon/openrigBac
 import { copyDatabase } from '../src/daemon/sqliteCopyWorker.js';
 
 /** Stands for a daemon that dies around a move: the n-th rename from now is made (or not), then nothing more is. */
-const crash = vi.hoisted(() => ({ left: Infinity, made: true, dead: false }));
+const crash = vi.hoisted(() => ({ left: Infinity, made: true, dead: false, copied: (_from: string): void => undefined }));
 vi.mock('node:fs/promises', async original => {
   const fs = await original<typeof import('node:fs/promises')>();
   return {
     ...fs,
+    copyFile: async (from: string, to: string) => { await fs.copyFile(from, to); crash.copied(from); },
     rename: async (from: string, to: string) => {
       if (crash.dead) throw new Error('dead');
       if (--crash.left > 0) return fs.rename(from, to);
@@ -59,7 +60,7 @@ function openrig(at = mkdtempSync(join(tmpdir(), 'openrig-'))): sqlite.DatabaseS
 }
 
 beforeEach(() => { openrig(); });
-afterEach(() => { Object.assign(crash, { left: Infinity, made: true, dead: false }); for (const d of open.splice(0)) { try { d.close(); } catch { /* closed by the test */ } } });
+afterEach(() => { Object.assign(crash, { left: Infinity, made: true, dead: false, copied: () => undefined }); for (const d of open.splice(0)) { try { d.close(); } catch { /* closed by the test */ } } });
 
 const backups = (more: Partial<Parameters<typeof createOpenRigBackups>[0]> = {}) => createOpenRigBackups({ openrigHome: home, now: () => T, ...more });
 const made = async (b = backups()) => { const r = await b.make({ from: '0.8.1', to: '0.8.3' }); if (!r.ok) throw new Error(r.reason); return { id: r.id, dir: join(home, 'backups', r.id) }; };
@@ -124,6 +125,55 @@ describe('make', () => {
     expect(existsSync(join(home, 'gone.sqlite'))).toBe(false);
   });
 
+  it('saves no other database when the one that is named is not a whole path', async () => {
+    writeFileSync(join(home, 'daemon.json'), JSON.stringify({ db: 'rig.db' }));
+    expect(await backups().databasePath()).toBeNull();
+    expect(await backups().make({})).toEqual({ ok: false, reason: 'no_database' });
+    rmSync(join(home, 'daemon.json'));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ db: { path: './rig.db' } }));
+    expect(await backups().make({})).toEqual({ ok: false, reason: 'no_database' });
+    expect(await backups().make({ db: 'openrig.sqlite' })).toEqual({ ok: false, reason: 'no_database' });
+    writeFileSync(join(home, 'daemon.json'), JSON.stringify({ db: '' })); // what OpenRig writes when it does not know
+    writeFileSync(join(home, 'config.json'), '{}');
+    expect(await backups().databasePath()).toBe(join(home, 'openrig.sqlite'));
+  });
+
+  it('saves the database read before the stop, which took daemon.json away', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'elsewhere-')), 'rig.db');
+    db(path).exec("CREATE TABLE events(id INTEGER PRIMARY KEY, what TEXT); INSERT INTO events(what) VALUES ('mine')");
+    writeFileSync(join(home, 'daemon.json'), JSON.stringify({ db: path }));
+    const b = backups();
+    const named = await b.databasePath();
+    expect(named).toBe(path);
+    rmSync(join(home, 'daemon.json'));
+    const r = await b.make({ db: named! });
+    expect(rows(join(home, 'backups', r.ok ? r.id : '', 'openrig.sqlite'))).toEqual(['mine']);
+  });
+
+  it('refuses a database without a table', async () => {
+    writeFileSync(join(home, 'empty.sqlite'), '');
+    expect(await backups().make({ db: join(home, 'empty.sqlite') })).toEqual({ ok: false, reason: 'not_whole' });
+  });
+
+  it('copies again a file written during its copy, and gives up when it is written again', async () => {
+    const page = join(home, 'studio/data/page.md');
+    let writes = 1;
+    crash.copied = from => { if (from === page && writes-- > 0) writeFileSync(page, `written ${writes}`); };
+    const { dir } = await made();
+    expect(readFileSync(join(dir, 'studio/data/page.md'), 'utf8')).toBe('written 0');
+    writes = 2;
+    expect(await backups().make({})).toEqual({ ok: false, reason: 'not_whole' });
+    expect(readdirSync(join(home, 'backups'))).toEqual([relative(join(home, 'backups'), dir)]);
+  });
+
+  it('leaves out what goes away during the copy, and the backup still returns', async () => {
+    crash.copied = from => { if (from.endsWith('page.md')) rmSync(join(home, 'studio/data'), { recursive: true, force: true }); };
+    const { id, dir } = await made();
+    expect(existsSync(join(dir, 'studio/run.sh'))).toBe(true);
+    expect(existsSync(join(dir, 'studio/data/page.md'))).toBe(false);
+    expect(await backups().restore(id, journal())).toEqual({ ok: true });
+  });
+
   it('gives two backups of one second two names', async () => {
     const b = backups();
     const ids = [(await made(b)).id, (await made(b)).id];
@@ -169,7 +219,7 @@ describe('copyDatabase', () => {
   it('goes through VACUUM INTO on a Node without backup()', async () => {
     const dest = to();
     const { backup: _, ...old } = sqlite;
-    expect(await copyDatabase(join(home, 'openrig.sqlite'), dest, old)).toEqual({ ok: true });
+    expect(await copyDatabase(join(home, 'openrig.sqlite'), dest, old)).toEqual({ ok: true, rows: { events: 2, 'odd "name': 0 } });
     expect(rows(dest)).toEqual(['early', 'late']);
     expect(mode(dest)).toBe(0o600);
   });
@@ -336,6 +386,90 @@ describe('restore', () => {
     }
     expect(deaths).toBe(8);
   }, 60_000);
+
+  it('moves nothing when a finished return is run again, its aside removed', async () => {
+    const id = await converted();
+    const j = journal();
+    const b = later();
+    expect(await b.restore(id, j)).toEqual({ ok: true });
+    expect(await b.remove(ASIDE)).toBe('removed');
+    const before = tree(home);
+    expect(await b.restore(id, j)).toEqual({ ok: true });
+    expect(tree(home)).toEqual(before);
+    expect(rows(join(home, 'openrig.sqlite'))).toEqual(['early', 'late']);
+  });
+
+  it('says failed, not ok, when a finished return has no database at its place', async () => {
+    const id = await converted();
+    const j = journal();
+    await later().restore(id, j);
+    rmSync(join(home, 'openrig.sqlite'));
+    expect(await later().restore(id, j)).toEqual({ ok: false, reason: 'failed' });
+  });
+
+  it("keeps an unfinished return's aside, and does not take away again the Studio it put back", async () => {
+    const id = await converted();
+    const j = journal();
+    Object.assign(crash, { left: 6, made: true, dead: false }); // five aside, then Studio in
+    await later().restore(id, j);
+    Object.assign(crash, { left: Infinity, dead: false });
+    expect(readFileSync(join(home, 'studio/data/page.md'), 'utf8')).toBe('old studio');
+    const b = later();
+    expect((await b.list()).find(e => e.id === ASIDE)!.deletable).toBe(false);
+    expect(await b.remove(ASIDE)).toBe('kept');
+    rmSync(join(home, 'backups', ASIDE), { recursive: true }); // by hand
+    expect(await b.restore(id, j)).toEqual({ ok: true });
+    expect(readFileSync(join(home, 'studio/data/page.md'), 'utf8')).toBe('old studio');
+    expect(readdirSync(join(home, 'plugins'))).toEqual(['core']);
+    expect(rows(join(home, 'openrig.sqlite'))).toEqual(['early', 'late']);
+    expect(existsSync(join(home, 'backups', ASIDE))).toBe(false);
+  });
+
+  it('puts the modes back as they were', async () => {
+    chmodSync(join(home, 'studio/data'), 0o750);
+    chmodSync(join(home, 'studio/data/page.md'), 0o440);
+    chmodSync(join(home, 'plugins'), 0o711);
+    const { id } = await made();
+    expect(await later().restore(id, journal())).toEqual({ ok: true });
+    expect(['studio/data', 'studio/data/page.md', 'studio/run.sh', 'plugins', 'plugins/core/hook.json'].map(f => mode(join(home, f)))).toEqual([0o750, 0o440, 0o755, 0o711, 0o644]);
+  });
+
+  it.each([
+    ['is another one', 'CREATE TABLE events(id INTEGER PRIMARY KEY, what TEXT)'],
+    ['has no table', '']
+  ])('refuses a sound database that %s', async (_what, sql) => {
+    const { id, dir } = await made();
+    rmSync(join(dir, 'openrig.sqlite'));
+    writeFileSync(join(dir, 'openrig.sqlite'), '');
+    if (sql) { const d = db(join(dir, 'openrig.sqlite')); d.exec(sql); d.close(); }
+    const j = journal();
+    expect(await later().restore(id, j)).toEqual({ ok: false, reason: 'failed' });
+    expect(j.moves).toEqual([]);
+    expect(rows(join(home, 'openrig.sqlite'))).toEqual(['early', 'late']);
+  });
+
+  it('refuses a backup that lost a file', async () => {
+    const { id, dir } = await made();
+    rmSync(join(dir, 'studio/data/page.md'));
+    expect(await later().restore(id, journal())).toEqual({ ok: false, reason: 'failed' });
+    expect(existsSync(join(home, 'studio/data/page.md'))).toBe(true);
+  });
+
+  it('clears what dead returns prepared, whatever their backup', async () => {
+    const { id } = await made();
+    write(join(home, 'backups/ledge-20261201-000000.restoring/openrig.sqlite'), 'half');
+    expect(await later().restore(id, journal())).toEqual({ ok: true });
+    expect(readdirSync(join(home, 'backups')).sort()).toEqual([id, ASIDE]);
+  });
+
+  it('says why a backup does not go back', async () => {
+    const { id } = await made();
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const b = later({ copy: async () => ({ ok: false, reason: 'no_space', detail: 'database or disk is full' }) });
+    await b.restore(id, journal());
+    expect(said.mock.calls.flat().join()).toContain('no_space (database or disk is full)');
+    said.mockRestore();
+  });
 
   it('sets aside an empty database that something made meanwhile, with its -wal', async () => {
     const id = await converted();
