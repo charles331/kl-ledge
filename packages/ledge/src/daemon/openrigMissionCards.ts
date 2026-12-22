@@ -13,6 +13,7 @@ export interface ChainCard {
   /** The row that decided the chain's column. */ row?: string;
   /** Only for a chain the person started: its root row, and the seat it was given to. */ request?: { id: string; title: string; to: string; at: string };
   open: boolean;
+  /** Open work the board shows on no card of its own (inside the operator's rigs): it keeps its mission open. */ hidden?: true;
 }
 export interface MissionCard { card: BoardCard; ids: Set<string>; members: ChainCard[] }
 
@@ -25,7 +26,9 @@ const oldestFirst = (a: ChainCard, b: ChainCard): number => a.card.since.localeC
  *  nothing is open does the request speak (or, without it, the last member to end). */
 function deciding(members: readonly ChainCard[], request: ChainCard | undefined): ChainCard {
   const sorted = [...members].sort(oldestFirst);
-  const open = sorted.filter(m => m.open);
+  const all = sorted.filter(m => m.open), visible = all.filter(m => !m.hidden);
+  // Hidden work speaks only when nothing else is open.
+  const open = visible.length ? visible : all;
   return open.find(m => m.card.column === 'mine')
     ?? open.filter(m => m.card.column === 'running').at(-1)
     ?? [...open].sort((a, b) => pressing(a) - pressing(b))[0]
@@ -34,7 +37,7 @@ function deciding(members: readonly ChainCard[], request: ChainCard | undefined)
 
 /**
  * The board's cards: one per mission, in the order the missions are met, and one per chain without a mission. `titles`: the first
- * request of a mission as an earlier read found it, by mission id, so its card keeps its id and title once that request is no longer read.
+ * request of a mission as an earlier read found it, by mission id, so its card keeps its id and title once that request is no longer read. `updates` is the caller's to count, by card.
  */
 export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap<string, { id: string; title: string; to?: string }>): MissionCard[] {
   const groups = new Map<string, ChainCard[]>();
@@ -53,7 +56,7 @@ export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap
     const unsure = partial && !members.some(m => m.open);
     const card: BoardCard = {
       id: named?.id ?? `mission:${mission}`, column: unsure ? 'waiting' : by.card.column, kind: unsure ? 'blocked' : by.card.kind, since, title: named?.title ?? mission, mission,
-      asks: [...new Set([...members].sort(oldestFirst).flatMap(m => m.card.asks))], updates: members.reduce((n, m) => n + m.card.updates, 0),
+      asks: [...new Set([...members].sort(oldestFirst).flatMap(m => m.card.asks))], updates: 0,
       ...(waitsOn ? { waitsOn } : {}), ...(holder ? { holder } : {}), ...(stalledSince ? { stalledSince } : {}),
       ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {})
     };

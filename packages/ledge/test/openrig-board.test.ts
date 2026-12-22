@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
 import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
+import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
@@ -864,5 +865,138 @@ describe('#217 board: one card per mission', () => {
     // A panel still open on `mission:<id>` once the request was found, or on one of the mission's other rows.
     for (const id of ['mission:M1', 'back']) expect((await board.detail(id)).history.map(h => h.to).sort(), id).toEqual([BACK, LEAD, MAX].sort());
     expect(await old.board.detail('mission:nope')).toMatchObject({ error: 'not_found', history: [] });
+  });
+});
+
+// #217, over days: rows leave the reads a day after they ended, and the mission must not change its story with them.
+describe('#217 board: a mission over time', () => {
+  const at = (day: number, hhmm: string) => `2026-11-${day}T${hhmm}:00.000Z`;
+  const M1 = ['mission:M1'];
+  const made = (id: string, from: string, to: string, state: string, created: string, updated: string, extra: Partial<Row> = {}): Row =>
+    row(id, from, to, state, '00:00', { tsCreated: created, tsUpdated: updated, ...(state === 'done' ? { closureReason: 'no-follow-on' } : { claimedAt: created }), ...extra });
+  const busy = stateWith({ [LEAD]: 'running', [BACK]: 'running' });
+  /** A board and its notices over a clock and rows the test moves. */
+  const live = (rows: Row[], clock: string, steps: Record<string, unknown[]> = {}) => {
+    let now = Date.parse(clock);
+    const b = boardOf({ rows, steps, now: () => now, state: busy });
+    let text: string | null = null;
+    const watch = createBoardWatch({ load: async () => text, save: async x => { text = x; }, now: () => now });
+    const read = async () => {
+      const r = await b.board.read(), cards = parseBoardCards(r.cards);
+      return { cards, events: (await watch.read(cards, b.board.merged(), b.board.ended())).map(e => e.kind) };
+    };
+    const change = (id: string, patch: Partial<Row>) => { const i = rows.findIndex(r => r.qitemId === id); rows[i] = { ...rows[i]!, ...patch }; };
+    return { ...b, read, change, to: (c: string) => { now = Date.parse(c); } };
+  };
+  const seen = (cards: { id: string; column: string; kind: string; mission?: string }[]) => cards.map(c => [c.id, c.column, c.kind, c.mission]);
+
+  it('a canceled request still decides the outcome once it left the read: no « Livré », no notice (I1)', async () => {
+    const rows = () => [
+      made('req', PERSON, LEAD, 'canceled', at(26, '08:00'), at(26, '09:00'), { tags: M1, closureReason: 'canceled', summary: 'La demande' }),
+      made('sub', LEAD, BACK, 'done', at(26, '08:30'), at(26, '11:00'), { tags: M1 })
+    ];
+    const b = live(rows(), at(26, '12:00'));
+    const first = await b.read();
+    expect(first.cards).toMatchObject([{ id: 'req', kind: 'canceled', since: at(26, '09:00') }]);
+    b.to(at(27, '10:00'));
+    const next = await b.read();
+    expect(next.cards).toEqual(first.cards);
+    expect(next.events).toEqual([]);
+    expect((await live(rows(), at(27, '10:00')).read()).cards).toEqual(first.cards);
+    // Its rows are kept: the next read costs its two lists.
+    const calls = b.calls.length;
+    await b.read();
+    expect(b.calls.slice(calls)).toHaveLength(2);
+  });
+
+  it('a request at work in the operator\'s rig is its mission\'s member: a finished task delivers nothing (I2)', async () => {
+    const sub = made('sub', LEAD, BACK, 'in-progress', at(27, '18:00'), at(27, '18:00'), { tags: M1 });
+    const shapes: Row[][] = [
+      [made('req', PERSON, MAX, 'in-progress', at(27, '17:00'), at(27, '17:01'), { tags: M1 }), sub],
+      [made('req', PERSON, COORD, 'handed-off', at(27, '17:00'), at(27, '17:01'), { tags: M1, handedOffTo: MAX }),
+        made('next', COORD, MAX, 'in-progress', at(27, '17:01'), at(27, '17:02'), { tags: M1, handedOffFrom: 'req' }), sub]
+    ];
+    for (const rows of shapes) {
+      const b = live(rows, at(27, '18:30'));
+      await b.read();
+      b.change('sub', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '19:00') });
+      b.to(at(27, '19:01'));
+      const r = await b.read();
+      expect(r.cards).toMatchObject([{ id: 'req', holder: { seat: MAX } }]);
+      expect(r.cards[0]!.column).not.toBe('delivered');
+      expect(r.events).not.toContain('delivered');
+    }
+  });
+
+  it('any open row of the mission, hidden or not, keeps it out of « Livré » and of the archive; news not seen yet does not (I2)', async () => {
+    const rows = (hidden: Row): Row[] => [
+      made('req', PERSON, LEAD, 'done', at(24, '08:00'), at(24, '09:00'), { tags: M1 }), made('sub', LEAD, BACK, 'done', at(24, '08:30'), at(27, '11:00'), { tags: M1 }), hidden];
+    const inside = made('in', MAX, 'advisor-agent@kernel', 'in-progress', at(27, '10:00'), at(27, '10:00'), { tags: M1 });
+    const b = live(rows(inside), at(27, '12:00'));
+    const r = await b.read();
+    expect(r.cards.map(c => [c.id, c.column])).toEqual([['req', 'running']]);
+    b.to(at(29, '12:00'));
+    await b.read();
+    expect(await b.board.archive()).toMatchObject({ cards: [], total: 0 });
+    // A hidden row speaks only when no other is open.
+    const both = await live([...rows(inside), made('more', LEAD, QA, 'pending', at(27, '09:00'), at(27, '09:00'), { tags: M1, claimedAt: null })], at(27, '12:00')).read();
+    expect(both.cards).toMatchObject([{ id: 'req', kind: 'unclaimed', row: 'more' }]);
+    const news = made('news', LEAD, PERSON, 'pending', at(27, '10:00'), at(27, '10:00'), { tags: M1, humanIntent: 'update' });
+    expect((await live(rows(news), at(27, '12:00')).read()).cards.map(c => [c.id, c.column])).toEqual([['req', 'delivered']]);
+  });
+
+  it('a task the request had delegated stays in its mission while it is open, days after the request ended, for a new daemon too (I3)', async () => {
+    const steps = { req: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'task', ts: at(26, '08:30') })] };
+    for (const tags of [[], ['mission:TEAM']]) {
+      const rows = (): Row[] => [
+        made('req', PERSON, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: M1, summary: 'La demande' }),
+        made('task', LEAD, BACK, 'in-progress', at(26, '08:20'), at(26, '08:40'), { tags })
+      ];
+      const running = live(rows(), at(26, '12:00'), steps);
+      const expected = [['req', 'running', 'working', 'M1']];
+      expect(seen((await running.read()).cards)).toEqual(expected);
+      running.to(at(27, '12:00'));
+      const fresh = live(rows(), at(27, '12:00'), steps);
+      // Asked before the board was read, too.
+      expect((await fresh.board.archive()).cards).toEqual([]);
+      for (const b of [running, fresh]) {
+        const r = await b.read();
+        expect(seen(r.cards)).toEqual(expected);
+        expect(r.cards[0]).toMatchObject({ title: 'La demande', row: 'task' });
+        expect((await b.board.archive()).cards).toEqual([]);
+        const calls = b.calls.length;
+        await b.read();
+        expect(b.calls.slice(calls)).toHaveLength(2);
+        b.change('task', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '13:00') });
+        b.to(at(27, '13:01'));
+        const end = await b.read();
+        expect(seen(end.cards)).toEqual([['req', 'delivered', 'delivered', 'M1']]);
+      }
+    }
+  });
+
+  it('delivered, reopened by a complement, delivered again: each delivery is told once (I4)', async () => {
+    const rows = [made('req', PERSON, LEAD, 'in-progress', at(27, '08:00'), at(27, '08:01'), { tags: M1 })];
+    const b = live(rows, at(27, '08:02'));
+    await b.read();
+    b.change('req', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '09:00') });
+    b.to(at(27, '09:01'));
+    expect((await b.read()).events).toEqual(['delivered']);
+    rows.push(made('more', PERSON, LEAD, 'in-progress', at(27, '10:00'), at(27, '10:00'), { tags: M1 }));
+    b.to(at(27, '10:01'));
+    expect((await b.read()).events).toEqual([]);
+    b.change('more', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '11:00') });
+    b.to(at(27, '11:01'));
+    expect((await b.read()).events).toEqual(['delivered']);
+    expect((await b.read()).events).toEqual([]);
+  });
+
+  it('an archive asked before the board was ever read leaves out a mission still open, and fills its page with the next (M2)', async () => {
+    const rows = [
+      made('req', PERSON, LEAD, 'done', at(20, '08:00'), at(21, '09:00'), { tags: M1 }), made('sub', LEAD, BACK, 'in-progress', at(20, '09:00'), at(27, '09:00'), { tags: M1 }),
+      made('old', PERSON, LEAD, 'done', at(18, '08:00'), at(19, '09:00'), { tags: ['mission:M2'] })
+    ];
+    const { board } = live(rows, at(27, '12:00'));
+    for (let i = 0; i < 2; i++) expect(await board.archive({ limit: 1 })).toMatchObject({ cards: [{ id: 'old' }], total: 1 });
   });
 });

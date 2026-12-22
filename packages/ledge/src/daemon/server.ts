@@ -476,7 +476,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     try {
       const cards = parseBoardCards(r.cards);
       if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
-      for (const e of await boardWatch.read(cards, board.merged())) notifyBoard?.(e);
+      for (const e of await boardWatch.read(cards, board.merged(), board.ended())) notifyBoard?.(e);
       const evening = await boardWatch.evening(await gate.journal(), q => board.cardOf(q), new Map(cards.map(c => [c.id, c.title])));
       if (evening) notifyBoard?.(evening);
     } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }

@@ -129,6 +129,22 @@ describe('createBoardWatch', () => {
     expect((await w.read([stalled('req', T(1))], new Map([['req', ['a']]]))).map(x => [x.kind, x.kind === 'stalled' && x.card.id])).toEqual([['stalled', 'req']]);
   });
 
+  it('a delivered card back at work is forgotten, so its next delivery is told (#217)', async () => {
+    const w = createBoardWatch(disk().deps);
+    await w.read([card('a')]);
+    expect(await w.read([delivered('a')])).toHaveLength(1);
+    expect(await w.read([card('a')])).toEqual([]);
+    expect(await w.read([delivered('a')])).toHaveLength(1);
+  });
+
+  it('chains told one by one, then shown as one mission: not told again; one of them new, the mission is told (#217)', async () => {
+    const told = () => createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":["x","z"]}', save: async () => {} });
+    const w = told();
+    expect(await w.read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'z']]]))).toEqual([]);
+    expect(await w.read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'z']]]))).toEqual([]);
+    expect(await told().read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'w']]]))).toHaveLength(1);
+  });
+
   it('a card turning « lâchée » is said once for its stalledSince, again only for a new one', async () => {
     const w = createBoardWatch(disk().deps);
     await w.read([card('a')]);

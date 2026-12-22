@@ -89,8 +89,14 @@ describe('#217 groupByMission: the column and the member that decides it', () =>
     expect(one([chain('a', { partial: true }), done('b', t('12:00'))])).toMatchObject({ column: 'running', kind: 'working', partial: true });
   });
 
-  it('updates add up; an ask two members share is listed once', () => {
-    const c = one([chain('a', { updates: 2, asks: ['k'], column: 'mine', kind: 'question' }), chain('b', { updates: 3, asks: ['k'], column: 'mine', kind: 'question' })]);
-    expect(c).toMatchObject({ updates: 5, asks: ['k'] });
+  it('an ask two members share is listed once', () => {
+    const c = one([chain('a', { asks: ['k'], column: 'mine', kind: 'question' }), chain('b', { asks: ['k'], column: 'mine', kind: 'question' })]);
+    expect(c).toMatchObject({ asks: ['k'] });
+  });
+
+  it('a hidden member still open keeps the mission open, and speaks only when no other does', () => {
+    const inside = chain('in', { since: t('12:00') }, { hidden: true });
+    expect(one([done('r1', t('11:00'), {}, request('r1', t('09:00'))), inside])).toMatchObject({ id: 'r1', column: 'running', row: 'in-row' });
+    expect(one([inside, chain('w', { column: 'waiting', kind: 'held' })])).toMatchObject({ column: 'waiting', kind: 'held', row: 'w-row' });
   });
 });
