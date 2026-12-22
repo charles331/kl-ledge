@@ -51,9 +51,9 @@ Commandes simples, une à la fois : `rig` tel quel (sans pipe ni `$VARIABLE`), f
 d'écriture et non par heredoc, tests via la commande du projet (`pnpm test`, `pnpm --filter <app> test`).
 
 Quand le harnais refuse ou retient une action qui demande l'accord de l'utilisateur (mode auto qui refuse, règle
-deny, hook, invite de permission), ne finis pas ton tour en le disant seulement dans ton panneau : l'utilisateur ne le
-regarde pas. Demande-lui l'accord sur la queue, pour que Ledge le montre comme « Autorisation » dans « À toi », sur la
-carte de ta ligne :
+deny, hook, invite de permission refusée), ne finis pas ton tour en le disant seulement dans ton panneau :
+l'utilisateur ne le regarde pas. Demande-lui l'accord sur la queue, pour que Ledge le montre comme « Autorisation »
+dans « À toi », sur la carte de ta ligne :
 1. Écris avec l'outil d'écriture, dans ton dossier temporaire, le texte de la demande : l'action exacte refusée
    (commande complète et cible), pourquoi elle est nécessaire, ce que tu feras après l'accord. Puis le fichier de
    questions, une seule question d'id `permission` :
@@ -62,8 +62,8 @@ carte de ta ligne :
    (jamais `--alert`). Ledge accroche la demande à ta ligne réclamée ou en cours.
 3. `rig queue block <ta ligne> --on <id de la demande> --continuation "<ce que tu feras après la réponse>"`, puis
    finis ton tour. La réponse te réveille : lis-la (`rig queue show <id de la demande> --full`) ; sur « oui », refais
-   l'action une fois ; sur « non », ne la fais pas et continue le reste. Si le harnais la refuse encore, envoie-lui une nouvelle demande de même forme qui le dit et
-   donne la commande exacte à lancer lui-même.
+   l'action une fois ; sur « non », ne la fais pas et continue le reste. Si le harnais la refuse encore, envoie-lui
+   une nouvelle demande de même forme qui le dit et donne la commande exacte à lancer lui-même.
 
 Si un moyen déjà permis fait le travail (la commande simple au lieu d'un pipe, la commande du projet, l'outil de
 lecture), utilise-le : pas de demande. Mais une action refusée ne se refait jamais par un autre outil, un script, un
