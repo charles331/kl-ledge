@@ -152,6 +152,48 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('starting');
   });
 
+  test(`hover, every filled or red button, ${theme}`, async ({ page }, info) => {
+    const { extras } = await open(page, theme, { state: STOPPED, infra: { infra: DOWN } });
+    const shot = shooter(page, info, theme);
+    /** The text's contrast with what is painted behind it, under the mouse. */
+    const readable = async (button: Locator, name: string, card: Locator) => {
+      await button.hover();
+      const ratio = await button.evaluate(el => {
+        const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+        const view = el.ownerDocument.defaultView!, layers: string[] = [];
+        for (let e: Element | null = el; e; e = e.parentElement) layers.unshift(view.getComputedStyle(e).backgroundColor);
+        const light = () => { const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].map(v => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+        for (const l of layers) { c.fillStyle = l; c.fillRect(0, 0, 1, 1); }
+        const back = light();
+        c.fillStyle = view.getComputedStyle(el).color; c.fillRect(0, 0, 1, 1);
+        const ink = light();
+        return (Math.max(back, ink) + 0.05) / (Math.min(back, ink) + 0.05);
+      });
+      await shot(`hover-${name}`, card);
+      expect.soft(ratio, name).toBeGreaterThan(4.5);
+    };
+    const inPage = (name: string | RegExp) => orp(page).getByRole('button', { name }).first();
+    await readable(inPage('Démarrer OpenRig'), 'demarrer', part(page, 'daemon'));
+    await readable(inPage('Démarrer sans les rigs'), 'demarrer-sans', part(page, 'daemon'));
+    await readable(inPage('Journal'), 'journal', orp(page).locator('.inf-top'));
+    await readable(inPage('Copier le rapport'), 'rapport', orp(page).locator('.inf-top'));
+    await readable(menu(page).getByRole('button', { name: 'Démarrer le daemon' }), 'menu-demarrer', menu(page));
+    extras.openrig = STATE;
+    extras.infra = { infra: { ...INFRA, supervision: { kind: 'ledge', unitInstalled: true, pid: 739600 } } };
+    extras.board = { board: BOARD({ state: 'not_set_up', isDefault: false }) };
+    await page.reload();
+    await menu(page).getByRole('button', { name: /^Infrastructure/ }).click();
+    await readable(inPage('Réparer et redémarrer OpenRig…'), 'reparer', part(page, 'supervision'));
+    await readable(inPage('Connecter Ledge à OpenRig'), 'connecter', part(page, 'gateway'));
+    for (const name of ['Redémarrer…', 'Arrêter…', 'Ouvrir son fil', 'Revenir au kernel…', 'Voir le détail']) await readable(inPage(name), `simple-${name.replace(/\W/g, '')}`, orp(page));
+    for (const name of ['Arrêter le daemon', 'Redémarrer le daemon']) await readable(menu(page).getByRole('button', { name }), `menu-${name.slice(0, 3)}`, menu(page));
+    await press(page, 'Arrêter…');
+    await readable(inPage('Confirmer l’arrêt'), 'confirmer-arret', part(page, 'daemon'));
+    await press(page, 'Annuler');
+    await press(page, 'Redémarrer…');
+    await readable(inPage('Confirmer le redémarrage'), 'confirmer-redemarrage', orp(page));
+  });
+
   test(`passerelle, ${theme}`, async ({ page }, info) => {
     await open(page, theme, { board: BOARD({ state: 'not_set_up', isDefault: false }) });
     const shot = shooter(page, info, theme);
