@@ -1,4 +1,7 @@
 // #164 lot 3: openrig.seatAsk in the daemon answers the asker only, and never a phone.
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { parseServerMessage, type SeatAsk, type ServerMessage } from '@ledge/protocol';
@@ -19,8 +22,8 @@ const close: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 afterEach(stopAll);
 
-async function serve(seats?: SeatsService) {
-  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig, ...(seats ? { seats } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
+async function serve(seats?: SeatsService, more: object = {}) {
+  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig, ...more, ...(seats ? { seats } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
   close.push(() => srv.close());
   const front = async () => {
     const got: ServerMessage[] = [], ws = new WebSocket(`ws://127.0.0.1:${srv.port}`, { headers: authHeaders() });
@@ -53,6 +56,22 @@ describe('#164 the daemon takes the gestures on a seat', () => {
     asker.send({ type: 'openrig.seatAsk', requestId: 's2', seat: 'dev@team', ask: { kind: 'capture' } });
     await until(() => answers(asker.got).length > 0);
     expect(answers(asker.got)).toEqual([{ type: 'openrig.seatAnswer', requestId: 's2', answer: { ok: false, reason: 'failed' } }]);
+  });
+
+  it('runs `rig` on this machine, whatever host the person selected for the command line', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-rig-')), said = join(dir, 'said');
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'rig'), `#!/bin/sh\nprintf '%s' "$OPENRIG_HOST_SELECTED" > '${said}'\necho '{"content":"a screen"}'\n`);
+    chmodSync(join(dir, 'bin', 'rig'), 0o755);
+    const rigs = [{ id: 'r1', name: 'team', nodes: [{ logicalId: 'dev', session: 'dev@team', runtime: 'claude-code' }] }];
+    const { asker } = await serve(undefined, {
+      openrig: { exclusive: async (work: () => Promise<unknown>) => work(), async state() { return { installed: true, daemon: { state: 'running', port: 1 }, rigs }; }, peek: () => undefined },
+      agentEnv: async () => ({ PATH: [join(dir, 'bin'), process.env.PATH].join(delimiter), OPENRIG_HOST_SELECTED: 'elsewhere' })
+    });
+    asker.send({ type: 'openrig.seatAsk', requestId: 's3', seat: 'dev@team', ask: { kind: 'capture' } });
+    await until(() => answers(asker.got).length > 0);
+    expect(answers(asker.got)).toMatchObject([{ answer: { ok: true, text: 'a screen' } }]);
+    expect(readFileSync(said, 'utf8')).toBe('local');
   });
 
   it('the phone\'s gateway refuses it', async () => {

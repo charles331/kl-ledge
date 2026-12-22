@@ -18,9 +18,9 @@ import type { RigHttp } from './openrigHuman.js';
 /** How much of the end of a terminal is shown. */
 const CAPTURE_LINES = 60;
 const CAPTURE_MAX = 64 * 1024;
-const READ_MS = 30_000, SEND_MS = 60_000, SET_MS = 30_000;
+const READ_MS = 30_000, SET_MS = 30_000;
 /** Longer than `rig`'s own wait for these (60 s and 120 s), so that it is the one to say what is not known. */
-const MOVE_MS = 90_000, SNAPSHOT_MS = 120_000, LAUNCH_MS = 150_000;
+const SEND_MS = 75_000, MOVE_MS = 90_000, SNAPSHOT_MS = 120_000, LAUNCH_MS = 150_000;
 /** The lists of tasks kept for the stop that may follow; an older one is asked for again. */
 const PLANS_MAX = 20;
 /** Rows of a seat that are no work: OpenRig's notice that its team is up, and its alert about the seat's own prompt. Their stay holds nothing back. */
@@ -42,7 +42,7 @@ function printed(r: Out): Json | undefined {
 const REASONS: Record<string, SeatReason> = {
   claimed_session: 'adopted', session_not_live: 'not_live', no_session: 'not_live', seat_not_found: 'unknown_seat',
   selection_changed: 'changed', plan_changed: 'changed', plan_seats_mismatch: 'changed', invalid_plan: 'changed',
-  no_usable_snapshot: 'no_snapshot', snapshot_unusable: 'no_snapshot'
+  typing_guard_enabled: 'protected', draft_aware_lifecycle: 'protected', attention_required: 'attention', no_usable_snapshot: 'no_snapshot', snapshot_unusable: 'no_snapshot'
 };
 const reasonOf = (code: string | null): SeatReason => (code !== null && Object.hasOwn(REASONS, code) ? REASONS[code]! : 'failed');
 /** Why a command that did not succeed did not: `unconfirmed` when it ended without OpenRig's answer, so may have been carried out. */
@@ -53,7 +53,36 @@ function whyNot(r: Out, j: Json | undefined): SeatReason {
   return reasonOf(str(j.code));
 }
 
+/** `rig send`'s refusals that say the text is in the terminal, or may be. Read first: they quote the error behind them, which may say nothing was typed. */
+const TYPED = /^(?:Text (?:is|was) |A text write to |The paste outcome )/m;
+/** Its refusals that say nothing was typed, in OpenRig's own words. Anything else may have been. */
+const NOT_TYPED = /no text was sent|was not typed|nothing was typed|no input (?:was )?written|^\s*The message was not sent\.|^Session '.*' not found\./im;
+/** The conversation a launch ends on, by the state OpenRig gives the seat; one it recovered otherwise says nothing of it. */
+const CONVERSATION: Record<string, SeatAnswer['conversation']> = { resumed: 'same', fresh: 'new', 'fresh-primed': 'new', rebuilt: 'new' };
+
+/** A seat as OpenRig has it. */
+interface Look {
+  /** Its session runs, whatever its agent does. */ live: boolean; adopted: boolean;
+  /** Its session runs and its agent does not work: a prompt, a start that failed, a shell alone. */ attention: boolean;
+  /** Typing protection: OpenRig refuses to stop it or to start it afresh. */ held: boolean;
+  /** For an answer: absent when neither « stopped » nor « works » is known. */ stopped: { stopped?: boolean };
+}
+function lookOf(j: Json): Look {
+  const status = str(j.session_status), startup = str(j.startup_status), life = str(j.lifecycle_state), g = obj(j.typingGuard);
+  const live = status === 'running' || status === 'attached';
+  // The session reads `running` as soon as its terminal exists: three other fields say whether an agent works in it.
+  const attention = live && (startup === 'attention_required' || startup === 'failed' || life === 'attention_required' || Object.keys(obj(j.agent_liveness)).length > 0);
+  const works = live && !attention && (startup === null || startup === 'ready') && (life === 'running' || (status === 'attached' && life === 'unknown'));
+  const down = status === null || status === 'exited' || status === 'superseded' || status === 'detached';
+  // OpenRig's own rule (seat-delivery-guard.js): a hold, wanted or in effect, except at the queue-only level; draft-aware while the seat runs.
+  const hold = (g.desired === true && g.desiredLevel !== 'queue-only') || (g.effective === true && g.effectiveLevel !== 'queue-only');
+  const draft = g.desiredMode === 'draft-aware' || g.effectiveMode === 'draft-aware';
+  return { live, adopted: j.origin === 'claimed', attention, held: hold || (live && draft), stopped: works ? { stopped: false } : down ? { stopped: true } : {} };
+}
+
 export interface SeatsService { /** Never rejects. */ ask(seat: string, a: SeatAsk): Promise<SeatAnswer> }
+/** `seen`: every row the seat had then, so that a later one is told apart. */
+interface Plan { seat: string; to: string; text: string; tasks: SeatTask[]; reminders: NonNullable<SeatAnswer['reminders']>; seen: Set<string> }
 interface Seat { rigId: string; logicalId: string; session: string; runtime: string; url: string }
 
 export function createSeats(deps: {
@@ -61,7 +90,7 @@ export function createSeats(deps: {
   /** Under the lock of OpenRig's actions; null when one runs. */ exclusive<T>(work: () => Promise<T>): Promise<T | null>; now?: () => number;
 }): SeatsService {
   const now = deps.now ?? Date.now;
-  const plans = new Map<string, { seat: string; to: string; text: string; tasks: SeatTask[] }>();
+  const plans = new Map<string, Plan>();
 
   const no = (reason: SeatReason, more: Partial<SeatAnswer> = {}): SeatAnswer => ({ ok: false, reason, ...more });
   const audited = ['--reason', WHY, '--operator', PERSON, '--json'];
@@ -76,31 +105,30 @@ export function createSeats(deps: {
   }
 
   /** The seat as OpenRig has it this instant: the state above may have been read before a step that changed it. */
-  async function look(s: Seat): Promise<{ live: boolean; adopted: boolean } | { reason: SeatReason }> {
+  async function look(s: Seat): Promise<Look | { reason: SeatReason }> {
     const r = await deps.http('GET', `${s.url}/api/seat/status/${encodeURIComponent(s.session)}`);
     const j = obj(r.json);
     if (r.status !== 200) return { reason: r.status === 404 && !str(j.code) ? 'too_old' : reasonOf(str(j.code)) };
-    return { live: j.session_status === 'running' || j.session_status === 'attached', adopted: j.origin === 'claimed' };
+    return lookOf(j);
   }
-  /** Whether the seat is stopped, for an answer; `else_` when OpenRig does not say. */
-  async function stoppedNow(s: Seat, else_?: boolean): Promise<{ stopped?: boolean }> {
-    const l = await look(s);
-    return 'live' in l ? { stopped: !l.live } : else_ === undefined ? {} : { stopped: else_ };
-  }
+
+  /** What OpenRig refuses to stop or start afresh, known before anything runs. */
+  const kept = (l: Look): SeatAnswer | null => (l.adopted ? no('adopted', l.stopped) : l.held ? no('protected', l.stopped) : null);
 
   /** What makes a stop impossible, before anything runs; else the seat's identity, which the stop must still find. */
-  async function beforeStop(s: Seat): Promise<{ expected: Json } | SeatAnswer> {
+  async function beforeStop(s: Seat): Promise<{ expected: Json; stopped: Look['stopped'] } | SeatAnswer> {
     const l = await look(s);
     if ('reason' in l) return no(l.reason);
-    if (l.adopted) return no('adopted', { stopped: !l.live });
-    if (!l.live) return no('not_live', { stopped: true });
+    if (!l.live && !l.adopted) return no('not_live', l.stopped);
+    const refusal = kept(l);
+    if (refusal) return refusal;
     const r = await deps.http('GET', `${s.url}/api/seat/stop-precondition/${encodeURIComponent(s.session)}`);
     const j = obj(r.json), expected = obj(j.expected);
-    if (r.status === 200 && str(expected.nodeId)) return { expected };
-    return no(r.status === 404 && !str(j.code) ? 'too_old' : reasonOf(str(j.code)), { stopped: false });
+    if (r.status === 200 && str(expected.nodeId)) return { expected, stopped: l.stopped };
+    return no(r.status === 404 && !str(j.code) ? 'too_old' : reasonOf(str(j.code)), l.stopped);
   }
 
-  async function stop(s: Seat, expected: Json): Promise<SeatAnswer> {
+  async function stop(s: Seat, { expected, stopped }: { expected: Json; stopped: Look['stopped'] }): Promise<SeatAnswer> {
     const r = await deps.http('POST', `${s.url}/api/seat/stop/${encodeURIComponent(s.session)}`, { reason: WHY, operator: PERSON, expected });
     const j = obj(r.json), code = str(j.code);
     if (r.status === 200 && j.ok === true) return { ok: true, stopped: true };
@@ -108,14 +136,18 @@ export function createSeats(deps: {
     const reason = reasonOf(code);
     if (reason === 'not_live') return no(reason, { stopped: true });
     // No answer, or a stop that went part of the way: the seat itself says whether it is stopped.
-    if ((r.status === 0 && !r.unsent) || j.partialEffect === true || code === 'stop_uncertain')
-      return (await stoppedNow(s)).stopped ? { ok: true, stopped: true } : no('unconfirmed');
-    return no(reason, { stopped: false });
+    if ((r.status === 0 && !r.unsent) || j.partialEffect === true || code === 'stop_uncertain') {
+      const l = await look(s);
+      return 'live' in l && l.stopped.stopped ? { ok: true, stopped: true } : no('unconfirmed');
+    }
+    return no(reason, stopped);
   }
 
-  async function titles(s: Seat): Promise<Map<string, string>> {
+  /** The rows a seat has now; null when they could not be read. */
+  async function rows(s: Seat): Promise<SeatTask[] | null> {
     const r = await deps.http('GET', `${s.url}/api/queue/list?state=pending,in-progress,blocked&destinationSession=${encodeURIComponent(s.session)}&compact=1&limit=2000`);
-    return new Map(list(r.json).flatMap(q => { const id = str(q.qitemId), title = str(q.summary); return id && title ? [[id, title] as const] : []; }));
+    if (r.status !== 200 || !Array.isArray(r.json)) return null;
+    return list(r.json).flatMap(q => { const id = str(q.qitemId); return id ? [{ id, title: str(q.summary) || id, claimed: q.state === 'in-progress' }] : []; });
   }
 
   /** The seat the tasks go to: another one, running, or they would only wait elsewhere. */
@@ -134,7 +166,7 @@ export function createSeats(deps: {
     const j = printed(r);
     if (r.code !== 0 || j?.ok !== true) { const why = whyNot(r, j); return no(why === 'unconfirmed' ? 'failed' : why); }
     if (j.dryRun !== true || !Array.isArray(j.members) || j.nothingToMove) return no('failed');
-    const named = await titles(s);
+    const there = await rows(s) ?? [], named = new Map(there.map(t => [t.id, t.title]));
     const task = (m: Json, skipped: string | null): SeatTask[] => {
       const id = str(m.qitemId);
       return id ? [{ id, title: named.get(id) ?? id, claimed: m.state === 'in-progress' || str(m.claimedAt) !== null, ...(skipped !== null ? { skipped } : {}) }] : [];
@@ -143,10 +175,12 @@ export function createSeats(deps: {
       ...list(j.members).flatMap(m => { const a = obj(m.action); return task(m, a.kind === 'move' ? null : str(a.reason) ?? ''); }),
       ...list(j.omitted).filter(m => !NO_WORK.has(str(m.reason) ?? '')).flatMap(m => task(m, str(m.reason) ?? ''))
     ];
+    // A reminder an outside tool set stays on the seat: said, and no reason to keep the agent up.
+    const reminders = list(j.jobs).flatMap(x => { const job = str(x.jobId), a = obj(x.action); return job && a.kind === 'skip' && /^external\b/.test(str(a.reason) ?? '') ? [{ id: job, policy: str(x.policy) ?? '' }] : []; });
     const id = randomUUID();
-    plans.set(id, { seat: s.session, to, text: JSON.stringify(j), tasks });
+    plans.set(id, { seat: s.session, to, text: JSON.stringify(j), tasks, reminders, seen: new Set([...there, ...tasks].map(t => t.id)) });
     for (const old of plans.keys()) { if (plans.size <= PLANS_MAX) break; plans.delete(old); }
-    return { ok: true, plan: id, tasks };
+    return { ok: true, plan: id, tasks, ...(reminders.length ? { reminders } : {}) };
   }
 
   /** Moves the tasks of a plan, all of them or `ok` false. */
@@ -177,37 +211,59 @@ export function createSeats(deps: {
   }
 
   async function stopSeat(s: Seat, tasks: Extract<SeatAsk, { kind: 'stop' }>['tasks']): Promise<SeatAnswer> {
-    const held = tasks === 'leave' ? undefined : plans.get(tasks.plan);
-    if (tasks !== 'leave') {
-      if (!held || held.seat !== s.session || held.to !== tasks.to) return no('changed', { stopped: false });
-    }
     const ready = await beforeStop(s);
     if (!('expected' in ready)) return ready;
-    if (tasks === 'leave' || !held) return stop(s, ready.expected);
+    if (tasks === 'leave') return stop(s, ready);
+    const held = plans.get(tasks.plan);
+    if (!held || held.seat !== s.session || held.to !== tasks.to) return no('changed', ready.stopped);
     // A task that cannot move is known before any other has: none is moved for a stop that will not come.
-    if (held.tasks.some(t => t.skipped !== undefined)) return no('skipped', { stopped: false, tasks: held.tasks });
+    if (held.tasks.some(t => t.skipped !== undefined)) return no('skipped', { ...ready.stopped, tasks: held.tasks });
     const bad = await receiver(s, tasks.to);
-    if (bad) return no(bad, { stopped: false });
+    if (bad) return no(bad, ready.stopped);
     const went = await move(s, tasks.to, held);
-    if (!went.ok) return { ...went, stopped: false };
-    return { ...await stop(s, ready.expected), tasks: went.tasks };
+    if (!went.ok) return { ...went, ...ready.stopped };
+    const got = await stop(s, ready);
+    // OpenRig has no single command for both: a task that came in between waits on a seat that is now stopped.
+    const late = got.ok ? (await rows(s) ?? []).filter(t => !held.seen.has(t.id)) : [];
+    return { ...got, tasks: went.tasks, ...(held.reminders.length ? { reminders: held.reminders } : {}), ...(late.length ? { late } : {}) };
   }
 
-  /** `rig launch` of one seat: its current conversation, its saved model. `wasStopped`: what is known when OpenRig no longer answers. */
+  /** A launch OpenRig calls done: true only once the seat, read again, does not say otherwise. */
+  async function landed(s: Seat, more: Partial<SeatAnswer>): Promise<SeatAnswer> {
+    const l = await look(s);
+    if ('reason' in l) return { ok: true, ...more };
+    if (l.attention) return no('attention', more);
+    return l.stopped.stopped ? no('failed', l.stopped) : { ok: true, ...l.stopped, ...more };
+  }
+  /** A launch that did not go through, with where the seat stands. `wasStopped`: it was, before a launch that OpenRig refused. */
+  async function fell(s: Seat, reason: SeatReason, wasStopped = false): Promise<SeatAnswer> {
+    const l = await look(s);
+    if ('reason' in l) return no(reason, wasStopped && reason !== 'attention' && reason !== 'unconfirmed' ? { stopped: true } : {});
+    if (l.attention && (reason === 'failed' || reason === 'unconfirmed')) return no('attention');
+    // OpenRig says « attention » too of a launch it took back: nothing waits in a terminal then.
+    if (reason === 'attention') return l.stopped.stopped ? no('failed', l.stopped) : no('attention');
+    return no(reason, l.stopped);
+  }
+
+  /** `rig launch` of one seat: its current conversation, its saved model. */
   async function launch(s: Seat, wasStopped?: boolean): Promise<SeatAnswer> {
     const r = await deps.run(['launch', s.rigId, s.logicalId, '--json'], LAUNCH_MS);
     const j = printed(r);
     // It exits 0 and says `ok` too when it only held the seat, launching nothing.
     const nothing = Array.isArray(j?.launched) && !j.launched.length && !list(j.alreadyRunning).length;
-    if (r.code === 0 && j?.ok === true && !nothing) return { ok: true, stopped: false };
+    if (r.code === 0 && j?.ok === true && !nothing) {
+      const conversation = CONVERSATION[str(list(j.launched).find(n => n.logicalId === s.logicalId)?.status) ?? ''];
+      return landed(s, conversation ? { conversation } : {});
+    }
     log(`openrig seat launch: ${s.session}: exit ${r.code} ${str(j?.code) ?? ''}`);
-    return no(nothing ? 'failed' : whyNot(r, j), await stoppedNow(s, wasStopped));
+    return fell(s, nothing ? 'failed' : whyNot(r, j), wasStopped);
   }
 
+  /** Says nothing of the agent, which it does not touch. */
   async function setModel(s: Seat, model: string): Promise<SeatAnswer> {
     const r = await deps.run(['seat', 'set-model', s.session, '--model', model, ...audited], SET_MS);
     const j = printed(r);
-    return r.code === 0 && j?.ok === true ? { ok: true, stopped: false } : no(whyNot(r, j), { stopped: false });
+    return r.code === 0 && j?.ok === true ? { ok: true } : no(whyNot(r, j));
   }
 
   async function modelNow(s: Seat, model: string): Promise<SeatAnswer> {
@@ -215,25 +271,26 @@ export function createSeats(deps: {
     if (!('expected' in ready)) return ready;
     // The launch reads the conversation from a snapshot: without one, a stopped seat could not come back.
     const shot = await deps.run(['snapshot', s.rigId], SNAPSHOT_MS);
-    if (shot.code !== 0) return no(shot.code === null ? 'failed' : 'no_snapshot', { stopped: false });
+    if (shot.code !== 0) return no(shot.code === null ? 'failed' : 'no_snapshot', ready.stopped);
     const saved = await setModel(s, model);
-    if (!saved.ok) return saved;
-    const stopped = await stop(s, ready.expected);
+    if (!saved.ok) return { ...saved, ...ready.stopped };
+    const stopped = await stop(s, ready);
     return stopped.ok ? launch(s, true) : stopped;
   }
 
   async function fresh(s: Seat, recap: boolean): Promise<SeatAnswer> {
     const l = await look(s);
     if ('reason' in l) return no(l.reason);
-    if (l.adopted) return no('adopted', { stopped: !l.live });
+    const refusal = kept(l);
+    if (refusal) return refusal;
     const r = await deps.run(['seat', 'launch', s.session, '--fresh', '--stop', ...(recap ? ['--recap'] : []), ...audited], LAUNCH_MS);
     const j = printed(r);
     if (r.code !== 0 || j?.ok !== true) {
       log(`openrig seat fresh: ${s.session}: exit ${r.code} ${str(j?.code) ?? ''}`);
-      return no(whyNot(r, j), await stoppedNow(s));
+      return fell(s, whyNot(r, j));
     }
     const given = j.recap === 'consumed' || j.recap === 'accepted' ? 'given' : j.recap === 'unconfirmed' ? 'unconfirmed' : 'none';
-    return { ok: true, stopped: false, ...(recap ? { recap: given } : {}) };
+    return landed(s, { conversation: 'new', ...(recap ? { recap: given } : {}) });
   }
 
   /** A read or a send that failed: because the seat does not run, when OpenRig says so. */
@@ -248,8 +305,8 @@ export function createSeats(deps: {
     // It also exits 0 for a text typed and not confirmed, or kept for later.
     if (r.code === 0) return /^Sent to /m.test(r.stdout) ? { ok: true } : no('unconfirmed');
     if (r.code === null) return no('failed');
-    // `rig` was cut short: the message, Node's own, quotes the command, so the text too.
-    if (r.stderr.startsWith('Command failed:') || /^\s*Delivery UNCONFIRMED/m.test(r.stderr)) return no('unconfirmed');
+    // `rig` was cut short: the message, Node's own, quotes the command, so the text too, and proves nothing.
+    if (r.stderr.startsWith('Command failed:') || TYPED.test(r.stderr) || !NOT_TYPED.test(r.stderr)) return no('unconfirmed');
     if (/^Refused: .* is at an interactive prompt|^OpenRig couldn't submit its earlier message/m.test(r.stderr)) return no('prompt_open');
     return unlessDown(s, 'failed');
   }

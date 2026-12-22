@@ -25,6 +25,7 @@ export const SeatReasonSchema = z.enum([
   /** Another OpenRig action runs. */ 'busy', /** OpenRig did not start this agent: it refuses to stop it. */ 'adopted', /** The agent does not run. */ 'not_live',
   /** The tasks or the agent are no longer those shown. */ 'changed', /** A task cannot move (`tasks` says which). */ 'skipped',
   /** Its terminal waits for an answer: nothing was typed. */ 'prompt_open', /** Sent, but OpenRig could not say what came of it. */ 'unconfirmed',
+  /** It waits for someone in its terminal, or only a shell is there: it does not work. */ 'attention', /** Typing protection: OpenRig refuses to stop it. */ 'protected',
   'unknown_seat', 'no_snapshot', /** This OpenRig lacks the command. */ 'too_old', 'failed'
 ]);
 export type SeatReason = z.infer<typeof SeatReasonSchema>;
@@ -37,11 +38,14 @@ export type SeatTask = z.infer<typeof SeatTaskSchema>;
 
 export const SeatAnswerSchema = z.object({
   ok: z.boolean(), reason: SeatReasonSchema.catch('failed').optional(),
-  /** Whether the agent is stopped now; absent when it could not be told, or for a gesture that stops nothing. */ stopped: z.boolean().optional(),
+  /** Whether the agent is stopped now; `false` only when it works. Absent when neither is known, or for a gesture that does not touch it. */ stopped: z.boolean().optional(),
   /** `capture`: the screen, and when it was read (ms). */ text: z.string().optional(), at: z.number().optional(),
   /** `plan`: what `stop` gives back. */ plan: z.string().optional(),
   /** `plan`: the tasks it would move. `stop`: those that moved, and with `skipped` those that did not. */ tasks: z.array(SeatTaskSchema).optional(),
-  /** `fresh`: what became of the last exchanges asked for. */ recap: z.enum(['given', 'none', 'unconfirmed']).optional().catch(undefined)
+  /** `fresh`: what became of the last exchanges asked for. */ recap: z.enum(['given', 'none', 'unconfirmed']).optional().catch(undefined),
+  /** `plan` and `stop`: reminders an outside tool set for this seat, which do not move and hold nothing back. */ reminders: z.array(z.object({ id: z.string(), policy: z.string() })).optional(),
+  /** `stop`: tasks that came between the move and the stop, left on the stopped seat. */ late: z.array(SeatTaskSchema).optional(),
+  /** `fresh`, `launch` and `model` now: the conversation the agent is on; absent when OpenRig does not say. */ conversation: z.enum(['same', 'new']).optional().catch(undefined)
 });
 export type SeatAnswer = z.infer<typeof SeatAnswerSchema>;
 

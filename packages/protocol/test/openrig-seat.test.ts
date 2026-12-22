@@ -26,5 +26,13 @@ describe('#164 the messages of a seat', () => {
     expect(ServerMessageSchema.parse(ok)).toEqual(ok);
   });
 
+  it('keeps what a stop leaves behind and the conversation a launch gives, and drops one it does not know', () => {
+    const answer = { ok: true, stopped: true, reminders: [{ id: 'j1', policy: 'periodic-reminder' }], late: [{ id: 'q7', title: 'One more', claimed: false }], conversation: 'new' };
+    const read = (a: object) => ServerMessageSchema.parse({ type: 'openrig.seatAnswer', requestId: 'r', answer: a });
+    expect(read(answer)).toMatchObject({ answer });
+    expect(read({ ok: true, conversation: 'later' })).toEqual({ type: 'openrig.seatAnswer', requestId: 'r', answer: { ok: true } });
+    for (const reason of ['attention', 'protected']) expect(read({ ok: false, reason })).toMatchObject({ answer: { reason } });
+  });
+
   it('is no message of the phone', () => { expect(PhoneClientMessageSchema.safeParse(ask({ kind: 'capture' })).success).toBe(false); });
 });
