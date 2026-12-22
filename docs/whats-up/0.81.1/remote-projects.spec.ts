@@ -1,15 +1,16 @@
-import type { Page } from '@playwright/test';
 import type { Projects } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, fakeRemote, session } from './daemon';
-import { installCursor, Pointer, record } from './zz-rec';
+import { installCursor, Pointer } from './zz-rec';
+import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? » 0.81.1, item `remote-projects` (#160: #179 and #185, docs/mockups/ledge-remote-projects.html and
 // ledge-same-repo-machines.html). Master copy: it runs from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
 //   V=0.81.1 ID=remote-projects E2E=apps/desktop/e2e
-//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
+//   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
-//   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -45,51 +46,42 @@ test('what\'s up: remote-projects', async ({ page }) => {
   await expect(tree.locator('.st-project .st-mtag').first()).toBeVisible({ timeout: 15_000 });
   await expect(tree.locator('.st-offer-go')).toBeEnabled({ timeout: 15_000 });
   const row = (name: string) => page.locator('.st-project').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).first();
-  const p = new Pointer(page, 720, 450);
+  // The frame goes from the tree to the merge toast (bottom centre of the window) and back to the tree.
+  const first = [row('Paper'), tree.locator('.st-offer')];
+  const rest = await restPoint(page, first);
+  const p = new Pointer(page, rest.x, rest.y);
   await p.park();
   await page.waitForTimeout(600);
 
-  const stop = await record(page, 'remote-projects', { crf: 22 });
+  const shot = await shoot(page, 'remote-projects', first, { crf: 22 });
   const pause = (ms: number) => page.waitForTimeout(ms);
-  await caption(page, 'Les projets créés dans le Ledge de ta VM arrivent sur le PC, marqués « VM »');
+  await shot.caption('Les projets créés dans le Ledge de ta VM arrivent sur le PC, marqués « VM »');
   await pause(1200);
   await p.over(row('Paper').locator('.st-mtag'), 900); await pause(2600);
 
-  await caption(page, 'Le même dépôt sur le PC et sur la VM ? Ledge propose de les réunir');
+  await shot.caption('Le même dépôt sur le PC et sur la VM ? Ledge propose de les réunir');
   await p.over(tree.locator('.st-offer'), 900); await pause(2600);
   await p.click(tree.locator('.st-offer-go'), 700);
-  await expect(page.getByText(/est réuni dans ledge/).first()).toBeVisible({ timeout: 10_000 });
-  // Raised above the toast it explains, whose « Annuler » undoes the merge.
-  await caption(page, 'Max rejoint ledge, avec la marque de sa machine ; « Annuler » défait tout', 120);
-  await p.over(page.getByRole('button', { name: 'Annuler' }).first(), 800); await pause(3400);
+  const merged = page.getByText(/est réuni dans ledge/).first(), undo = page.getByRole('button', { name: 'Annuler' }).first();
+  await expect(merged).toBeVisible({ timeout: 10_000 });
+  await shot.look([merged, undo]);
+  // Above the toast it explains, whose « Annuler » undoes the merge.
+  await shot.caption('Max rejoint ledge, avec la marque de sa machine ; « Annuler » défait tout', { top: true });
+  await p.over(undo, 800); await pause(3400);
 
-  // Still above the merge toast, which stays a few seconds more.
-  await caption(page, 'Clic droit : modifie, reprends ou masque un projet de la VM', 120);
-  await p.over(row('Atlas').locator('.st-main'), 800); await pause(500);
+  // Back to the tree: the frame and the pointer leave the toast together.
+  await shot.caption('Clic droit : modifie, reprends ou masque un projet de la VM');
+  const back = shot.look(row('Atlas'), 900);
+  await p.over(row('Atlas').locator('.st-main'), 900); await back; await pause(300);
   await page.mouse.click(p.x, p.y, { button: 'right' });
   const hide = page.getByRole('menuitem', { name: 'Masquer sur ce PC' });
   await expect(hide).toBeVisible();
-  await pause(3200);
+  await shot.look([row('Atlas'), page.getByRole('menu')], 600);
+  await pause(2600);
   await p.click(hide, 700);
   await expect(page.locator('.st-rnote')).toBeVisible();
-  await caption(page, 'Atlas est masqué sur ce PC ; une ligne sous l’arbre le rappelle');
+  await shot.look(page.locator('.st-rnote').first(), 700);
+  await shot.caption('Atlas est masqué sur ce PC ; une ligne sous l’arbre le rappelle');
   await p.over(page.locator('.st-rnote').first(), 800); await pause(2800);
-  await stop();
+  await shot.stop();
 });
-
-/** The step's caption, burned into the frames: a band at the bottom centre of the page, replaced by the next one, cleared by '';
- *  `bottom` lifts it over a toast (docs/whats-up/README.md). */
-async function caption(page: Page, text: string, bottom = 48): Promise<void> {
-  await page.evaluate(([t, b]) => {
-    let el = document.getElementById('zz-caption');
-    if (!el) {
-      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:2147483646;max-width:70%;' +
-        'padding:10px 18px;border-radius:10px;background:rgba(20,18,16,.82);color:#fff;font:500 22px/1.35 system-ui,sans-serif;' +
-        'text-align:center;pointer-events:none;transition:opacity .2s';
-      document.body.append(el);
-    }
-    el.style.bottom = `${b}px`;
-    el.textContent = t as string; el.style.opacity = t ? '1' : '0';
-  }, [text, bottom] as const);
-}
