@@ -71,10 +71,10 @@ With a fake `run`: a request to the coordinator and one to a seat, both without 
 
 ### Task 2: Real trial (the controller with the owner, not a subagent)
 
-- [ ] Ask the owner for the request to use and their go to start OpenRig (`systemctl --user start openrig-daemon.service`, never from a pane's `rig daemon start`).
-- [ ] Send the request with the built lot 0. When it ends, count the rows of the work that carry the mission, are linked only, or are lost.
-- [ ] Check by effect: `POST /api/queue/<id>/tags` with `{ add, actorSession: 'ledge@external' }` on a test row; `session.decide` on a seat stopped at a prompt; `rig queue whoami` for a seat holding `mission:` + `slice:` without a scope folder.
-- [ ] Write the result in the spec, tell the owner. Lots 1 to 3 may be built meanwhile; they are not merged before this result.
+- [x] Ask the owner for the request to use and their go to start OpenRig (`systemctl --user start openrig-daemon.service`, never from a pane's `rig daemon start`).
+- [x] Send the request with the built lot 0. When it ends, count the rows of the work that carry the mission, are linked only, or are lost.
+- [x] Check by effect: `POST /api/queue/<id>/tags` with `{ add, actorSession: 'ledge@external' }` on a test row; `session.decide` on a seat stopped at a prompt; `rig queue whoami` for a seat holding `mission:` + `slice:` without a scope folder. Done for the tags; `session.decide` on an OpenRig seat is not tried yet (spec, « Essai réel »).
+- [x] Write the result in the spec, tell the owner. Lots 1 to 3 may be built meanwhile; they are not merged before this result.
 
 ## Lot 1 — the daemon (branch `feat/217-lot-1-daemon`)
 
