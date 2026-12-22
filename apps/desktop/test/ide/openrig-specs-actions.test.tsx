@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { DaemonClient, DaemonStatus, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { ClientMessage, OpenRigAction, OpenRigState, Rig, RigSeat, ServerMessage, SpecDetail, SpecEntry, SpecList } from '@ledge/protocol';
+import type { ClientMessage, OpenRigAction, OpenRigState, Rig, RigSeat, RoleSummary, ServerMessage, SpecDetail, SpecEntry, SpecList } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
 import { countsFor, freeName, leavesFirst } from '../../src/ide/openrig/specs/acting';
 import { useSpecActions } from '../../src/ide/openrig/specs/actions';
@@ -36,7 +36,7 @@ const ACCESS: Gap = { kind: 'access', member: 'review.codex', seat: 'review.code
 const EXTRA: Gap = { kind: 'extra', seat: 'dev.back-2' };
 const TWO = rig('ledge-dev', [seat('pilot.lead'), seat('dev.back'), seat('dev.back-2'), seat('review.codex')]);
 
-interface Opts { state?: OpenRigState | null; entry?: SpecEntry; detail?: SpecDetail | null; gaps?: Gap[]; checked?: 'ready' | 'refused' | 'unknown'; daemon?: object; machine?: string }
+interface Opts { state?: OpenRigState | null; entry?: SpecEntry; detail?: SpecDetail | null; role?: RoleSummary; gaps?: Gap[]; checked?: 'ready' | 'refused' | 'unknown'; daemon?: object; machine?: string }
 function mount(o: Opts = {}) {
   const listeners = new Set<(m: ServerMessage) => void>(), statuses = new Set<(s: DaemonStatus) => void>(), sent: ClientMessage[] = [];
   let status: DaemonStatus = 'open';
@@ -52,16 +52,16 @@ function mount(o: Opts = {}) {
   const sessions = [['Dev back', 'dev-back'], ['Relecteur', 'review-codex'], ['Lead', 'pilot-lead']].map(([name, s]) => fakeSession(s!, { name: name!, machineId: 'local', rig: { seat: `${s}@ledge-dev`, name: 'ledge-dev' } }));
   sessions.push(fakeSession('coord', { name: 'Ledge', machineId: 'local', rig: { seat: 'coord-agent@ledge', name: 'ledge' } }));
   function Host(p: Opts) {
-    const machines = [{ id: 'local', label: 'Laptop', ready: true, daemon: p.daemon ?? { openrigSpecs: true } }, { id: 'pc', label: 'PC', ready: true, daemon: { openrigSpecs: true } }] as unknown as MachineState[];
+    const machines = [{ id: 'local', label: 'Laptop', ready: true, daemon: p.daemon ?? { openrigSpecs: true, openrigRig: true } }, { id: 'pc', label: 'PC', ready: true, daemon: { openrigSpecs: true } }] as unknown as MachineState[];
     const view = { state: p.state === undefined ? state() : p.state, pending: null, last: null, act: doing, refresh: vi.fn() } as unknown as OpenRigView;
     const { slots, dialog } = useSpecActions({ client, machines, machine: p.machine ?? 'local', view, sessions, projects: null, ...spies });
     const entry = p.entry ?? REPO, d = p.detail === undefined ? detail(entry) : p.detail;
-    return <>{slots.list}{slots.head?.(entry, d, p.checked ?? 'unknown')}{d && slots.align?.(d, p.gaps ?? [], p.checked ?? 'unknown')}{dialog}</>;
+    return <>{slots.list}{slots.head?.(entry, d, p.checked ?? 'unknown', p.role)}{d && slots.align?.(d, p.gaps ?? [], p.checked ?? 'unknown')}{dialog}</>;
   }
   const tree = (p: Opts) => <LangProvider lang="fr"><Host {...p} /></LangProvider>;
   const r = render(tree(o));
   return { of, acts, ends, ...spies, again: (over: Opts) => { r.rerender(tree({ ...o, ...over })); },
-    list: () => say('openrig.specList', 'openrig.specListed', { list: LIST }), copied: (b: object) => say('openrig.specDuplicate', 'openrig.specDuplicated', b), removed: (b: object) => say('openrig.specRemove', 'openrig.specRemoved', b),
+    list: () => say('openrig.specList', 'openrig.specListed', { list: LIST }), copied: (b: object) => say('openrig.specDuplicate', 'openrig.specDuplicated', b), roleCopied: (b: object) => say('openrig.role.duplicate', 'openrig.roleDuplicated', b), removed: (b: object) => say('openrig.specRemove', 'openrig.specRemoved', b),
     launched: (b: object) => say('openrig.launch', 'openrig.launched', { plan: false, commands: [], ...b }), detailed: (b: object) => say('openrig.specDetail', 'openrig.specDetailed', b),
     reseated: (b: object) => say('openrig.seats', 'openrig.reseated', { commands: [], added: [], removed: [], ...b }), goal: (b: object) => say('openrig.goal.send', 'openrig.goal.sent', { goalId: 'g', ...b }),
     drop: async () => { act(() => { status = 'unreachable'; [...statuses].forEach(f => f('unreachable')); }); await settle(); } };
@@ -282,6 +282,38 @@ describe('dupliquer', () => {
     await x.drop();
     expect(within(dlg()).getByRole('alert')).toHaveTextContent('la copie est peut-être faite');
     expect(x.onChanged).toHaveBeenCalledOnce();
+  });
+});
+
+describe('dupliquer un agent', () => {
+  const ROLE: RoleSummary = { id: 'lib-reviewer', name: 'reviewer', source: 'builtin', path: '/opt/openrig/agents/reviewer/agent.yaml', importOnly: false, seats: 0, running: 0, skills: [], startupFiles: [], seatRefs: [] };
+  const ONLY_HERE = { ...AGENT, id: 'role:lib-reviewer' };
+  it('its role is copied by the role’s id, never by the line’s', async () => {
+    const x = mount({ entry: ONLY_HERE, role: ROLE, detail: null });
+    expect(buttons()).toEqual(['+ Nouvelle', 'Dupliquer…']);
+    await press('Dupliquer…');
+    await x.list();
+    expect(within(dlg()).getByLabelText('Nom')).toHaveValue('reviewer-2');
+    expect(dlg()).toHaveTextContent('Copie le rôle et ses fichiers. Le rôle d’origine ne change pas.');
+    await press('Dupliquer');
+    expect(x.of('openrig.role.duplicate')[0]).toMatchObject({ roleId: 'lib-reviewer', name: 'reviewer-2' });
+    expect(x.of('openrig.specDuplicate')).toEqual([]);
+    await x.roleCopied({ ok: false, error: 'source_missing' });
+    expect(within(dlg()).getByRole('alert')).toHaveTextContent('Le fichier de ce rôle est introuvable.');
+    await press('Dupliquer');
+    await x.roleCopied({ ok: true, roleId: 'lib-2', path: '/home/me/.openrig/specs/reviewer-2' });
+    expect(x.onChanged).toHaveBeenCalledWith(undefined);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('a dropped connection ends it, and a broken role is not offered', async () => {
+    const x = mount({ entry: ONLY_HERE, role: ROLE, detail: null });
+    await press('Dupliquer…');
+    await press('Dupliquer');
+    await x.drop();
+    expect(within(dlg()).getByRole('alert')).toHaveTextContent('la copie est peut-être faite');
+    cleanup();
+    mount({ entry: ONLY_HERE, role: { ...ROLE, error: 'missing' }, detail: null });
+    expect(buttons()).toEqual(['+ Nouvelle']);
   });
 });
 

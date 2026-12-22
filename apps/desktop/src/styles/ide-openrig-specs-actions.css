@@ -39,4 +39,4 @@
 .spd-plan ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted-foreground); }
 .spd .ledge-btn.spd-stop { color: var(--danger-text) !important; }
 .spd-more { position: relative; }
-.session-menu.spd-menu { left: auto; right: 0; width: max-content; min-width: 120px; }
+.session-menu.spd-menu { position: absolute; top: calc(100% + 4px); left: auto; right: 0; width: max-content; min-width: 120px; }

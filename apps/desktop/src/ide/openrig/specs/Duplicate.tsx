@@ -1,11 +1,11 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { duplicateOpenRigSpec, useOpenRigSpecs } from '@ledge/fleet/openrigSpecs';
-import type { SpecEntry } from '@ledge/protocol';
+import type { RoleSummary, SpecEntry } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import { tilde } from '../../../openrig/roles/model';
-import { freeName, nameProblem } from './acting';
+import { askRoleCopy, freeName, nameProblem } from './acting';
 import { Mixed, Refused, useAlive, useSay, Window, type WindowProps } from './window';
 
 /** The editor chosen in Settings, when it can open a folder of this machine. */
@@ -15,26 +15,26 @@ export interface CopyProps extends WindowProps {
   /** The list has changed; `specId`: the spec to show in it. */ onChanged(specId?: string): void;
 }
 
-/** The team specs' names on the machine, and whether they are all known. */
+/** The team specs of the machine, every name taken there, and whether they are all known. */
 export function useTaken(client: DaemonClient, machine: string): { specs: readonly SpecEntry[]; names: string[]; whole: boolean } {
   const { list } = useOpenRigSpecs(client, machine);
-  const specs = (list?.specs ?? []).filter(s => s.group !== 'agent');
-  return { specs, names: specs.map(s => s.name), whole: list?.library === 'ok' && !list.unread?.length };
+  const all = list?.specs ?? [], specs = all.filter(s => s.group !== 'agent');
+  return { specs, names: all.map(s => s.name), whole: list?.library === 'ok' && !list.unread?.length };
 }
 
 export interface Copied { path: string; depends: readonly string[] }
 /** A copy: asked, then either the window closes or it says what the copy still needs outside its folder. */
 export function useSpecCopy({ client, machine, onChanged, onClose, notify }: CopyProps): {
-  busy: boolean; failed: string | null; made: Copied | null; forget(): void; run(id: string, name: string, then?: (path: string) => void): Promise<void>;
+  busy: boolean; failed: string | null; made: Copied | null; forget(): void; run(from: { spec: string } | { role: string }, name: string, then?: (path: string) => void): Promise<void>;
 } {
   const c = useI18n().t.ide.openrigPage.specActions;
   const say = useSay(c.copy.errors), alive = useAlive();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [made, setMade] = useState<Copied | null>(null);
-  const run = async (id: string, name: string, then?: (path: string) => void) => {
+  const run = async (from: { spec: string } | { role: string }, name: string, then?: (path: string) => void) => {
     setBusy(true); setFailed(null);
-    const r = await duplicateOpenRigSpec(client, machine, id, name);
+    const r: { ok: boolean; specId?: string; path?: string; depends?: readonly string[]; error?: string } = 'role' in from ? await askRoleCopy(client, machine, from.role, name) : await duplicateOpenRigSpec(client, machine, from.spec, name);
     if (r.ok || r.error === 'uncertain') onChanged(r.ok ? r.specId : undefined);
     const path = r.path ?? `~/.openrig/specs/${name}`, depends = r.depends ?? [];
     if (r.ok && r.path) then?.(r.path);
@@ -78,9 +78,10 @@ export function NameField({ value, names, whole, onChange, focus = false }: { va
   );
 }
 
-/** « Dupliquer » (#164, `#spec-dupliquer`): a spec and its folder, copied into the owner's library under another name. */
-export function Duplicate(p: CopyProps & { entry: SpecEntry }): JSX.Element {
-  const { client, machine, entry, editor, up } = p;
+/** « Dupliquer » (#164, `#spec-dupliquer`): a spec and its folder, copied into the owner's library under another name; or an agent's
+ *  `role`. */
+export function Duplicate(p: CopyProps & { entry: SpecEntry; role?: RoleSummary }): JSX.Element {
+  const { client, machine, entry, role, editor, up } = p;
   const { t } = useI18n();
   const c = t.ide.openrigPage.specActions, k = c.copy;
   const { names, whole } = useTaken(client, machine);
@@ -90,7 +91,7 @@ export function Duplicate(p: CopyProps & { entry: SpecEntry }): JSX.Element {
   if (copy.made) return <CopyDone title={k.title(entry.name)} made={copy.made} frame={p} editor={editor} />;
   const off = copy.busy || !up || nameProblem(name, [...names, entry.name]) !== null;
   // The name stays as it was sent while the list that holds the copy comes.
-  const run = (then?: (path: string) => void) => { if (off) return; setTyped(value); void copy.run(entry.id, name, then); };
+  const run = (then?: (path: string) => void) => { if (off) return; setTyped(value); void copy.run(role ? { role: role.id } : { spec: entry.id }, name, then); };
   return (
     <Window title={k.title(entry.name)} frame={p} onGo={() => run()} foot={<>
       <Button variant="primary" disabled={off} onClick={() => run()}>{copy.busy ? k.going : k.go}</Button>
@@ -98,7 +99,7 @@ export function Duplicate(p: CopyProps & { entry: SpecEntry }): JSX.Element {
       <Button onClick={p.onClose}>{copy.busy ? t.close : c.cancel}</Button>
     </>}>
       <fieldset className="spd-all" disabled={copy.busy}><NameField value={value} names={copy.busy ? [] : [...names, entry.name]} whole={whole} focus onChange={v => { setTyped(v); copy.forget(); }} /></fieldset>
-      <p><Mixed parts={k.what(entry.path.slice(entry.path.lastIndexOf('/') + 1))} /></p>
+      <p>{role ? k.whatRole : <Mixed parts={k.what(entry.path.slice(entry.path.lastIndexOf('/') + 1))} />}</p>
       {copy.failed !== null ? <Refused>{copy.failed}</Refused> : !up && <Refused>{c.needsOpenrig}</Refused>}
     </Window>
   );

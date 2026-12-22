@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
-import { KERNEL_RIG, RigNameSchema, type Projects, type Session, type SpecDetail, type SpecEntry } from '@ledge/protocol';
+import { KERNEL_RIG, RigNameSchema, type Projects, type RoleSummary, type Session, type SpecDetail, type SpecEntry } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { isNative } from '../../../native/state';
 import { coordinationOf, coordinatorRig, isRunning, operatorOf } from '../../../openrig/model';
@@ -30,7 +30,7 @@ export interface SpecActionsProps {
 }
 
 type What =
-  | { kind: 'new' } | { kind: 'copy' | 'remove'; entry: SpecEntry } | { kind: 'launch'; detail: SpecDetail }
+  | { kind: 'new' } | { kind: 'copy'; entry: SpecEntry; role?: RoleSummary } | { kind: 'remove'; entry: SpecEntry } | { kind: 'launch'; detail: SpecDetail }
   | { kind: 'align'; entry: SpecEntry; gaps: Gap[]; rig: string; known: boolean };
 type Opened = What & { machine: string; doc: Document };
 
@@ -83,8 +83,9 @@ export function useSpecActions({ client, machines, machine, view, sessions, proj
   const open = (what: What, doc: Document) => setOpened({ ...what, machine, doc });
   const receives = up && coordinationOf(state!).mode === 'coordinator' && (state!.coordinator?.state === 'ready' || isRunning(coordinatorRig(state!)));
 
-  const head = (entry: SpecEntry, detail: SpecDetail | null, checked: Verdict): ReactNode => {
-    if (entry.group === 'agent') return null;
+  const head = (entry: SpecEntry, detail: SpecDetail | null, checked: Verdict, role?: RoleSummary): ReactNode => {
+    // An agent's line may be one that only this screen knows: its role is what is copied.
+    if (entry.group === 'agent') return role && !role.error && shown.daemon?.openrigRig ? <button type="button" className="ide-orp-btn" onClick={e => open({ kind: 'copy', entry, role }, e.currentTarget.ownerDocument)}>{c.duplicate}</button> : null;
     const mine = entry.group === 'repo' || entry.group === 'user';
     const edit = mine && editor && <button type="button" className={entry.unreadable ? 'ide-orp-btn pri' : 'ide-orp-btn'} onClick={() => editor.open(folderOf(entry.path))}>{t.ide.openIn.menu(name)}</button>;
     if (entry.unreadable) return edit;
@@ -111,7 +112,7 @@ export function useSpecActions({ client, machines, machine, view, sessions, proj
     const copies = { ...frame, client, machine, editor, up, onChanged };
     switch (o.kind) {
       case 'new': return <NewSpec {...copies} receives={receives} onSent={() => { const s = operatorOf(state, sessions, machine); if (s) onSession(s.id); else notify(c.fresh.sent); }} />;
-      case 'copy': return <Duplicate {...copies} entry={o.entry} />;
+      case 'copy': return <Duplicate {...copies} entry={o.entry} {...(o.role ? { role: o.role } : {})} />;
       case 'remove': return <Remove {...frame} client={client} machine={machine} entry={o.entry} team={teamOf(o.entry, state)} up={up} onChanged={() => onChanged()} />;
       case 'align': return <Align {...frame} client={client} machine={machine} view={view} sessions={sessions} entry={o.entry} rig={o.rig} known={o.known} gaps={o.gaps} onChanged={() => { view.refresh(); onChanged(); }} />;
       case 'launch': return <Launch {...frame} client={client} machine={machine} label={label} view={view} projects={projects} detail={o.detail} onRig={rig => onTab(rigTab(machine, rig))} />;

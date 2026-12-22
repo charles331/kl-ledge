@@ -1856,10 +1856,12 @@ export const en: Messages = {
         },
         copy: {
           title: (name) => `Duplicate ${name}`, what: (file) => ['Copies ', file, ', the roles and their files. The original spec doesn’t change.'],
+          whatRole: 'Copies the role and its files. The original role doesn’t change.',
           go: 'Duplicate', goOpen: (editor) => `Duplicate and open in ${editor}`, going: 'Copying…',
           done: 'The copy is in', depends: 'It still depends on these paths, outside its folder:', keep: 'Keep them where they are, or change them in the copy.',
           errors: {
             exists: 'A spec or a folder already has this name on this machine.', invalid_name: 'OpenRig doesn’t accept this name for a spec.', unreadable: 'Ledge can’t read this spec: it can’t be copied.',
+            unknown_role: 'This role is no longer in the list.', source_missing: 'This role’s file can’t be found.',
             link: 'Its folder holds a link or a special file: Ledge doesn’t copy it.', too_large: 'Its folder is too big: 5 MB and 500 files at most.', needs_files: 'It uses files that sit beside it in the library: Ledge can’t tell which ones to copy.',
             uncertain: 'The answer didn’t arrive: the copy may be there, look at the list before trying again.', failed: 'The copy didn’t complete. Nothing was kept.'
           }

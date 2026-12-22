@@ -58,7 +58,7 @@ export function NewSpec(p: CopyProps & { receives: boolean; onSent(): void }): J
     setSending(false);
     if (r.ok) { p.onSent(); p.onClose(); } else setFailed(say(r.error));
   };
-  const go = () => { if (off) return; if (asks) void send(); else void copy.run(source!.id, name.trim()); };
+  const go = () => { if (off) return; if (asks) void send(); else void copy.run({ spec: source!.id }, name.trim()); };
   const option = (value: How, title: string, sub: string, inside?: ReactNode) => (
     <div className="spd-o">
       <label><input type="radio" name={id} checked={how === value} onChange={() => { setHow(value); setFailed(null); copy.forget(); }} /><span>{title}</span><small>{sub}</small></label>

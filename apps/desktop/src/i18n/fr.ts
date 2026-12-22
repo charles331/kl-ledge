@@ -2043,10 +2043,12 @@ export const fr = {
         },
         copy: {
           title: (name: string) => `Dupliquer ${name}`, /** Text and code alternating (odd parts are code). */ what: (file: string): readonly string[] => ['Copie ', file, ', les rôles et leurs fichiers. La spec d’origine ne change pas.'],
+          whatRole: 'Copie le rôle et ses fichiers. Le rôle d’origine ne change pas.',
           go: 'Dupliquer', goOpen: (editor: string) => `Dupliquer et ouvrir dans ${editor}`, going: 'Copie en cours…',
           done: 'La copie est dans', depends: 'Elle dépend encore de ces chemins, hors de son dossier :', keep: 'Garde-les en place, ou change-les dans la copie.',
           errors: {
             exists: 'Une spec ou un dossier porte déjà ce nom sur cette machine.', invalid_name: 'OpenRig n’accepte pas ce nom pour une spec.', unreadable: 'Ledge ne peut pas lire cette spec : elle ne peut pas être copiée.',
+            unknown_role: 'Ce rôle n’est plus dans la liste.', source_missing: 'Le fichier de ce rôle est introuvable.',
             link: 'Son dossier contient un lien ou un fichier spécial : Ledge ne le copie pas.', too_large: 'Son dossier est trop gros : 5 Mo et 500 fichiers au plus.', needs_files: 'Elle utilise des fichiers posés à côté d’elle dans la bibliothèque : Ledge ne sait pas lesquels copier.',
             uncertain: 'La réponse n’est pas arrivée : la copie est peut-être faite, regarde la liste avant de recommencer.', failed: 'La copie n’a pas abouti. Rien n’a été gardé.'
           } as Record<string, string>

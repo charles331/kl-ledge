@@ -1,7 +1,7 @@
 import type { DaemonClient } from '@ledge/fleet';
-import { launchRig } from '@ledge/fleet/openrig';
+import { duplicateRole, launchRig } from '@ledge/fleet/openrig';
 import { COORDINATOR_SEAT, RigNameSchema, roleOf, seatPlan, seatsByRole } from '@ledge/protocol';
-import type { OpenRigAction, OpenRigLaunched, OpenRigReseated, OpenRigState, Rig, RigLaunch, RigPolicy, RigSeat, RigSpec, SpecDetail, SpecEntry } from '@ledge/protocol';
+import type { OpenRigAction, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigState, Rig, RigLaunch, RigPolicy, RigSeat, RigSpec, SpecDetail, SpecEntry } from '@ledge/protocol';
 import { tilde } from '../../../openrig/roles/model';
 import { repoFile, type Gap } from './model';
 
@@ -76,20 +76,30 @@ export const coordinatorLives = (seats: readonly RigSeat[]): boolean => seats.so
 // ── Asks that always end ──
 
 /** Longer than the machine gives `rig` for a launch, or for a few seats added one after the other. */
-const LAUNCH_WAIT_MS = 320_000, RESEAT_WAIT_MS = 900_000;
+const LAUNCH_WAIT_MS = 320_000, ROLE_WAIT_MS = 60_000, RESEAT_WAIT_MS = 900_000;
 let next = 0;
+
+/** An ask of the fleet that only its answer ends, ended too by a dropped connection (`uncertain`) or by time (`slow`). */
+function ending<T>(client: DaemonClient, ask: () => Promise<T>, ms: number, lost: (error: string) => T, slow = 'uncertain'): Promise<T> {
+  if (client.status() !== 'open') return Promise.resolve(lost('offline'));
+  return new Promise(resolve => {
+    const end = (r: T) => { clearTimeout(timer); off(); resolve(r); };
+    const timer = setTimeout(() => end(lost(slow)), ms);
+    const off = client.onStatus(s => { if (s !== 'open') end(lost('uncertain')); });
+    void ask().then(end);
+  });
+}
 
 /** A launch or its check. `uncertain`: the connection dropped once it was asked. */
 export function askLaunch(client: DaemonClient, machine: string, launch: RigLaunch): Promise<OpenRigLaunched> {
   const lost = (error: string): OpenRigLaunched => ({ type: 'openrig.launched', requestId: '', ok: false, plan: launch.plan === true, commands: [], error });
-  if (client.status() !== 'open') return Promise.resolve(lost('offline'));
-  return new Promise(resolve => {
-    const end = (r: OpenRigLaunched) => { clearTimeout(timer); off(); resolve(r); };
-    const timer = setTimeout(() => end(lost(launch.plan ? 'uncertain' : 'launch_slow')), LAUNCH_WAIT_MS);
-    const off = client.onStatus(s => { if (s !== 'open') end(lost('uncertain')); });
-    void launchRig(client, machine, launch).then(end);
-  });
+  return ending(client, () => launchRig(client, machine, launch), LAUNCH_WAIT_MS, lost, launch.plan ? 'uncertain' : 'launch_slow');
 }
+
+type RoleCopied = Pick<OpenRigRoleDuplicated, 'ok' | 'path' | 'error'>;
+/** Copies an agent's role under `name`: by the role's own id, its line in the list may not be a spec that the machine knows. */
+export const askRoleCopy = (client: DaemonClient, machine: string, role: string, name: string): Promise<RoleCopied> =>
+  ending<RoleCopied>(client, () => duplicateRole(client, machine, role, name), ROLE_WAIT_MS, error => ({ ok: false, error }));
 
 /** Brings a team's roles to `seats`; the open tasks of those that leave go to `fallback`. */
 export function askReseat(client: DaemonClient, machine: string, rig: string, seats: Record<string, number>, fallback?: string): Promise<OpenRigReseated> {
