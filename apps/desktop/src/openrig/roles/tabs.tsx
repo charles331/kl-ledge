@@ -171,7 +171,7 @@ function Uses({ c, profile }: { c: TabCtx; profile: RoleProfile }) {
   );
   const plain = (x: RoleResource) => <span><span className="mono">{x.id}</span>{(x.path ?? x.absolutePath) && <span className="orr-hint mono">{x.path ?? x.absolutePath}</span>}</span>;
   return (
-    <Section title={r.sUses(profile.name)} sub={<span className="mono">profiles.{profile.name}.uses</span>}>
+    <Section part="uses" title={r.sUses(profile.name)} sub={<span className="mono">profiles.{profile.name}.uses</span>}>
       {loadout ? (
         <Row prov="inh" label={r.fSkills} yamlKey="rig skill loadout" badge={<Pv kind="inh" source={r.from.launch} />}>
           <span className="mono">{loadout.length}</span> · {r.loadout}<br />

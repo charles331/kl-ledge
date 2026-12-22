@@ -1989,6 +1989,13 @@ export const fr = {
         nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
         otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.', someAccess: 'Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.',
         noSeats: 'Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.', someSeats: 'Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.',
+        roles: {
+          list: 'Rôles de la spec', does: 'Ce qu’il fait', context: 'Contexte', skills: 'Compétences', params: 'Paramètres', back: 'Retour', loading: 'Lecture des rôles…',
+          unknown: 'Ce rôle n’est pas dans la bibliothèque d’OpenRig : Ledge ne peut pas le montrer.', copy: 'D’après la copie de la bibliothèque d’OpenRig, qui peut différer : ',
+          shared: 'Il ne tient aucun siège : d’autres rôles reprennent ses ressources.', detailFailed: 'Ledge n’a pas pu lire ce rôle.', failed: 'Ledge n’a pas pu lire les rôles de cette machine.',
+          daemon_stopped: 'Les rôles viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.', not_installed: 'Les rôles viennent de la bibliothèque d’OpenRig, qui n’est pas installé sur cette machine.'
+        },
+        agent: { open: 'Ouvrir la page du rôle', where: 'Où il sert', nowhere: 'Aucune équipe connue ne l’utilise.' },
         chosen: (what: string) => `Choisi au lancement, non comparé pour toute l’équipe : ${what}.`, choices: { model: 'les modèles', access: 'les accès', seats: 'le nombre de sièges' },
         members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
         check: {

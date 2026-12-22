@@ -40,17 +40,65 @@ export function excerptOf(yaml: string, line: number): string {
   return lines.slice(from - 1, line + 1).map((text, i) => `${from + i}    ${text}`).join('\n');
 }
 
+type SpecMember = SpecDetail['pods'][number]['members'][number];
 const parts = (path: string): string => {
   const out: string[] = [];
   for (const p of path.split('/')) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p);
   return `/${out.join('/')}`;
 };
+/** The folder an `agent_ref` names, from the spec's own; null for one that names none. */
+function roleDir(entry: SpecEntry, ref: string | undefined): string | null {
+  const at = /^(?:local|path):(.+)$/.exec(ref ?? '')?.[1];
+  if (!at) return null;
+  // `~` is the home the spec itself is in.
+  const home = /^\/(?:home\/[^/]+|root)(?=\/)/.exec(entry.path)?.[0];
+  return parts(at.startsWith('/') ? at : at.startsWith('~/') && home ? home + at.slice(1) : `${dirOf(entry.path)}/${at}`);
+}
+const holds = (dir: string, r: RoleSummary): boolean => r.path === dir || dirOf(r.path) === dir;
 /** What a member's role says of itself, when the machine's roles hold the very one its `agent_ref` names. */
 export function summaryOf(entry: SpecEntry, ref: string | undefined, roles: readonly RoleSummary[]): string | undefined {
-  const m = /^(local|path):(.+)$/.exec(ref ?? '');
-  if (!m) return undefined;
-  const dir = parts(m[2]!.startsWith('/') ? m[2]! : `${dirOf(entry.path)}/${m[2]!}`);
-  return roles.find(r => r.path === dir || r.path.startsWith(`${dir}/`))?.description;
+  const dir = roleDir(entry, ref);
+  return dir === null ? undefined : roles.find(r => holds(dir, r))?.description;
+}
+
+/** A member's role in the machine's library. `copy`: only the library's own copy of that folder was found, which may differ. */
+export interface FoundRole { role: RoleSummary; copy?: true }
+/** The role a member's `agent_ref` names; else the one its running seat has, when the team is known to come from this spec; else the
+ *  only one of the library in a folder of the same name under a spec folder of the same name: a spec added to it is copied there. */
+export function roleFor(entry: SpecEntry, id: string, member: SpecMember, team: Team | null, roles: readonly RoleSummary[]): FoundRole | null {
+  const dir = roleDir(entry, member.ref);
+  const own = dir === null ? undefined : roles.find(r => holds(dir, r));
+  if (own) return { role: own };
+  const rig = team?.rig && team.known ? team.rig.name : null;
+  const run = rig === null ? undefined : roles.find(r => r.seatRefs.some(s => s.rig === rig && s.logicalId === id));
+  if (run) return { role: run };
+  const folder = dirOf(entry.path);
+  if (dir === null || !dir.startsWith(`${folder}/`)) return null;
+  const tail = dir.slice(dirOf(folder).length), copies = roles.filter(r => dirOf(r.path).endsWith(tail));
+  return copies.length === 1 ? { role: copies[0]!, copy: true } : null;
+}
+/** The roles of a spec, each once, with its members (`pod.member`) in the spec's order. */
+export function rolesOf(detail: SpecDetail, team: Team | null, roles: readonly RoleSummary[]): Array<{ key: string; ref?: string; members: string[]; found: FoundRole | null }> {
+  const out = new Map<string, { key: string; ref?: string; members: string[]; found: FoundRole | null }>();
+  for (const pod of detail.pods) for (const m of pod.members) {
+    const id = `${pod.id}.${m.id}`, key = roleDir(detail.entry, m.ref) ?? m.ref ?? id, same = out.get(key);
+    const found = same?.found ?? roleFor(detail.entry, id, m, team, roles);
+    if (same) { same.members.push(id); same.found = found; } else out.set(key, { key, ...(m.ref ? { ref: m.ref } : {}), members: [id], found });
+  }
+  return [...out.values()];
+}
+
+/** The role of an agent of the list: the one at its path, else the only one of its name (one of the two paths may go through a link). */
+export function agentRole(entry: SpecEntry, roles: readonly RoleSummary[]): RoleSummary | undefined {
+  const own = roles.find(r => r.path === entry.path);
+  if (own) return own;
+  const named = roles.filter(r => r.name === entry.name);
+  return named.length === 1 ? named[0] : undefined;
+}
+/** The roles that no agent of the list stands for: the list of specs does not have them, and they are shown all the same. */
+export function rolesLeft(specs: readonly SpecEntry[], roles: readonly RoleSummary[]): RoleSummary[] {
+  const shown = new Set(specs.filter(s => s.group === 'agent').map(s => agentRole(s, roles)?.id));
+  return roles.filter(r => !shown.has(r.id));
 }
 
 // ── The team ──

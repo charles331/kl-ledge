@@ -1856,6 +1856,13 @@ export const en: Messages = {
         nextResume: 'at its next resume', defaultAccess: 'default access', join: '; ', unknownOrigin: (rig: string) => `Ledge doesn’t know which file the team ${rig} comes from. It is compared to `,
         otherFile: (rig: string) => `A team ${rig} is running, but it comes from another file: `, noAccess: 'Ledge couldn’t read the team’s access: it isn’t compared.', someAccess: 'Ledge couldn’t read the access of some seats: it isn’t compared.',
         noSeats: 'Ledge couldn’t read the team’s seats: they aren’t compared.', someSeats: 'Ledge couldn’t read all the team’s seats: the missing ones aren’t compared.',
+        roles: {
+          list: 'The spec’s roles', does: 'What it does', context: 'Context', skills: 'Skills', params: 'Settings', back: 'Back', loading: 'Reading roles…',
+          unknown: 'This role isn’t in OpenRig’s library: Ledge can’t show it.', copy: 'From the copy in OpenRig’s library, which may differ: ',
+          shared: 'It holds no seat: other roles use its resources.', detailFailed: 'Ledge couldn’t read this role.', failed: 'Ledge couldn’t read this machine’s roles.',
+          daemon_stopped: 'Roles come from OpenRig’s library, which can’t be read while it is stopped.', not_installed: 'Roles come from OpenRig’s library, and it isn’t installed on this machine.'
+        },
+        agent: { open: 'Open the role’s page', where: 'Where it is used', nowhere: 'No known team uses it.' },
         chosen: (what: string) => `Chosen at launch, not compared for the whole team: ${what}.`, choices: { model: 'the models', access: 'the access', seats: 'the number of seats' },
         members: (n: number) => pluralEn(n, '1 member', `${n} members`), noMember: 'This spec describes no member.', role: 'Role', model: 'Model', access: 'Access', byDefault: 'default',
         check: {

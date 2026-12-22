@@ -57,3 +57,18 @@
 
 @container (max-width: 900px) { .spc-pod > div { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 640px) { .spc { grid-template-columns: 180px minmax(0, 1fr); } .spc-pod > div, .spc-check { grid-template-columns: minmax(0, 1fr); } }
+
+/* « Rôles » and an agent's page. The whole page of a role is openrig-roles.css's, on this pane's own scroll. */
+.spc-roles, .spc-agent { display: grid; align-items: start; gap: 10px; padding: 12px 14px 0; }
+.spc-roles { grid-template-columns: 200px minmax(0, 1fr); }
+.spc-agent { grid-template-columns: 2fr 1fr; }
+.spc-roles > *, .spc-agent > * { min-width: 0; }
+.spc-what { font-weight: 600; }
+.spc-roles .spc-words { max-width: none; max-height: 46vh; overflow: auto; font-size: inherit; line-height: inherit; }
+.spc-words .ledge-thread-md > :first-child { margin-top: 0; }
+.spc-back { padding: 12px 14px 0; }
+.spc-role .or-page { flex: none; gap: 0; padding: 0; overflow: visible; }
+.spc-role .orr-dhead { padding: 14px 14px 0; }
+.spc-role .orr-dtabs { padding: 0 14px; }
+.spc-role .orr-panel { padding: 14px 14px 0; }
+@container (max-width: 640px) { .spc-roles, .spc-agent { grid-template-columns: minmax(0, 1fr); } }

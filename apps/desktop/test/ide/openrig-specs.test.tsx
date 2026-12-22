@@ -158,11 +158,10 @@ describe('the list', () => {
     expect(screen.getByText('Aucune spec sur cette machine')).toBeInTheDocument();
     expect(x.f.all('openrig.specDetail')).toEqual([]);
   });
-  it('an older Ledge: the drawn notice, with the content it is given', async () => {
-    const x = mount({ slots: { outdated: <p>Les rôles d’avant</p> } });
+  it('an older Ledge: the drawn notice, and nothing asked again', async () => {
+    const x = mount();
     await x.f.list({ error: 'outdated' });
     expect(screen.getByText('Le Ledge de Laptop est trop ancien')).toBeInTheDocument();
-    expect(screen.getByText('Les rôles d’avant')).toBeInTheDocument();
     await wait(SPEC_POLL_MS * 3);
     expect(x.f.all('openrig.specDetail')).toEqual([]);
   });
@@ -176,10 +175,8 @@ describe('the list', () => {
     expect(x.f.all('openrig.specList')).toHaveLength(2);
   });
   it('the slots of the next tasks have their place', async () => {
-    await opened({ slots: { list: <button type="button">+ Nouvelle</button>, head: () => <button type="button">Lancer…</button>, align: () => <button type="button">Aligner…</button>, roles: d => <p>rôles de {d.entry.name}</p> } });
+    await opened({ slots: { list: <button type="button">+ Nouvelle</button>, head: () => <button type="button">Lancer…</button>, align: () => <button type="button">Aligner…</button> } });
     for (const name of ['+ Nouvelle', 'Lancer…', 'Aligner…']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
-    await tab('Rôles');
-    expect(panel()).toHaveTextContent('rôles de ledge-dev');
   });
 });
 
