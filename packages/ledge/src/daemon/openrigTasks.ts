@@ -27,14 +27,25 @@ export interface TasksInput {
 export async function tasksOf(x: TasksInput): Promise<{ tasks: CardTask[]; partial: boolean }> {
   const tasks: CardTask[] = [];
   let partial = false;
+  /** Whether an ended request's work was done by another task of the card: one it waited on, or one its seat made after taking it. */
+  const gaveOut = async (r: Json): Promise<boolean> => {
+    const waited = new Set((await x.q.journal(r))?.map(s => str(s.closureTarget)));
+    for (const d of x.rows.values()) {
+      if (d === r || toPerson(d) || isAnswer(d) || isRequest(d)) continue;
+      const made = str(d.sourceSession) === str(r.destinationSession) && (str(d.tsCreated) ?? '') >= (str(r.tsCreated) ?? '');
+      if ((made || waited.has(idOf(d))) && await x.owner(d)) return true;
+    }
+    return false;
+  };
   const next = new Set([...x.rows.values()].map(r => str(r.handedOffFrom)));
   for (const r of x.rows.values()) {
     const id = idOf(r);
     if (next.has(id) || toPerson(r) || isAnswer(r)) continue;
     const outcome = outcomeOf(r), on = str(r.blockedOn);
     if (!outcome) continue;
-    // The person's request is work only while a seat has it in hand, not once it ended or waits on what it delegated.
-    if (isRequest(r) && (outcome !== 'open' || (str(r.state) === 'blocked' && !!on && x.rows.has(on)))) continue;
+    // The person's request is work while a seat has it in hand, and once ended when that seat did it itself; not when it waits on what
+    // it delegated, or gave the work to others.
+    if (isRequest(r) && (outcome === 'open' ? str(r.state) === 'blocked' && !!on && x.rows.has(on) : await gaveOut(r))) continue;
     const owner = await x.owner(r);
     if (!owner) continue;
     const chain = new Set([id]);

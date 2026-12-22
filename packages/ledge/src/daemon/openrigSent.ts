@@ -16,7 +16,6 @@ export interface AskPlace { seat: string; row?: string; mission?: string }
 interface Entry extends Partial<AskPlace> {
   /** The row or the seat the person acted on. */ target: { row: string } | { seat: string };
   at: number; what: SentWhat;
-  /** The seat was already at work when the act was sent, and has not been seen to stop since. */ already: boolean;
 }
 /** What one read of the board saw, against which the acts are checked. */
 export interface SentRead {
@@ -43,14 +42,12 @@ const byHand = (s: Json, seat: string): boolean => {
 
 export function createSent(now: () => number) {
   const entries = new Map<string, Entry>();
-  /** From the last read: the asks shown, each open row's seat, the row each seat works on, and the seats at work. */
-  let asks: ReadonlyMap<string, AskPlace> = new Map(), seats = new Map<string, string>(), work = new Map<string, string>(), working: ReadonlyMap<string, boolean> = new Map();
+  /** From the last read: the asks shown, each open row's seat, and the row each seat works on. */
+  let asks: ReadonlyMap<string, AskPlace> = new Map(), seats = new Map<string, string>(), work = new Map<string, string>();
 
-  const add = (key: string, e: Omit<Entry, 'already'>): void => {
-    // A seat stopped on a permission was not at work, whatever the last read saw of it before.
-    const stopped = e.what === 'allowed' || e.what === 'refused';
+  const add = (key: string, e: Entry): void => {
     entries.delete(key);
-    entries.set(key, { ...e, already: !stopped && !!e.seat && working.get(e.seat) === true });
+    entries.set(key, e);
     while (entries.size > SENT_MAX) entries.delete(entries.keys().next().value!);
   };
   const sent = (row: string, what: SentWhat, at = now()): void => {
@@ -80,7 +77,7 @@ export function createSent(now: () => number) {
     return mission ? { seat, mission } : undefined;
   };
 
-  /** Ends the acts this read settles: their seat was seen at work since, moved a row it holds, no longer has the work, or stayed silent
+  /** Ends the acts this read settles: their seat is at work since, moved a row it holds, no longer has the work, or stayed silent
    *  for STALLED_MS. */
   const check = async (r: SentRead): Promise<void> => {
     if (!entries.size) return;
@@ -90,10 +87,8 @@ export function createSent(now: () => number) {
       if (!e.row && !e.mission) Object.assign(e, await locate(e, r, by));
       const { seat } = e;
       if (!seat) continue;
-      if (r.observedAt > e.at && r.working.has(seat)) {
-        if (!r.working.get(seat)) e.already = false;
-        else if (!e.already) { entries.delete(key); continue; }
-      }
+      // Only a state taken after the act tells what the seat did with it, whether or not it was at work before.
+      if (r.observedAt > e.at && r.working.get(seat)) { entries.delete(key); continue; }
       const held = e.row ? open.get(e.row) : undefined;
       if (e.row && (!held || str(held.destinationSession) !== seat)) { entries.delete(key); continue; }
       for (const row of rows) {
@@ -105,7 +100,7 @@ export function createSent(now: () => number) {
 
   /** Keeps what the next act needs to know of this read. */
   const keep = (r: SentRead, shown: ReadonlyMap<string, AskPlace>): void => {
-    asks = shown; working = r.working;
+    asks = shown;
     seats = new Map(r.open.filter(o => !toPerson(o)).map(o => [idOf(o), str(o.destinationSession) ?? ''] as const));
     work = new Map([...workBySeat(r.open)].map(([seat, o]) => [seat, idOf(o)] as const));
   };

@@ -1352,7 +1352,23 @@ describe('#217 board: a mission\'s detail', () => {
     expect(await tasksOf([req({})])).toEqual([['req', LEAD, 'running', 'working']]);
     expect(await tasksOf([req({ state: 'blocked', blockedOn: 'sub' }), sub])).toEqual([['sub', BACK, 'running', 'working']]);
     expect(await tasksOf([req({ state: 'blocked', blockedOn: 'external:CI' })])).toEqual([['req', LEAD, 'waiting', 'held']]);
-    expect(await tasksOf([req({ state: 'done', closureReason: 'no-follow-on' })])).toEqual([]);
+  });
+
+  it('a request one seat did itself stays a task once it ended; not one that gave its work to others', async () => {
+    const ended = (extra: Partial<Row> = {}) => row('req', PERSON, LEAD, 'done', '17:00', { ...REQ, closureReason: 'no-follow-on', resolution: 'Tiroir corrigé', tsUpdated: t('18:00'), ...extra });
+    const sub = (extra: Partial<Row> = {}) => row('sub', LEAD, BACK, 'done', '17:10', { closureReason: 'no-follow-on', tsUpdated: t('17:50'), ...extra });
+    const { board } = boardOf({ rows: [ended()], state: busy });
+    expect((await board.detail('req')).tasks).toEqual([{ id: 'req', title: 'Corriger le tiroir', seat: LEAD, state: 'done', kind: 'delivered', at: t('18:00'), text: 'Tiroir corrigé' }]);
+    expect(await tasksOf([ended({ closureReason: 'canceled' })])).toEqual([['req', LEAD, 'canceled', 'canceled']]);
+    // It asked the person something meanwhile: still its own work.
+    const asked = row('k', LEAD, PERSON, 'done', '17:20', { tags: M1, humanIntent: 'decision', closureReason: 'no-follow-on' });
+    const waits = (id: string) => ({ steps: { req: [step('blocked', '17:20', LEAD, 'Attend', { closureTarget: id }), step('done', '18:00', LEAD, 'Fini')] } });
+    expect(await tasksOf([ended(), asked], 'req', waits('k'))).toEqual([['req', LEAD, 'done', 'delivered']]);
+    // It waited on what it delegated, tagged or not; or gave the work out and closed its own row.
+    expect(await tasksOf([ended(), sub()], 'req', waits('sub'))).toEqual([['sub', BACK, 'done', 'delivered']]);
+    expect(await tasksOf([ended(), sub({ tags: M1 })])).toEqual([['sub', BACK, 'done', 'delivered']]);
+    // Only handed on: the row that took it is the task.
+    expect(await tasksOf([ended({ state: 'handed-off', handedOffTo: BACK, closureReason: 'handed_off_to' }), row('h', LEAD, BACK, 'done', '17:10', { tags: M1, handedOffFrom: 'req', closureReason: 'no-follow-on' })])).toEqual([['h', BACK, 'done', 'delivered']]);
   });
 
   it('questions, news, sweeps, OpenRig\'s rows, the person\'s answers and rows inside the operator\'s rigs are no tasks', async () => {
@@ -1512,17 +1528,18 @@ describe('#217 board: what the person sent', () => {
     expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
   });
 
-  it('a seat already at work when a question was answered counts only once it is seen at work anew', async () => {
-    const x = live();
-    x.w.activity = { [BACK]: 'running' }; x.w.asks = [ask('k', { from: { seat: BACK, rig: 'ledge-dev', role: 'dev' } })];
+  it('a seat at work before and after the answer: over at the first state taken after it, not at the same one read again', async () => {
+    const x = live(); let taken = '19:45';
+    const board = createBoard({ state: async () => ({ ...stateWith({ [BACK]: 'running' }), at: t(taken) }), http: fakeRig({ rows: x.w.rows }).http, now: () => x.w.now, asks: async () => x.w.asks, journal: async () => [], seen: () => undefined });
+    x.w.asks = [ask('k', { from: { seat: BACK, rig: 'ledge-dev', role: 'dev' } })];
     x.w.rows.push(row('k', BACK, PERSON, 'pending', '19:40', { ...M1, humanIntent: 'decision' }));
-    await x.board.read();
-    x.to('19:46'); x.board.sent('k', 'answered'); x.w.asks = []; x.w.rows.pop(); x.to('19:47');
-    expect(await req(x.board)).toEqual(['waiting', 'blocked', 'answered', BACK]);
-    x.w.activity = { [BACK]: 'idle' }; x.to('19:48');
-    expect((await req(x.board))[2]).toBe('answered');
-    x.w.activity = { [BACK]: 'running' }; x.to('19:49');
-    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+    await board.read();
+    x.to('19:46'); board.sent('k', 'answered'); x.w.asks = []; x.w.rows.pop();
+    for (const later of ['19:47', '19:48']) { x.to(later); expect(await req(board)).toEqual(['waiting', 'blocked', 'answered', BACK]); }
+    // One taken at the very time of the answer does not say what came after it.
+    taken = '19:46'; expect((await req(board))[2]).toBe('answered');
+    taken = '19:49'; x.to('19:49');
+    expect(await req(board)).toEqual(['running', 'working', undefined, undefined]);
   });
 
   it('an activity OpenRig was asked for before the answer is no sign of a resumption', async () => {
