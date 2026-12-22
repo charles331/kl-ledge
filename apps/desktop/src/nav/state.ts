@@ -23,8 +23,8 @@ export type Place =
   | { kind: 'settings'; section: SectionId; back: Exclude<Place, { kind: 'settings' }> }
   /** OpenRig on a machine (docs/mockups/ledge-openrig.html): its daemon, its kernel and its rigs. `machine`: the one shown, local when absent.
    *  `section` 'roles': its roles (docs/mockups/ledge-openrig-roles.html), `role` the one open (library id), `seat` the seat
-   *  it is seen from (`rig/logicalId`), from the spec when absent. */
-  | { kind: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; open?: OpenRigOpen; view: View; project: ProjectFilter };
+   *  it is seen from (`rig/logicalId`), from the spec when absent. `section` 'missions': `card` is the one to open. */
+  | { kind: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; card?: string; open?: OpenRigOpen; view: View; project: ProjectFilter };
 export type Modal =
   | { kind: 'search' } | { kind: 'shortcuts' }
   // project : la table ou le projet d'où on l'a demandée (lot 7) ; from : 'plus' quand c'est le + d'un groupe de l'IDE (ignoré hors IDE)
@@ -56,7 +56,7 @@ export type NavAction =
   | { type: 'settings'; section?: SectionId }
   /** The OpenRig page, on a machine (the one shown before, else local), on its rigs or its roles (the section shown before,
    *  else the rigs). `role`: open that role, seen from `seat` (`rig/logicalId`) or from its spec. */
-  | { type: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; open?: OpenRigOpen }
+  | { type: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; card?: string; open?: OpenRigOpen }
   | { type: 'modal'; modal: Modal }
   | { type: 'helpers' } | { type: 'paused' }
   | { type: 'escape' };
@@ -102,7 +102,7 @@ export function navReducer(s: NavState, a: NavAction): NavState {
       const same = prev !== undefined && machine === prev.machine;
       const role = a.role ?? (same ? prev.role : undefined);
       const seat = a.role !== undefined ? a.seat : same ? prev.seat : undefined;
-      return { ...s, place: { kind: 'openrig', ...(machine !== undefined ? { machine } : {}), ...(section !== undefined ? { section } : {}), ...(role !== undefined ? { role } : {}), ...(seat !== undefined ? { seat } : {}), ...(a.open !== undefined && section !== 'roles' ? { open: a.open } : {}), view: b.view, project: b.project }, modal: null };
+      return { ...s, place: { kind: 'openrig', ...(machine !== undefined ? { machine } : {}), ...(section !== undefined ? { section } : {}), ...(role !== undefined ? { role } : {}), ...(seat !== undefined ? { seat } : {}), ...(a.card !== undefined && section === 'missions' ? { card: a.card } : {}), ...(a.open !== undefined && section !== 'roles' ? { open: a.open } : {}), view: b.view, project: b.project }, modal: null };
     }
     case 'modal': return { ...s, modal: a.modal };
     case 'helpers': return { ...s, helpers: !s.helpers };

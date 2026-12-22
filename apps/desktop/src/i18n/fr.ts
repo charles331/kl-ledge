@@ -2050,6 +2050,39 @@ export const fr = {
       },
       /** #164: « Topologie » (docs/mockups/ledge-openrig-screens-complete.html, screen `topo`; its words differ where the design's §5 says so). */
       topology: {
+        title: 'Topologie',
+        count: (rigs: number, seats: number, tasks: number) => [`${rigs} ${plural(rigs, 'rig', 'rigs')}`, `${seats} ${plural(seats, 'siège', 'sièges')}`, ...(tasks ? [`${tasks} ${plural(tasks, 'tâche', 'tâches')} en vol`] : [])].join(' · '),
+        /** `when` as `infra.at` writes it. */ readAt: (when: string) => `lue ${when}`,
+        show: 'Ce que la carte montre', teams: 'Équipes', flows: 'Flux', map: 'Carte des équipes',
+        legend: { leads: 'qui dirige qui', flows: 'tâches en vol', asks: 'te demande' },
+        zoomOut: 'Réduire', zoomIn: 'Agrandir', fit: 'Ajuster',
+        folded: 'replié', coordinator: 'coordinateur', ledge: 'Ledge', kernel: 'Kernel', kernelSeats: (n: number) => `${n} ${plural(n, 'siège', 'sièges')} système`, you: 'Toi',
+        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Lâché', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
+        tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
+        stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
+        outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
+        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', launch: 'Lancer un rig…',
+        close: 'Fermer le panneau',
+        /** An agent's panel (`equipes`, `permission`, `kernel`). */
+        waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
+        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.',
+        onHold: 'En pause', onHoldUntil: (time: string) => `En pause jusqu’à ${time}`, onHoldUntilDay: (day: string, time: string) => `En pause jusqu’au ${day} à ${time}`,
+        inBackground: 'Disponible, une commande tourne', subagents: 'Disponible, des sous-agents travaillent', since: (d: string) => `, depuis ${d}.`,
+        kernelHolds: 'Le kernel tient la place du coordinateur', kernelText: 'Ledge peut le remplacer par un seul agent.', replaceKernel: 'Remplacer le kernel…', kernelRig: 'rig kernel',
+        terminal: 'Terminal', write: 'Écrire', capture: 'Capturer',
+        activity: 'Activité', model: 'Modèle', savedModel: (m: string) => `${m} · enregistré`, team: 'Équipe', context: 'Contexte',
+        work: 'Travail qu’il tient', noWork: 'Aucune tâche ouverte.', noneOpen: 'aucune', mission: (title: string) => `mission « ${title} »`, afterPrevious: 'après la précédente', handedAgo: (d: string) => `confiée il y a ${d}`, forNow: (d: string) => `depuis ${d}`,
+        /** A task's state, then what keeps it. */
+        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Lâchée', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
+        manage: 'Gérer le siège', changeModel: 'Changer de modèle…', today: (m: string) => `aujourd’hui ${m}`, fresh: 'Relancer à neuf…', freshNote: 'conversation vide, il garde ses tâches',
+        stop: 'Arrêter le siège…', stopNote: 'ses tâches changent de main', stopNone: 'il ne tient aucune tâche', startRig: 'Démarrer son rig…',
+        /** A link's panel (`lien`). */
+        arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
+        /** A team's panel (`rig`). */
+        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
+        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
+        /** The person's panel. */
+        youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',
         /** What one can do to an agent, said before (`topo-ecrire`, `capture`, `modele`, `neuf`, `arreter`) and after. */
         seat: {
           cancel: 'Annuler', terminal: 'Ouvrir son terminal', restart: 'Redémarrer ce siège',

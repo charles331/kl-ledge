@@ -66,6 +66,13 @@ describe('#164 askSeat', () => {
     expect(await askSeat(client, 'server', 'dev@team', { kind: 'launch' })).toEqual({ ok: false, error: 'offline' });
   });
 
+  it('what a seat is, is a read: one that is cut leaves nothing uncertain', async () => {
+    const { client, server } = setup();
+    const read = askSeat(client, 'server', 'dev@team', { kind: 'read' });
+    server.set('unreachable');
+    expect(await read).toEqual({ ok: false, error: 'offline' });
+  });
+
   it('without a fleet: the connection not open, dropped, or silent', async () => {
     vi.useFakeTimers();
     const p = peer();

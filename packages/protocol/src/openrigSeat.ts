@@ -8,6 +8,7 @@ export const SEAT_TEXT_MAX = 20_000;
 const SeatNameSchema = z.string().min(1).max(200);
 
 export const SeatAskSchema = z.discriminatedUnion('kind', [
+  /** What the seat is, for its panel: started by OpenRig or not, stopped or not. */ z.object({ kind: z.literal('read') }),
   /** The end of its terminal's screen: read, never resized, kept or logged. */ z.object({ kind: z.literal('capture') }),
   /** Text typed into its terminal; no task is created. */ z.object({ kind: z.literal('write'), text: z.string().max(SEAT_TEXT_MAX).refine(t => t.trim().length > 0) }),
   /** The tasks a stop would move to the seat `to`; nothing changes. */ z.object({ kind: z.literal('plan'), to: SeatNameSchema }),
@@ -39,6 +40,7 @@ export type SeatTask = z.infer<typeof SeatTaskSchema>;
 export const SeatAnswerSchema = z.object({
   ok: z.boolean(), reason: SeatReasonSchema.catch('failed').optional(),
   /** Whether the agent is stopped now; `false` only when it works. Absent when neither is known, or for a gesture that does not touch it. */ stopped: z.boolean().optional(),
+  /** `read`: OpenRig did not start this agent, so refuses to stop it. */ adopted: z.boolean().optional(),
   /** `capture`: the screen, and when it was read (ms). */ text: z.string().optional(), at: z.number().optional(),
   /** `plan`: what `stop` gives back. */ plan: z.string().optional(),
   /** `plan`: the tasks it would move. `stop`: those that moved, and with `skipped` those that did not. */ tasks: z.array(SeatTaskSchema).optional(),

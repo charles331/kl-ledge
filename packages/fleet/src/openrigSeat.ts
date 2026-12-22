@@ -15,7 +15,7 @@ let next = 0;
 /** One gesture on an agent's seat, by its full session name. Always settles: with the daemon's answer, else `ok` false and `error`. */
 export function askSeat(client: DaemonClient, machine: string, seat: string, ask: SeatAsk): Promise<SeatAnswer & { error?: SeatAskError }> {
   if (client.status() !== 'open') return Promise.resolve({ ok: false, error: 'offline' });
-  const requestId = `openrig-seat-${++next}`, read = ask.kind === 'capture' || ask.kind === 'plan';
+  const requestId = `openrig-seat-${++next}`, read = ask.kind === 'read' || ask.kind === 'capture' || ask.kind === 'plan';
   return new Promise(resolve => {
     const end = (a: SeatAnswer & { error?: SeatAskError }) => { clearTimeout(timer); off(); offStatus(); resolve(a); };
     const timer = setTimeout(() => end({ ok: false, error: read ? 'timeout' : 'uncertain' }), read ? SEAT_READ_WAIT_MS : SEAT_WAIT_MS);

@@ -1,0 +1,134 @@
+import { useEffect, useState, type JSX, type ReactNode } from 'react';
+import { sendUnblock } from '@ledge/fleet/openrigBoard';
+import { askSeat } from '@ledge/fleet/openrigSeat';
+import type { MapTask } from '@ledge/protocol';
+import { useI18n } from '../../../i18n/lang';
+import { newestCommand, restingWithWork } from '../../../session/background';
+import { useErrorText } from '../missions/ReplyField';
+import { runtimeName } from '../sections/Coordination';
+import { Dot } from './Map';
+import type { SceneSeat } from './mapModel';
+import { RigPower } from './RigPanel';
+import { useGesture, type SeatProps, type TopoSeat } from './seat';
+import { Facts, Pill, TaskList, useNames, useSpan, type PanelProps } from './words';
+import { WriteField } from './Write';
+
+/** The windows a seat's panel opens. */
+export type SeatWindow = 'capture' | 'model' | 'fresh' | 'stop';
+
+export interface SeatPanelProps {
+  p: PanelProps; seat: SceneSeat;
+  onWindow(kind: SeatWindow, seat: TopoSeat, doc: Document): void; onTerminal(seat: string): void; /** « Nouvelle demande ». */ onRequest(): void;
+}
+
+const dayOf = (d: Date): string => d.toDateString();
+/** As the mockup writes a model: `opus-5-5`. */
+const short = (model: string): string => model.replace(/^claude-/, '');
+
+/** Restarts one agent of a team that runs (design §5: the mockup could stop one and had no way back). */
+function Restart({ s }: { s: SeatProps }): JSX.Element {
+  const c = useI18n().t.ide.openrigPage.topology.seat;
+  const g = useGesture({ ...s, onClose: () => { /* the panel stays: the map says that the agent runs */ } });
+  return (
+    <>
+      {g.running ? <p className="topo-mut" role="status">{c.running.launch}</p> : <button type="button" className="topo-it" onClick={() => void g.go({ kind: 'launch' })}>{c.restart}</button>}
+      {g.said && <p className={g.said.ok ? 'topo-mut' : 'topo-bad'} role={g.said.ok ? 'status' : 'alert'}>{g.said.lines.join(' ')}</p>}
+    </>
+  );
+}
+
+/** An agent's panel (mockup, `detail`): what it waits for, what one can do to it, what it holds. */
+export function SeatPanel({ p, seat, onWindow, onTerminal, onRequest }: SeatPanelProps): JSX.Element {
+  const { t, lang } = useI18n();
+  const page = t.ide.openrigPage, c = page.topology;
+  const names = useNames(p.scene), span = useSpan(), errorText = useErrorText();
+  const co = p.scene.coordinator?.seat.seat === seat.seat ? p.scene.coordinator : null;
+  const name = names.seat(seat.seat), { act, session } = seat;
+  const off = act === 'off', plain = seat.runtime === 'terminal';
+  const [writing, setWriting] = useState(false);
+  const [adopted, setAdopted] = useState<boolean>();
+  const [wake, setWake] = useState<{ busy: boolean; ok?: boolean; text?: string }>({ busy: false });
+
+  // What the map does not say, asked once for this panel. No answer leaves the gestures offered: OpenRig then refuses them itself.
+  const { client, machine } = p, asks = p.live && !off && !plain && !co;
+  useEffect(() => {
+    if (!asks) return;
+    let here = true;
+    void askSeat(client, machine, seat.seat, { kind: 'read' }).then(a => { if (here && a.ok) setAdopted(a.adopted); });
+    return () => { here = false; };
+  }, [client, machine, seat.seat, asks]);
+
+  const topo: TopoSeat = { seat: seat.seat, name, runtime: seat.runtime, model: seat.model ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
+  const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: p.reload, onTerminal: () => onTerminal(seat.seat) });
+  const doWake = async (task: MapTask) => {
+    setWake({ busy: true });
+    const r = await sendUnblock(client, machine, { qitemId: task.id, gesture: 'wake' });
+    setWake({ busy: false, ok: r.ok, text: r.ok ? c.woken : page.missions.failed(errorText(r.error)) });
+    p.reload();
+  };
+
+  const box = (tone: string, title: string, text: ReactNode, action?: ReactNode) => <div className={`topo-box ${tone}`}><b>{title}</b>{text && <span>{text}</span>}{action}</div>;
+  const about = (): ReactNode => {
+    if (act === 'ask') {
+      const ask = p.scene.asks.find(a => a.seat === seat.seat);
+      if (!ask) return box('ask', c.act.ask, c.seat.said.attention(name));
+      const { card } = ask;
+      return box('ask', c.waitsSince(span(ask.since)), session?.state === 'waiting_permission' ? <code>{session.pending?.text ?? ask.title}</code> : ask.title,
+        session ? <button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'open', id: session.id })}>{c.reply}</button>
+          : <button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'openrig', machine, section: 'missions', ...(card ? { card } : {}) })}>{c.openMine}</button>);
+    }
+    if (act === 'parked') {
+      const task = seat.tasks.find(x => x.kind === 'stalled')!;
+      return box('parked', c.letGo(span(task.since)), c.letGoText, <>
+        {p.shown?.daemon?.openrigBoard === true && !wake.ok && <button type="button" className="ide-orp-btn pri" disabled={!p.live || wake.busy} onClick={() => void doWake(task)}>{c.wake}</button>}
+        {wake.text && <span className={wake.ok ? '' : 'topo-bad'} role={wake.ok ? 'status' : 'alert'}>{wake.text}</span>}
+      </>);
+    }
+    if (act === 'held') {
+      const task = seat.tasks.find(x => x.kind === 'held')!, until = task.until !== undefined && task.until > Date.now() ? new Date(task.until) : null;
+      const locale = lang === 'fr' ? 'fr-FR' : 'en-GB', time = until?.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) ?? '';
+      const title = !until ? c.onHold : dayOf(until) === dayOf(new Date()) ? c.onHoldUntil(time) : c.onHoldUntilDay(until.toLocaleDateString(locale, { day: 'numeric', month: 'long' }), time);
+      return box('held', title, p.board?.read?.cards.find(x => x.id === task.card)?.waitsOn?.text || task.title);
+    }
+    const work = act === 'bg' && session ? restingWithWork(session) : undefined;
+    if (work) {
+      const last = newestCommand(work.commands), since = work.commands.at(-1)?.since;
+      return box('bg', last ? c.inBackground : c.subagents, last && since && <><code>{last.label}</code>{c.since(span(Date.parse(since)))}</>);
+    }
+    return null;
+  };
+
+  const running = session?.model, model = running ? short(running) : seat.model ? c.savedModel(short(seat.model)) : c.seat.model.unset;
+  const used = session?.context ? Math.round(session.context.used / session.context.window * 100) : null;
+  const gesture = (kind: SeatWindow, text: string, note: string, refused = false) => (
+    <button type="button" className="topo-it" disabled={!p.live || refused} onClick={e => onWindow(kind, topo, e.currentTarget.ownerDocument)}>{text}<small>{note}</small></button>
+  );
+  const team = p.scene.teams.find(x => x.rig === seat.rig);
+  return (
+    <>
+      <div className="topo-head"><div className="topo-name"><Dot act={act} /><h4>{name}</h4><Pill>{runtimeName(seat.runtime)}</Pill></div><p className="mono">{co?.kernel ? c.kernelRig : seat.seat}</p></div>
+      {about()}
+      {co?.kernel && !off && box('held', c.kernelHolds, c.kernelText, <button type="button" className="ide-orp-btn" onClick={() => p.dispatch({ type: 'openrig', machine, section: 'infrastructure' })}>{c.replaceKernel}</button>)}
+      <div className="topo-tools">
+        <button type="button" className="ide-orp-btn" disabled={off || !p.live} onClick={() => onTerminal(seat.seat)}>{c.terminal}</button>
+        <button type="button" className="ide-orp-btn" disabled={off || !p.live || plain} aria-expanded={writing} onClick={() => setWriting(w => !w)}>{c.write}</button>
+        <button type="button" className="ide-orp-btn" disabled={off || !p.live} onClick={e => onWindow('capture', topo, e.currentTarget.ownerDocument)}>{c.capture}</button>
+      </div>
+      {writing && !off && p.live && <WriteField {...props()} onRequest={onRequest} />}
+      <Facts rows={[
+        [c.activity, c.act[act]], ...(plain ? [] : [[c.model, model] as const]), [c.team, seat.rig],
+        [c.context, used === null || off ? '—' : <>{used} %<span className={`topo-ctx${used > 80 ? ' high' : ''}`}><i style={{ width: `${Math.min(100, used)}%` }} /></span></>]
+      ]} />
+      <div><h5>{c.work}</h5>{seat.tasks.length ? <TaskList p={p} tasks={seat.tasks} /> : <p className="topo-mut">{p.known ? c.noWork : page.infra.unread}</p>}</div>
+      {!co && !plain && team && <div>
+        <h5>{c.manage}</h5>
+        {off ? (team.stopped ? <RigPower p={p} rig={seat.rig} labels={[['start', c.startRig]]} /> : p.live && <Restart s={props()} />) : <>
+          {gesture('model', c.changeModel, running || !seat.model ? c.today(running ? model : c.seat.model.unset) : model)}
+          {gesture('fresh', c.fresh, c.freshNote, adopted)}
+          {gesture('stop', c.stop, !p.known || seat.tasks.length ? c.stopNote : c.stopNone, adopted)}
+          {adopted && <p className="topo-warn">{c.seat.said.adopted}</p>}
+        </>}
+      </div>}
+    </>
+  );
+}

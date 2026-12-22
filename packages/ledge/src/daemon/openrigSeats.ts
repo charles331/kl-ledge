@@ -333,6 +333,7 @@ export function createSeats(deps: {
     const s = await find(session);
     if ('reason' in s) return no(s.reason);
     if (a.kind === 'capture') return capture(s);
+    if (a.kind === 'read') { const l = await look(s); return 'reason' in l ? no(l.reason) : { ok: true, adopted: l.adopted, ...l.stopped }; }
     // A plain terminal has no agent, no conversation and no model.
     if (s.runtime === 'terminal') return no('failed');
     switch (a.kind) {
@@ -349,8 +350,8 @@ export function createSeats(deps: {
     async ask(session, a) {
       let got: SeatAnswer;
       try {
-        // Reading a screen and typing a text change nothing an action does: they wait for none.
-        got = a.kind === 'capture' || a.kind === 'write' ? await run(session, a) : await deps.exclusive(() => run(session, a)) ?? no('busy');
+        // Reading a seat or its screen and typing a text change nothing an action does: they wait for none.
+        got = a.kind === 'read' || a.kind === 'capture' || a.kind === 'write' ? await run(session, a) : await deps.exclusive(() => run(session, a)) ?? no('busy');
       } catch { got = no('failed'); }
       // By its reason alone: an error's own words may quote the text.
       if (!got.ok) log(`openrig seat ${a.kind}: ${JSON.stringify(session)}: ${got.reason}`);

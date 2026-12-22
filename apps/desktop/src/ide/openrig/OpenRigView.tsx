@@ -23,7 +23,7 @@ import '../../styles/ide-openrig.css';
 /** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): the section's body at full width; its menu is the sidebar's
  *  OpenRig view (#194, OpenRigRail). */
 export interface OpenRigViewProps {
-  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined;
+  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined;
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
   /** Sends an answer to the machine that holds the ask (the app's « À toi » answers, with their wait); a direct send when absent. */
@@ -45,7 +45,7 @@ const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string,
   client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
 });
 
-export function OpenRigView({ client, machines, machine, section, role, seat, sessions, asks, output, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
+export function OpenRigView({ client, machines, machine, section, role, seat, card, sessions, asks, output, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -104,7 +104,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
-      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} dispatch={dispatch} />;
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} card={card} dispatch={dispatch} />;
     }
     if (section === 'roles') return <div className="or-page ide-orp-roles"><RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(role !== undefined ? { roleId: role } : {})} {...(seat !== undefined ? { seat } : {})} dispatch={onMachine} /></div>;
     if (!state) return null;

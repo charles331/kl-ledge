@@ -472,3 +472,22 @@ describe('#164 OpenRig\'s lock, lent to a seat\'s gesture', () => {
     expect(await rig.exclusive!(async () => 'after')).toBe('after');
   });
 });
+
+describe('#164 what a seat is, for its panel', () => {
+  it('says whether OpenRig started the agent and whether it is stopped, with one read and no command', async () => {
+    const m = machine();
+    expect(await m.ask({ kind: 'read' })).toEqual({ ok: true, adopted: false, stopped: false });
+    m.seat.status = 'exited';
+    expect(await m.ask({ kind: 'read' })).toEqual({ ok: true, adopted: false, stopped: true });
+    expect(await machine({ origin: 'claimed' }).ask({ kind: 'read' })).toEqual({ ok: true, adopted: true, stopped: false });
+    expect(m.calls).toEqual([]); expect(m.posts).toEqual([]);
+  });
+
+  it('does not wait for an action that runs, and says neither « stopped » nor « works » of a seat at a prompt', async () => {
+    expect(await machine({ busy: true, ...PROMPT }).ask({ kind: 'read' })).toEqual({ ok: true, adopted: false });
+  });
+
+  it('an unknown seat has no answer to give', async () => {
+    expect(await machine().ask({ kind: 'read' }, 'nobody@team')).toEqual({ ok: false, reason: 'unknown_seat' });
+  });
+});
