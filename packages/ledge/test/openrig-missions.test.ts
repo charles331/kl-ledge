@@ -195,6 +195,50 @@ describe('#66: a mission blocked on one of its own live rows is « en attente »
     for (const rows of cases) expect((await missionsOf({ rows, steps }).m.list()).missions[0]!.state).toBe('blocked');
   });
 
+  // The daughter gave its own work on (it waits on a row its holder made): the mission follows it down, as the Missions board does.
+  describe('a daughter that delegated in turn', () => {
+    const blockedChild = (on: string) => child('blocked', { blockedOn: on, claimedAt: t('18:56') });
+    const front = (state: string, extra: Record<string, unknown> = {}) =>
+      row('q-front', BACK, FRONT, state, '18:57', { summary: 'Écran des médias', claimedAt: t('18:57'), tsUpdated: t('18:58'), ...extra });
+
+    it('« en attente » while the row at the end is worked on, the « attend » line naming that row and its holder', async () => {
+      for (const state of ['in-progress', 'pending']) {
+        const r = await missionsOf({ rows: [mission, blockedChild('q-front'), front(state)], steps }).m.list();
+        expect(r.missions[0], state).toMatchObject({ state: 'pending', since: t('19:00'), waitsOn: { kind: 'row', qitemId: 'q-front', title: 'Écran des médias', holder: FRONT, state } });
+      }
+    });
+
+    it('down several levels, through a handoff on the way', async () => {
+      const rows = [mission, blockedChild('q-front'), front('blocked', { blockedOn: 'q-front-qa' }),
+        row('q-front-qa', FRONT, QA, 'handed-off', '18:59', { handedOffTo: LEAD }),
+        row('q-front-lead', QA, LEAD, 'in-progress', '19:01', { handedOffFrom: 'q-front-qa', summary: 'Relire', tsUpdated: t('19:02') })];
+      const x = (await missionsOf({ rows, steps }).m.list()).missions[0]!;
+      expect(x).toMatchObject({ state: 'pending', waitsOn: { qitemId: 'q-front-lead', holder: LEAD } });
+    });
+
+    it('a loop of delegations ends the read: still « bloquée », waiting on its daughter', async () => {
+      const r = await missionsOf({ rows: [mission, blockedChild('q-front'), front('blocked', { blockedOn: 'q-media' })], steps }).m.list();
+      expect(r.missions[0]).toMatchObject({ state: 'blocked', waitsOn: { kind: 'row', qitemId: 'q-media', holder: BACK } });
+    });
+
+    it('the end done, the daughter released by OpenRig (pending, its claim kept): « en attente » on the daughter', async () => {
+      const r = await missionsOf({ rows: [mission, child('pending', { claimedAt: t('18:56') }), front('done')], steps }).m.list();
+      expect(r.missions[0]).toMatchObject({ state: 'pending', waitsOn: { kind: 'row', qitemId: 'q-media', holder: BACK } });
+    });
+
+    it('a wait that is no delegation, or an end to a person, stays « bloquée »', async () => {
+      const cases: Row[][] = [
+        // The daughter waits on a row someone else made.
+        [mission, blockedChild('q-other'), row('q-other', QA, FRONT, 'in-progress', '18:57')],
+        // The row at the end asks the person.
+        [mission, blockedChild('q-ask'), row('q-ask', BACK, 'ledge@external', 'pending', '18:57', { humanIntent: 'ask' })],
+        // The end waits on something outside OpenRig.
+        [mission, blockedChild('q-front'), front('blocked', { blockedOn: 'external:accès au CDN' })]
+      ];
+      for (const rows of cases) expect((await missionsOf({ rows, steps }).m.list()).missions[0]!.state).toBe('blocked');
+    });
+  });
+
   it('a block on auth: says what it waits on, the word kept, never as a row it could not read', async () => {
     const { m, calls } = missionsOf({ rows: [{ ...mission, blockedOn: 'auth:npm' }], steps });
     const r = await m.list();

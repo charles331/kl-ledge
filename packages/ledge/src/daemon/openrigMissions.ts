@@ -42,6 +42,13 @@ export const oneLine = (t: string): string => {
   return l.length > LINE_MAX ? `${l.slice(0, LINE_MAX - 1)}…` : l;
 };
 export const titleOf = (r: Json): string => oneLine(str(r.summary) ?? (str(r.body) ?? '').trim().split(/\r?\n/).find(Boolean) ?? str(r.qitemId) ?? '');
+/** A delegation: `target` was created by the seat that holds `waiting`, or `waiting` is that seat's own follow-up (the Missions board's rule). */
+export const delegates = (waiting: Json, target: Json): boolean => {
+  const holder = str(waiting.destinationSession);
+  return !!holder && (str(target.sourceSession) === holder || str(waiting.sourceSession) === holder);
+};
+/** A wait on another row (not on a seat, a person, or an external or auth gate). */
+export const onRow = (on: string | null | undefined): on is string => !!on && !isExternal(on) && !on.includes('@');
 export const handedOn = (r: Json): boolean => str(r.state) === 'handed-off' || !!str(r.handedOffTo) || str(r.closureReason) === 'handed_off_to';
 /** A row OpenRig's own sweep made (« Stuck sweep: … », « Custody not checked: … »): never a seat's work or a mission's row. */
 export const isSweep = (r: Json): boolean => (str(r.qitemId) ?? '').startsWith('qitem-recovery-')
@@ -194,11 +201,17 @@ export function createMissions(deps: MissionsDeps): MissionsService {
           // docs/mockups/ledge-missions-blocked-child.html 1B), not stuck; a daughter blocked or ended, or anyone else's row, stays blocked.
           const holder = str(cur.destinationSession);
           if (state === 'blocked' && r && holder && str(r.sourceSession) === holder && !isPerson(str(r.destinationSession) ?? '') && !str(r.humanIntent) && !isSweep(r)) {
-            const { chain: down, whole } = await forward(r);
-            const end = down.at(-1)!;
+            // Down the daughter's own handoffs and delegations, to the row that has the work: a daughter that waits on a row it gave on
+            // is still worked on below it.
+            const { end, whole, delegated } = await followDown(q, r, toPerson);
             if (!whole) mine = true;
             // Handed on to a person (`ledge@external`) or as a request to one: the mission waits on a person, still « bloquée ».
-            else if ((str(end.state) === 'pending' || str(end.state) === 'in-progress') && !isPerson(str(end.destinationSession) ?? '') && !str(end.humanIntent)) state = 'pending';
+            else if ((str(end.state) === 'pending' || str(end.state) === 'in-progress') && !toPerson(end)) {
+              state = 'pending';
+              // The « attend » line names the row with the work and its holder when the daughter gave it on in turn (a daughter only
+              // handed on is named itself, as #66 shows it).
+              if (delegated) waitsOn = { kind: 'row', qitemId: str(end.qitemId)!, title: titleOf(end), holder: str(end.destinationSession), state: str(end.state) };
+            }
           }
         } else if (blockedOn) {
           waitsOn = { kind: 'external', text: externalText(blockedOn) };
@@ -333,6 +346,35 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
     }
   };
   return { list, row, keep, journal, forward, walkBack, partial: () => partial };
+}
+
+/** Never followed into: a request to a person (the row waiting on it waits on a person), or the queue's own sweep. */
+export const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent) || isSweep(r);
+
+/**
+ * A row given on, followed down to the row that has its work now: its handoffs, then each delegation it made in turn (a row it waits on
+ * that its holder created, or its holder's own follow-up), as the Missions board follows one. Stops at a row `stop` names, at a wait that
+ * is no delegation or whose work ended (the row waiting on it still speaks), after CHAIN_MAX levels, and at a row already met (a loop).
+ * `whole`: false when a row or a handoff could not be read. `delegated`: whether a delegation was followed (not only handoffs).
+ */
+export async function followDown(q: Pick<QueueReader, 'row' | 'forward'>, r: Json, stop: (row: Json) => boolean): Promise<{ end: Json; whole: boolean; delegated: boolean }> {
+  const first = await q.forward(r);
+  let end = first.chain.at(-1)!, whole = first.whole, delegated = false;
+  const seen = new Set(first.chain.map(c => str(c.qitemId)!));
+  for (let hops = 0; whole && str(end.state) === 'blocked' && hops < CHAIN_MAX; hops++) {
+    const on = str(end.blockedOn);
+    if (!onRow(on) || seen.has(on)) break;
+    const b = await q.row(on);
+    if (!b) { whole = false; break; }
+    if (!delegates(end, b) || stop(b)) break;
+    const { chain: down, whole: all } = await q.forward(b);
+    const tail = down.at(-1)!;
+    if (!OPEN.has(str(tail.state) ?? '') || stop(tail)) break;
+    if (!all) whole = false;
+    for (const c of down) seen.add(str(c.qitemId)!);
+    end = tail; delegated = true;
+  }
+  return { end, whole, delegated };
 }
 
 /** `f` over `items`, PARALLEL at a time, results in order. */
