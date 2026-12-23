@@ -13,6 +13,7 @@ import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
 import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigArchiveAfterSchema, OpenRigArchiveAfterSetSchema, OpenRigArchiveSchema, OpenRigArchivedSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigInfraAskSchema, OpenRigInfraStateSchema, OpenRigLogSchema, OpenRigLogTextSchema } from './openrigInfra.js';
+import { OpenRigUpdateChangedSchema, OpenRigUpdateMessageSchema, OpenRigUpdateStateSchema } from './openrigUpdate.js';
 import { OpenRigSeatAnswerSchema, OpenRigSeatAskSchema } from './openrigSeat.js';
 import { OpenRigMapAskSchema, OpenRigMapStateSchema } from './openrigMap.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
@@ -163,6 +164,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.board`, `openrig.card`, `openrig.request`, `openrig.unblock`, `openrig.note` and `openrig.gate.setup`: the Missions board and the gate (#162). */ openrigBoard: z.boolean().optional(),
   /** Answers `openrig.archive` and `openrig.archiveAfter`, and says its delay in `openrig.boardChanged`: the board's archive. */ openrigArchive: z.boolean().optional(),
   /** Answers `openrig.infra` and `openrig.log`: « OpenRig › Infrastructure » (#164). */ openrigInfra: z.boolean().optional(),
+  /** Answers `openrig.update` and sends `openrig.updateChanged`: OpenRig's update and the backups of its data (#164). */ openrigUpdate: z.boolean().optional(),
   /** Answers `openrig.seatAsk`: the gestures on one agent's seat, « OpenRig › Topologie » (#164). */ openrigSeats: z.boolean().optional(),
   /** Answers `openrig.map`: the teams, their links and the open tasks, « OpenRig › Topologie » (#164). */ openrigMap: z.boolean().optional(),
   /** Answers `openrig.role.write`: writes the coordinator's role (#163). */ openrigRoleWrite: z.boolean().optional(),
@@ -238,6 +240,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigArchivedSchema,
   OpenRigInfraStateSchema,
   OpenRigLogTextSchema,
+  OpenRigUpdateStateSchema,
+  OpenRigUpdateChangedSchema,
   OpenRigSeatAnswerSchema,
   OpenRigMapStateSchema,
   OpenRigRequestedSchema,
@@ -389,6 +393,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigArchiveSchema,
   OpenRigInfraAskSchema,
   OpenRigLogSchema,
+  OpenRigUpdateMessageSchema,
   OpenRigSeatAskSchema,
   OpenRigMapAskSchema,
   OpenRigRequestSchema,

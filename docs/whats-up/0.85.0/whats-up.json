@@ -11,6 +11,17 @@
         "title": "Your teams on one map",
         "text": "OpenRig › Topology shows who leads whom and the tasks in flight. An agent stalled on its task? Click it and wake it. “You” gathers what the teams ask of you."
       }
+    },
+    {
+      "id": "openrig-update",
+      "title": "Mets OpenRig à jour depuis Ledge",
+      "text": "Un point jaune au menu signale une nouvelle version. Sur ton accord, Ledge sauvegarde la base, installe et redémarre, puis garde la sauvegarde dans « Sauvegardes ».",
+      "video": "openrig-update.mp4",
+      "poster": "openrig-update-poster.png",
+      "en": {
+        "title": "Update OpenRig from Ledge",
+        "text": "An amber dot in the menu tells of a new version. Once you agree, Ledge backs up the database, installs and restarts, then keeps the backup under “Backups”."
+      }
     }
   ]
 }

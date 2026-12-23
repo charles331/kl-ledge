@@ -18,7 +18,7 @@ export function OutputView({ entries }: { entries: readonly RigOutputEntry[] }):
       {entries.length === 0 ? <span className="ide-output-dim">{t.ide.outputEmpty}</span> : entries.map(e => (
         <span key={e.seq} className="ide-output-entry">
           <span className="ide-output-dim">{`${clock(e.at)} · ${e.commands.join(' && ')}`}</span>{'\n'}
-          <span className={e.ok ? 'ide-output-ok' : 'ide-output-err'}>{e.ok ? '✓' : '✗'}</span>{e.result ? ` ${e.result}` : ''}{'\n'}
+          <span className={e.ok === null ? 'ide-output-dim' : e.ok ? 'ide-output-ok' : 'ide-output-err'}>{e.ok === null ? '…' : e.ok ? '✓' : '✗'}</span>{e.result ? ` ${e.result}` : ''}{'\n'}
         </span>
       ))}
     </pre>

@@ -2029,6 +2029,119 @@ export const fr = {
           title: 'Coordinateur', ready: 'prêt', stopped: 'arrêté', agent: 'Agent', address: 'Adresse', model: 'Modèle', kernel: 'Kernel', replaced: 'arrêté, remplacé', kernelRuns: 'en marche', none: 'Ni coordinateur ni kernel sur cette machine.',
           open: 'Ouvrir son fil', restart: 'Relancer…', start: 'Démarrer', back: 'Revenir au kernel…'
         },
+        /** #164, lot 2: OpenRig's update and backups (`infra-maj*`, `infra-sauvegardes`). `from` and `to` are versions. */
+        updates: {
+          title: 'Mises à jour et sauvegardes', newTitle: 'Mise à jour d’OpenRig',
+          available: (v: string) => `${v} disponible`, current: 'à jour', unchecked: 'non vérifié', running: 'en cours', attention: 'à régler',
+          version: 'OpenRig', checked: 'Vérifié', backup: 'Sauvegarde', room: 'Place prise', beforeStop: 'avant l’arrêt', never: 'jamais', none: 'aucune',
+          backups: (n: number) => (n === 0 ? 'aucune sauvegarde' : plural(n, '1 sauvegarde', `${n} sauvegardes`)),
+          sizes: { kb: 'ko', mb: 'Mo', gb: 'Go' }, seconds: (s: number) => `${s} s`, minutes: (m: number, s: string) => `${m} min ${s}`,
+          offer: (from: string) => `Tu as la ${from}. Ledge sauvegarde la base, installe et redémarre, sur ton accord.`,
+          noAnswer: 'Le registre npm n’a pas répondu : la version n’est pas vérifiée.',
+          check: 'Vérifier', checking: 'Vérification…', open: 'Sauvegardes…', update: 'Mettre à jour…', news: 'Nouveautés', detail: 'Voir le détail', steps: 'Voir les étapes', journal: 'Voir le journal',
+          /** What an action answered, when it did not begin. */
+          said: {
+            refused: 'Ledge n’a rien fait : l’état d’OpenRig a changé entre-temps.', no_space: 'Ledge n’a rien fait : il n’y a plus de place sur le disque.',
+            failed: 'Ledge n’a pas pu le faire.', unsure: 'Ledge n’a pas eu la réponse : c’est peut-être fait. Il relit l’état avant de te le proposer de nouveau.', timeout: 'Ledge n’a pas eu la réponse à temps.'
+          },
+          offline: (machine: string) => `${machine} est hors ligne : ce qui s’affiche est la dernière lecture.`,
+          /** Why Ledge cannot update this OpenRig; a command follows those that end with « : ». */
+          refused: {
+            not_npm: 'Ledge ne peut pas mettre à jour cet OpenRig : npm ne l’a pas installé. Lance toi-même cette commande :',
+            not_writable: 'Ledge ne peut pas mettre à jour OpenRig : le dossier de npm est protégé en écriture. Lance toi-même cette commande :',
+            unit_outdated: 'Le service d’OpenRig date d’un ancien Ledge : il pourrait démarrer OpenRig au milieu de la mise à jour. Lance cette commande, puis vérifie de nouveau :',
+            other_install: 'L’OpenRig qui tourne n’est pas celui de la commande rig. Arrête-le, puis vérifie de nouveau.',
+            no_database: 'Ledge ne trouve pas la base d’OpenRig, et ne met rien à jour sans la sauvegarder.',
+            no_space: 'Il faut 500 Mo libres pour mettre à jour. Libère de la place, puis vérifie de nouveau.',
+            not_installed: 'OpenRig n’est pas installé.'
+          } as Record<string, string>,
+          refusedOther: 'Ledge ne peut pas mettre à jour cet OpenRig pour l’instant.',
+          confirm: {
+            title: (machine: string) => `Mettre à jour OpenRig sur ${machine} ?`,
+            text: (from: string, to: string) => `De la ${from} à la ${to}. OpenRig est arrêté environ une minute.`,
+            stopped: (from: string, to: string) => `De la ${from} à la ${to}. OpenRig est déjà arrêté ; la mise à jour le démarre.`,
+            seats: (n: number, working: number) => `${plural(n, 'Le siège continue', `Les ${n} sièges continuent`)} dans tmux ; ${working === 0 ? 'aucun ne travaille' : plural(working, '1 travaille', `${working} travaillent`)} en ce moment.`,
+            cut: 'Rien ne passe d’un siège à l’autre pendant l’arrêt.',
+            base: 'La nouvelle version peut convertir la base : la sauvegarde sert à revenir en arrière.',
+            go: 'Mettre à jour', cancel: 'Annuler', gone: 'Cette version n’est plus proposée.'
+          },
+          /** Each step before, during and after, and when it failed. The install's `wait` ends with the package's name. */
+          step: {
+            prepare: { wait: (v: string) => `Télécharger et essayer la ${v}`, run: (v: string) => `Téléchargement et essai de la ${v}…`, done: (v: string) => `${v} téléchargée et essayée`, fail: (v: string) => `Téléchargement et essai de la ${v}` },
+            stop: { wait: () => 'Arrêter OpenRig', run: () => 'Arrêt d’OpenRig…', done: () => 'OpenRig arrêté', fail: () => 'Arrêt d’OpenRig' },
+            backup: { wait: () => 'Sauvegarder la base', run: () => 'Sauvegarde de la base…', done: () => 'Base sauvegardée', fail: () => 'Sauvegarde de la base' },
+            install: { wait: () => 'Installer ', run: (v: string) => `Installation de la ${v}…`, done: (v: string) => `${v} installée`, fail: (v: string) => `Installation de la ${v}` },
+            start: { wait: () => 'Redémarrer et vérifier', run: () => 'Redémarrage et vérification…', done: (v: string) => `OpenRig ${v} redémarré`, fail: () => 'Démarrage' }
+          } as Record<string, Record<'wait' | 'run' | 'done' | 'fail', (v: string) => string>>,
+          marks: { w: 'à faire', r: 'en cours', d: 'fait', k: 'échec' } as Record<'w' | 'r' | 'd' | 'k', string>,
+          restarted: (v: string) => `OpenRig ${v} relancé`,
+          silent: 'aucune réponse après 4 min', noReply: 'aucune réponse', died: (time: string) => `s’est arrêté au bout de ${time}`, npmNetwork: 'npm : réseau injoignable', npmSpace: 'npm : plus de place sur le disque',
+          goesOn: 'En cours…', unknownPhase: 'Le Ledge de cette machine est plus récent : son étape n’est pas connue ici.',
+          follow: 'Tu peux fermer cette fenêtre : la carte de l’écran Infrastructure continue de suivre.', background: 'Continuer en arrière-plan',
+          failedTitle: 'La mise à jour n’a pas abouti', lastFailed: (to: string) => `La mise à jour vers la ${to} n’a pas abouti.`, retry: 'Réessayer',
+          unchanged: (from: string) => `Rien n’a changé : OpenRig tourne en ${from} et ta base est intacte.`,
+          unchangedOff: (from: string) => `Rien n’a changé : OpenRig est arrêté, en ${from}, et ta base est intacte.`,
+          unchangedSilent: (from: string) => `Rien n’a changé : OpenRig est en ${from}, mais ne répond pas. Ta base est intacte.`,
+          byHand: (v: string) => `Une autre version d’OpenRig a été installée entre-temps : la ${v}. Ledge n’y touche pas.`, byHandUnknown: 'Une autre version d’OpenRig a été installée entre-temps. Ledge n’y touche pas.',
+          unreadEnded: 'Ledge n’a pas pu relire où en était la dernière mise à jour.',
+          now: { running: 'OpenRig tourne : il n’y a rien à faire.', stopped: 'OpenRig est arrêté : démarre-le depuis la carte du daemon.', silent: 'OpenRig ne répond pas : lis le journal.' },
+          /** Why it stopped, by the run's reason, then by the backup's own. */
+          why: {
+            no_database: 'Ledge n’a pas trouvé la base d’OpenRig : il n’a rien arrêté.',
+            started_meanwhile: 'Un siège ou un terminal a relancé OpenRig pendant la mise à jour. Attends que plus rien ne le relance, puis réessaie.',
+            interrupted: 'Ledge s’est arrêté pendant la mise à jour.', failed: 'Ledge n’a pas pu aller au bout.'
+          } as Record<string, string>,
+          whyBackup: {
+            no_space: 'Il n’y a pas assez de place sur le disque pour la sauvegarde. Libère de la place, puis réessaie.',
+            not_whole: 'La copie de la base n’était pas complète : Ledge l’a jetée. Réessaie.',
+            changing: 'Un fichier d’OpenRig a changé pendant chaque copie. Réessaie dans un moment.',
+            no_database: 'Ledge n’a pas trouvé la base d’OpenRig.'
+          } as Record<string, string>,
+          whyBackupOther: 'La sauvegarde n’a pas pu être faite.',
+          notStopped: (pid: string) => `OpenRig ne s’est pas arrêté${pid} : Ledge n’a rien installé. Arrête-le, puis réessaie.`,
+          startTitle: (to: string) => `OpenRig ${to} ne démarre pas`, unfinishedTitle: 'La mise à jour n’est pas finie',
+          back: (from: string, at: string) => `La base a pu être convertie. Revenir à la ${from} remet la base sauvegardée${at}. Ce qu’OpenRig a écrit depuis serait perdu ; la base actuelle est gardée à côté.`,
+          seatsGoOn: 'Les sièges continuent dans tmux.', comeBack: (from: string) => `Revenir à ${from}…`, retryStart: 'Réessayer le démarrage',
+          answers: (to: string) => `OpenRig ${to} répond maintenant : Ledge termine la mise à jour.`,
+          stillThere: (pid: string) => `OpenRig ne s’est pas arrêté${pid}. Arrête-le, puis recommence.`,
+          /** A return, or the package's, that did not go through; then its cause. */
+          notReturned: 'Le retour n’a pas pu se faire', notPutBack: (from: string) => `Ledge n’a pas pu remettre la ${from} en place`,
+          causes: { no_space: ' : il n’y a plus assez de place sur le disque. Libère de la place, puis recommence.', not_writable: ' : un dossier est protégé en écriture. Rends-le modifiable, puis recommence.', not_found: ' : la sauvegarde n’est plus là. Remets-la à sa place, puis recommence.' } as Record<string, string>,
+          causeOther: '.',
+          halfTitle: (from: string) => `Le retour à la ${from} n’est pas terminé`, half: (from: string) => `OpenRig reste arrêté tant que le retour à la ${from} n’est pas terminé.`, halfUp: (from: string) => `Ledge ne relance pas OpenRig tant que le retour à la ${from} n’est pas terminé.`, finishReturn: 'Terminer le retour',
+          stopping: 'Ledge finit d’arrêter la nouvelle version ; les choix s’afficheront ensuite.',
+          ask: {
+            title: (from: string) => `Revenir à OpenRig ${from} ?`,
+            text: (at: string) => `La base sauvegardée${at} est remise, avec Studio et les plugins. Ce qu’OpenRig a écrit depuis est gardé à côté, dans « Sauvegardes », mais n’est plus utilisé.`,
+            skills: (to: string) => `Les skills que la ${to} a installés pour tes agents restent dans leur nouvelle version.`, go: (from: string) => `Revenir à ${from}`
+          },
+          returningTitle: (from: string) => `Retour à OpenRig ${from}`, returning: (from: string) => `Remise de la ${from} et de la base sauvegardée…`,
+          returnedTitle: (from: string) => `OpenRig est revenu à la ${from}`, onBackup: (v: string, at: string) => `OpenRig tourne en ${v}, avec la base sauvegardée${at}.`, onBackupOff: (v: string, at: string) => `OpenRig est arrêté, en ${v}, avec la base sauvegardée${at}.`,
+          onBackupSilent: (v: string, at: string) => `OpenRig est en ${v}, avec la base sauvegardée${at}, mais ne répond pas.`, dataBack: (at: string) => `La base sauvegardée${at} a été remise.`,
+          sinceKept: (day: string | null) => `Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes »${day ? `, à la date du ${day}` : ''}.`,
+          byHandKept: 'Pour réparer à la main, dans le dossier des sauvegardes d’OpenRig :', keptBackup: 'la base d’avant : ', keptAside: 'ce que le retour a mis de côté : ',
+          doneTitle: (to: string) => `OpenRig ${to} est installé`, done: 'La sauvegarde faite avant reste dans « Sauvegardes ».',
+          rigsNotBack: (v: string) => `OpenRig ${v} tourne. Certaines équipes ne sont peut-être pas encore revenues : vérifie-les dans Topologie.`,
+          stuckTitle: 'OpenRig est arrêté', silentTitle: 'OpenRig ne répond pas', stuck: (from: string) => `La ${from} ne répond pas non plus. Ledge n’essaie plus rien : lis le journal, puis démarre OpenRig depuis la carte du daemon.`,
+          repair: 'Cette commande réinstalle OpenRig ; démarre-le ensuite :',
+          npmRunning: 'npm travaille encore sur OpenRig : Ledge n’y touche pas. Il regarde de nouveau toutes les 30 secondes et reprend seul quand npm a fini ; il ne relance pas OpenRig avant.',
+          unreadTitle: 'Mise à jour illisible',
+          unread: {
+            no_package: 'Ledge n’a pas pu relire où en était la mise à jour, et OpenRig n’est plus installé en entier. Réinstalle-le ; Ledge reprend seul dès qu’il est là.',
+            no_database: 'Ledge n’a pas pu relire où en était la mise à jour, et la base d’OpenRig n’est plus à sa place. Remets-la à la main depuis une sauvegarde ; Ledge reprend seul dès qu’elle est là.',
+            whole: 'Ledge n’a pas pu relire où en était la mise à jour. OpenRig est entier.',
+            retrying: 'Ledge n’arrive pas à relire où en est la mise à jour. Il réessaie seul, et ne touche à rien en attendant.'
+          },
+          list: {
+            title: 'Sauvegardes de la base', at: (day: string, time: string) => `${day}, ${time}`,
+            before: (v: string) => `avant la ${v}`, made: (v: string) => `faite en ${v}`, asked: 'faite par Ledge', hand: 'faite à la main', aside: 'mise de côté par un retour',
+            folder: 'Ouvrir le dossier', folderTip: 'Un terminal s’ouvre dans le dossier.', noFolder: 'Cette sauvegarde n’est plus là.', notOpened: (path: string) => `Le terminal ne s’est pas ouvert. Le dossier : ${path}`,
+            remove: 'Supprimer…', removeAsk: 'Supprimer cette sauvegarde ? Elle ne pourra pas être retrouvée.', removeGo: 'Supprimer', cancel: 'Annuler', kept: 'Gardée : une mise à jour non terminée en a besoin.',
+            note: 'Ledge ne supprime jamais une sauvegarde seul. Une copie faite pendant qu’OpenRig tourne reste cohérente.', former: (size: string) => `L’ancienne version d’OpenRig, gardée pour revenir en arrière, prend ${size}.`,
+            now: 'Sauvegarder maintenant', making: 'Sauvegarde en cours…', done: 'Sauvegarde faite.', empty: 'Aucune sauvegarde pour l’instant.'
+          },
+          setting: { row: 'Mises à jour d’OpenRig', notify: 'Me signaler une nouvelle version', hint: 'Ledge n’installe rien sans ton accord.', failed: 'Non enregistré.' }
+        },
         gateway: { title: 'Passerelle', ready: 'branchée', waiting: 'en attente', person: 'Personne', isDefault: 'ledge · par défaut', last: 'Dernier événement', beforeStop: 'avant l’arrêt', none: 'aucun' },
         tmux: { title: 'tmux', sessions: (n: number) => plural(n, '1 session', `${n} sessions`), none: 'aucune session', degraded: 'dégradé', openrig: 'OpenRig', reachable: 'joignable', degradedText: 'OpenRig joint mal ses terminaux', ledge: 'Ledge', apart: ', séparé' },
         machines: { title: 'Machines', reachable: (n: number, all: number) => `${n} sur ${all} ${plural(n, 'joignable', 'joignables')}`, shown: 'affichée', offline: 'hors ligne', outdated: 'connecté · Ledge à mettre à jour', add: 'Ajouter une machine…' },

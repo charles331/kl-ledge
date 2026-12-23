@@ -105,8 +105,8 @@ describe('reportText', () => {
 describe('tonesOf', () => {
   it('nothing read is never ok', () => noOk({ state: null, infra: null, board: null }));
   it('all well: every card is ok but the machines, which Ledge does not judge', () => {
-    const { machines, ...rest } = tone({});
-    expect(machines).toBe('quiet');
+    const { machines, updates, ...rest } = tone({});
+    expect([machines, updates]).toEqual(['quiet', 'quiet']);
     expect(new Set(Object.values(rest))).toEqual(new Set(['ok']));
   });
   it.each<[OpenRigInfra['supervision'] | undefined, OpenRigInfra['tmux'] | undefined, Tone]>([

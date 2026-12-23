@@ -26,6 +26,7 @@ export * from './commands.js';
 export * from './openrig.js';
 export * from './openrigRoles.js';
 export * from './openrigInfra.js';
+export * from './openrigUpdate.js';
 export * from './openrigSeat.js';
 export * from './openrigMap.js';
 export * from './rigMessages.js';

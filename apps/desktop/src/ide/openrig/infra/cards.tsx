@@ -14,6 +14,7 @@ import { switchSteps } from '../model';
 import { DAEMON, isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarget } from '../prefs';
 import { BackConfirm, runtimeName, SwitchCard, switchOffer } from '../sections/Coordination';
 import { coordinatorSays, healthCounts, isStopped, partFailed, readingOf, stalledCards, wakeCards, type CardId, type InfraInput, type Tone } from './model';
+import { holdsOpenRig } from './updateModel';
 import { nodeOf, supervisionLines, tokensOf, upFor, useWhen } from './text';
 
 /** What every card reads: the screen's input, its tones, and how to act on the machine. */
@@ -27,11 +28,11 @@ export interface CardsProps {
 
 const COORDINATOR: PowerTarget = { kind: 'coordinator' };
 
-function Card({ id, title, tone, pill, wide, dim, children, actions }: {
+export function Card({ id, title, tone, pill, wide, dim, children, actions }: {
   id: CardId; title: string; tone: Tone; pill?: string | undefined; wide?: boolean; dim?: boolean; children: ReactNode; actions?: ReactNode;
 }): JSX.Element {
   return (
-    <section className={cls('inf-card', (tone === 'bad' || tone === 'warn') && tone, wide && 'wide', dim && 'dim')} aria-label={title} data-card={id} tabIndex={id === 'daemon' ? -1 : undefined}>
+    <section className={cls('inf-card', (tone === 'bad' || tone === 'warn') && tone, wide && 'wide', dim && 'dim')} aria-label={title} data-card={id} tabIndex={id === 'daemon' || id === 'updates' ? -1 : undefined}>
       <header><h4>{title}</h4>{pill && <span className={`inf-pill ${tone}`}>{pill}</span>}</header>
       {children}
       {actions && <div className="inf-acts">{actions}</div>}
@@ -40,7 +41,7 @@ function Card({ id, title, tone, pill, wide, dim, children, actions }: {
 }
 
 /** Label and value; a value that is not known is left out. */
-function Rows({ rows, mono }: { rows: ReadonlyArray<readonly [string, ReactNode]>; /** The label whose value is an address. */ mono?: string }): JSX.Element {
+export function Rows({ rows, mono }: { rows: ReadonlyArray<readonly [string, ReactNode]>; /** The label whose value is an address. */ mono?: string }): JSX.Element {
   return <dl className="inf-dl">{rows.filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={k === mono ? 'mono' : undefined}>{v}</dd></div>)}</dl>;
 }
 
@@ -95,7 +96,7 @@ export function PowerCard({ which, asked, onAsk, ...p }: CardsProps & { which: '
   // The buttons leave while the confirmation shows (mockup): the focus comes back to the one that asked, drawn again.
   const button = (key: string, text: string, action: OpenRigAction, primary = false): JSX.Element => (
     <button key={key} type="button" className={cls('ide-orp-btn', primary && 'pri')} data-act={key} 
-      disabled={error === 'offline' || p.view.pending !== null || running !== null || (action.kind !== 'daemon.start' && state?.daemon.state !== 'running')}
+      disabled={error === 'offline' || holdsOpenRig(p.input.update) || p.view.pending !== null || running !== null || (action.kind !== 'daemon.start' && state?.daemon.state !== 'running')}
       onClick={e => { pressed.current = action.kind === 'daemon.start' && e.currentTarget.ownerDocument.activeElement === e.currentTarget ? key : null; onAsk(which); p.conf.ask(action, e.currentTarget, () => root.current?.querySelector<HTMLElement>(`[data-act=${key}]`)); }}>{text}</button>
   );
   return (
