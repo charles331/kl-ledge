@@ -233,6 +233,13 @@ async function factOf(g: MissionCard, q: QueueReader): Promise<Pick<BoardCard, '
   return text && text !== title ? { fact: text.length > CARD_LINE_MAX ? `${text.slice(0, CARD_LINE_MAX - 1)}…` : text } : {};
 }
 
+/** The first seat, other than an operator, that a chain and the rows it delegated went to: who the operator gave the person's request to. */
+const gaveTo = (rows: readonly Json[], operators: ReadonlySet<string>): Pick<NonNullable<ChainCard['request']>, 'gave'> => {
+  const to = [...rows].sort((a, b) => (str(a.tsCreated) ?? '').localeCompare(str(b.tsCreated) ?? '')).filter(r => !toPerson(r)).map(r => str(r.destinationSession) ?? '');
+  const gave = to.find(seat => seat.includes('@') && !operators.has(seat));
+  return gave ? { gave } : {};
+};
+
 /** Whose chain it is: the person's own request with a mission, one the person, the coordinator or Max started, or another seat's. A
  *  chain never takes in one of a higher rank, so a seat waiting on a request never hides the request's card behind its own. */
 const RANK = { seat: 0, given: 1, request: 2 } as const;
@@ -262,7 +269,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   const archived = new Map<string, { mission?: string; roots: string[]; row?: string }>();
   /** Each mission's first request, kept across reads (its row leaves the reads a day after it ended), and the missions whose rows were
    *  asked for: only then is the first request known for certain, or known not to exist. */
-  const requests = new Map<string, { id: string; title: string; to: string; at: string }>();
+  const requests = new Map<string, NonNullable<ChainCard['request']>>();
   const asked = new Set<string>();
   /** The title of the task each mission was made from (attaching a task to a new mission names it from that task), kept like the
    *  requests: it names the mission the person made no request of, never by its id. */
@@ -282,14 +289,14 @@ export function createBoard(deps: BoardDeps): BoardService {
   const endedRequests = new Map<string, EndedCard | null>();
   const learn = (mission: string | undefined, r: ChainCard['request']) => {
     const had = mission ? requests.get(mission) : undefined;
-    if (mission && r && (!had || r.at < had.at)) requests.set(mission, r);
+    if (mission && r && (!had || r.at < had.at || (r.id === had.id && r.gave && r.gave !== had.gave))) requests.set(mission, r);
   };
-  /** A chain's request, when the person started it; their answer to a question is none. */
-  const requestOf = (root: Json, whole: boolean): Pick<ChainCard, 'request'> => (whole && str(root.sourceSession) === PERSON && !isAnswer(root)
-    ? { request: { id: idOf(root), title: titleOf(root), to: str(root.destinationSession) ?? '', at: str(root.tsCreated) ?? '' } } : {});
+  /** A chain's request, when the person started it; their answer to a question is none. `rows`: the chain's and those it delegated. */
+  const requestOf = (root: Json, whole: boolean, rows: readonly Json[], operators: ReadonlySet<string>): Pick<ChainCard, 'request'> => (whole && str(root.sourceSession) === PERSON && !isAnswer(root)
+    ? { request: { id: idOf(root), title: titleOf(root), to: str(root.destinationSession) ?? '', at: str(root.tsCreated) ?? '', ...gaveTo(rows, operators) } } : {});
   /** Finds the first request of each mission shown, by asking for the mission's rows once: a request in the read may be a later one. A
    *  list that fails makes the read partial and is asked for again at the next. */
-  const nameMissions = async (q: QueueReader, chains: readonly ChainCard[]): Promise<void> => {
+  const nameMissions = async (q: QueueReader, x: Scope, chains: readonly ChainCard[]): Promise<void> => {
     chains.forEach(c => learn(c.card.mission, c.request));
     for (const mission of new Set(chains.flatMap(c => (c.card.mission ? [c.card.mission] : [])))) {
       if (asked.has(mission)) continue;
@@ -303,7 +310,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       for (const r of rows) {
         const { chain, end } = await q.walkBack(r);
         if (missionOf(chain) !== mission) continue;
-        learn(mission, requestOf(chain[0]!, end === 'root').request);
+        learn(mission, requestOf(chain[0]!, end === 'root', chain, x.operators).request);
         // What the archive goes by before the board was ever read; a board read then says it anew.
         if (keepsOpen(r) && !isOpenRigs(chain[0]!)) liveMissions.add(mission);
       }
@@ -331,7 +338,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   const scopeOf = (st: OpenRigState, q: QueueReader) => {
     const operator = operatorOf(st);
     const max = st.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? KERNEL_OPERATOR;
-    const givers = new Set([PERSON, ...(operator ? [operator, max] : [])]);
+    const operators: ReadonlySet<string> = new Set(operator ? [operator, max] : []), givers = new Set([PERSON, ...operators]);
     const inside = (seat: unknown): boolean => OPERATOR_RIGS.has(rigOf(str(seat) ?? ''));
     /** A row's chain from its root, and whose it is; one not read whole counts as given, so it is always shown. `hidden`: a row inside
      *  the operator's rigs (but the operator's own), shown on no card of its own unless the person asked for it with a mission. Null
@@ -368,10 +375,10 @@ export function createBoard(deps: BoardDeps): BoardService {
     const bySeat = (root: Json): boolean => { const from = str(root.sourceSession) ?? ''; return from.includes('@') && !isPerson(from); };
     /** Not followed into: a row nobody sees as a card, or one to the person (the row waiting on it is « À toi », with its holder). */
     const stopAt = (b: Json): boolean => toPerson(b) || (inside(b.destinationSession) && b.destinationSession !== operator);
-    return { operator, chainOf, follow, bySeat };
+    return { operator, operators, chainOf, follow, bySeat };
   };
 
-  type Scope = Pick<ReturnType<typeof scopeOf>, 'chainOf' | 'follow'>;
+  type Scope = Pick<ReturnType<typeof scopeOf>, 'operators' | 'chainOf' | 'follow'>;
 
   /**
    * The cards of the chains that ended with one of `rows`: done with nothing to follow, refused or canceled, as « Livré » and the
@@ -391,7 +398,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const d = await x.follow(got.chain, got.rank);
       for (const id of d.roots) taken.set(id, Math.max(taken.get(id) ?? 0, got.rank));
       link(d.roots, d.mission, d.firm);
-      ended.push({ r, kind, ...got, ...requestOf(got.chain[0]!, got.whole), whole: got.whole && !d.partial, mission: d.mission, roots: d.roots, live: d.rows.some(keepsOpen), ids: new Set([...got.chain, ...d.rows].map(idOf)) });
+      ended.push({ r, kind, ...got, ...requestOf(got.chain[0]!, got.whole, [...got.chain, ...d.rows], x.operators), whole: got.whole && !d.partial, mission: d.mission, roots: d.roots, live: d.rows.some(keepsOpen), ids: new Set([...got.chain, ...d.rows].map(idOf)) });
     }
     const out = new Map<string, EndedCard>();
     for (const { r, kind, chain, whole, rank, mission, ids, roots, live, request } of ended) {
@@ -447,10 +454,10 @@ export function createBoard(deps: BoardDeps): BoardService {
     // Every ended chain is built as « Livré » builds it, so one that ended lately still takes in the older rows it delegated; then the
     // cut alone says « Livré » or archive. It is not the last read's « Livré », which may have been cut at a delay changed since.
     // A chain still open on the board is left out, and so is every chain of a mission with an open row.
-    const chains = [...(await endedCards(q, scopeOf(st, q), rows, id => liveRows.has(id))).values()];
+    const scope = scopeOf(st, q), chains = [...(await endedCards(q, scope, rows, id => liveRows.has(id))).values()];
     for (const c of chains) if (c.live && c.card.mission) liveMissions.add(c.card.mission);
     // A mission leaves « Livré » once its last task ended before the cut, whenever its request did.
-    const groups = groupByMission(chains, requests, taskTitles).filter(g => { const at = Math.max(...g.members.map(m => ms(m.card.since))); return at > 0 && at < cut; });
+    const groups = groupByMission(chains, requests, taskTitles, scope.operators).filter(g => { const at = Math.max(...g.members.map(m => ms(m.card.since))); return at > 0 && at < cut; });
     groups.sort((a, b) => newestFirst(a.card, b.card));
     // The page starts after the cursor's card in that order, so a card that left « Livré » since keeps no page from moving.
     const bar = o.before?.indexOf('|') ?? -1;
@@ -463,9 +470,9 @@ export function createBoard(deps: BoardDeps): BoardService {
       members = all.slice(start, start + (o.limit ?? ARCHIVE_PAGE)).flatMap(g => g.members);
       // Only the page's missions are asked about; their names change neither the page nor its order, which follow the members. One
       // found still open leaves, and the page is cut again.
-      await nameMissions(q, members);
+      await nameMissions(q, scope, members);
     } while (members.some(m => liveMissions.has(m.card.mission ?? '')));
-    const page = await Promise.all(groupByMission(members, requests, taskTitles).map(async g => {
+    const page = await Promise.all(groupByMission(members, requests, taskTitles, scope.operators).map(async g => {
       archived.set(g.card.id, { ...rootsOf(g), ...(g.card.row ? { row: g.card.row } : {}) });
       if (g.card.column === 'delivered') return { ...g.card, ...await factOf(g, q) };
       // A mission read in part waits on the board, never « Livré »; here it is past, so it is shown as it ended, marked partial.
@@ -475,7 +482,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     let shows = showing === undefined ? undefined : cardShowing(showing);
     const past = showing === undefined || shows !== undefined ? undefined : all.find(g => g.ids.has(showing) || g.members.some(m => m.card.id === showing));
     // Its mission is named as its own page will name it: that gives the card its id.
-    if (past) { await nameMissions(q, past.members); shows = groupByMission(past.members, requests, taskTitles)[0]?.card.id; }
+    if (past) { await nameMissions(q, scope, past.members); shows = groupByMission(past.members, requests, taskTitles, scope.operators)[0]?.card.id; }
     const last = page.at(-1);
     const more = start + page.length < all.length;
     const missions = page.flatMap(c => (c.mission ? [{ id: c.mission, title: c.title }] : []));
@@ -639,7 +646,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const own = new Set([...chain.map(idOf), ...path, ...(had?.own ?? [])]);
       if (had && !had.hidden && hidden) had.ids = new Set([...had.ids, ...ids]);
       else if (!had || (had.hidden && !hidden) || deeper || (updated > (had.updated ?? 0) && (had.roots?.length ?? 0) <= roots.length)) {
-        cards.set(id, { card, ids: new Set([...ids, ...(had?.ids ?? [])]), updated, row: idOf(last), open: true, ...(hidden ? { hidden: true as const } : {}), ...requestOf(root, whole), roots, path, own });
+        cards.set(id, { card, ids: new Set([...ids, ...(had?.ids ?? [])]), updated, row: idOf(last), open: true, ...(hidden ? { hidden: true as const } : {}), ...requestOf(root, whole, [...chain, ...rows], scope.operators), roots, path, own });
       } else { had.ids = new Set([...had.ids, ...ids]); had.own = own; }
     }
 
@@ -681,7 +688,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     }
 
     // One card per mission, named by its first request.
-    await nameMissions(q, [...cards.values()]);
+    await nameMissions(q, scope, [...cards.values()]);
     // An ended request that left the reads is a member as long as its mission is shown. What it had delegated and is still open is its
     // mission's from this read on, so a restart does not deliver the mission before the task ends.
     const before: EndedCard[] = [];
@@ -707,7 +714,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (c && !c.card.sent && c.card.column !== 'mine') c.card = { ...awaitingSeat(c.card, act.at), sent: act };
     }
     sent.keep(saw, askPlaces);
-    const everyGroup = groupByMission([...cards.values()], requests, taskTitles);
+    const everyGroup = groupByMission([...cards.values()], requests, taskTitles, scope.operators);
     // Hidden work alone is no card, unless the person asked for it.
     const groups = everyGroup.filter(g => g.members.some(m => !m.hidden) || requests.has(g.card.mission ?? ''));
     const askedAt = (id: string): string => askById.get(id)?.createdAt ?? '';

@@ -736,7 +736,7 @@ export const BoardCardSchema = z.object({
   /** Progress the person has not seen yet. */ updates: z.number().int().nonnegative(),
   stalledSince: z.string().optional(), partial: z.boolean().optional(),
   /** #217: an open task a seat created with no mission and no link to one. */ loose: z.literal(true).optional(),
-  /** The seat the person's request was given to. */ lead: z.string().optional(),
+  /** Who leads what the person asked for: the seat their request was given to, or the one an operator (Ledge's coordinator, Max) gave it to. */ lead: z.string().optional(),
   /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
   /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
    *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined),

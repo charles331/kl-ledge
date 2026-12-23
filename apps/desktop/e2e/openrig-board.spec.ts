@@ -773,6 +773,7 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await expect(mine.locator('.kc-w')).toHaveText('Écrire le fichier CSV');
     await mine.getByRole('button', { name: /^Détails/ }).click();
     await expect(p.locator('.orb-doing')).toHaveText([/^qa.*Tester l’export dans Chrome$/, /^dev-build.*Écrire le fichier CSV$/]);
+    await expect(p).toContainText('Responsable · orch-lead');
     await expect(p.getByRole('button', { name: 'Voir toutes les tâches (3)' })).toBeVisible();
     await expect(need).toHaveCount(0);
     await at(main, 'deux-taches');

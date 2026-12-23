@@ -255,7 +255,7 @@ export function walk(step: WalkStep, id: string): { board: ReturnType<typeof BOA
     ...(over ? [{ at: at.pr, by: BUILD, text: 'PR #21 ouverte, CI verte.', kind: 'note' as const }, { at: at.news, by: COORD, text: 'Export CSV prêt', kind: 'note' as const }] : [])
   ];
   const top = over ? COORD : held ?? sent?.seat ?? (step === 'sent' ? COORD : from('attached') ? DOCS : BUILD);
-  const mine = card(id, { mission: WALK.mission, title: WALK.title, lead: COORD, stamp: step, holder: { seat: top, ...(over ? {} : { activity: held ? 'needs_input' : sent || step === 'sent' ? 'idle' : 'running' }) },
+  const mine = card(id, { mission: WALK.mission, title: WALK.title, lead: step === 'sent' ? COORD : LEAD, stamp: step, holder: { seat: top, ...(over ? {} : { activity: held ? 'needs_input' : sent || step === 'sent' ? 'idle' : 'running' }) },
     ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: at.asked, row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1, fact: 'PR #21 ouverte, CI verte.' }
       : held ? { column: 'mine', kind: 'permission', since: blocked, asks: asks.map(a => a.id), row: held === QA ? 'qitem-csv-tests' : 'qitem-csv-file', waitsOn: { kind: 'question', text: question, qitemId: asks[0]!.id } }
       : sent ? { column: 'waiting', kind: 'blocked', since: sent.at, sent, row: sent.seat === QA ? 'qitem-csv-tests' : 'qitem-csv-file' } : { since: from('attached') ? at.help : at.taken, row: from('attached') ? 'qitem-csv-help' : 'qitem-csv-file', fact: from('attached') ? HELP : FILE }) });

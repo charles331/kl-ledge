@@ -744,7 +744,7 @@ describe('#217 board: one card per mission', () => {
     const { board, calls } = boardOf({ rows: real(), state: busy });
     const r = await board.read();
     expect(ids(r.cards)).toEqual(['qa', 'req']);
-    expect(card(r.cards, 'req')).toMatchObject({ title: 'Corriger le tiroir', mission: 'M1', lead: MAX, row: 'back', column: 'running', holder: { seat: BACK } });
+    expect(card(r.cards, 'req')).toMatchObject({ title: 'Corriger le tiroir', mission: 'M1', lead: LEAD, row: 'back', column: 'running', holder: { seat: BACK } });
     expect(card(r.cards, 'req')!.loose).toBeUndefined();
     expect(card(r.cards, 'qa')).toMatchObject({ loose: true, row: 'qa', holder: { seat: QA } });
     expect(card(r.cards, 'qa')!.mission).toBeUndefined();
@@ -1381,6 +1381,40 @@ describe('#217 board: a request to a mission\'s team goes to whom its card names
     const team = wired([row('part', LEAD, BACK, 'in-progress', '17:00', { tags: M1, ...claimed })]);
     await ask(team);
     expect(team.given('--destination')).toBe(BACK);
+  });
+
+  /** A request to Ledge, before and after the coordinator gave it, by handing it on or by waiting on a row it made. */
+  const viaLedge = (given: 'no' | 'handoff' | 'wait', worker = true): Row[] => [
+    row('req', PERSON, COORD, given === 'handoff' ? 'handed-off' : given === 'wait' ? 'blocked' : 'in-progress', '17:00', { tags: M1, ...claimed, ...(given === 'handoff' ? { handedOffTo: 'lead' } : given === 'wait' ? { blockedOn: 'lead' } : {}) }),
+    ...(given === 'no' ? [] : [
+      row('lead', COORD, LEAD, 'blocked', '17:05', { tags: M1, ...claimed, blockedOn: worker ? 'work' : 'external:CI', ...(given === 'handoff' ? { handedOffFrom: 'req' } : {}) }),
+      ...(worker ? [row('work', LEAD, BACK, 'in-progress', '17:10', { tags: M1, ...claimed })] : [])
+    ])
+  ];
+  it.each(['handoff', 'wait'] as const)('a request sent to Ledge: the lead the coordinator gave it to, never the coordinator (%s)', async given => {
+    for (const worker of [true, false]) {
+      const w = wired(viaLedge(given, worker));
+      expect((await w.cards())[0]).toMatchObject({ id: 'req', lead: LEAD, holder: { seat: worker ? BACK : LEAD } });
+      await ask(w);
+      expect(w.given('--destination')).toBe(LEAD);
+    }
+  });
+  it('a request sent to Ledge that nobody was given yet: the coordinator', async () => {
+    const w = wired(viaLedge('no'));
+    expect((await w.cards())[0]).toMatchObject({ id: 'req', lead: COORD });
+    await ask(w);
+    expect(w.given('--destination')).toBe(COORD);
+  });
+  it('a request sent to Ledge, its work given in rows that only have its tag: the agent that decides the card', async () => {
+    const w = wired([...viaLedge('no'), row('work', COORD, BACK, 'in-progress', '17:40', { tags: M1, ...claimed })]);
+    expect((await w.cards())[0]).toMatchObject({ id: 'req', lead: BACK });
+    await ask(w);
+    expect(w.given('--destination')).toBe(BACK);
+  });
+  it('the lead stays the same once the request ended and only a worker\'s task goes on, also for a daemon just started', async () => {
+    const old = '2026-11-25T10:00:00.000Z', past = { tags: M1, tsCreated: old, tsUpdated: old };
+    const w = wired([row('req', PERSON, COORD, 'handed-off', '09:00', { ...past, handedOffTo: 'lead' }), row('lead', COORD, LEAD, 'done', '09:10', { ...past, handedOffFrom: 'req', closureReason: 'no-follow-on' }), row('work', LEAD, BACK, 'in-progress', '17:10', { tags: M1, ...claimed })]);
+    expect((await w.cards())[0]).toMatchObject({ id: 'req', lead: LEAD, holder: { seat: BACK } });
   });
 
   it('though the one open row is a handoff that lost its tag', async () => {
