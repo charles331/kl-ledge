@@ -76,6 +76,7 @@ import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as m
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
 import { addFromUser, applyProposal, checkProposal, clearFlag, markChecked, noteInfos } from '../brain/write.js';
 import { notesDir } from '../brain/notes.js';
+import { listPacks, packImage } from './packs.js';
 import { createTasks, type TasksJournal, type TaskWire } from './tasks.js';
 import { createRoutines, routineSchemaRefusal, type Routines, type RoutinesJournal } from './routines.js';
 import { createHandovers, heldNames } from './handover.js';
@@ -1061,7 +1062,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, packs: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -2730,6 +2731,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         const reason = msg.op === 'checked' ? markChecked(msg.note, now().slice(0, 10), notesDir()) : clearFlag(msg.note, notesDir());
         return reply({ type: 'brain.result', rid: msg.rid, ...(reason ? { reason } : {}), dir: notesDir(), notes: await noteInfos(notesDir()) });
       }
+      case 'packs.list': { const dir = paths().packs; return reply({ type: 'packs.listed', rid: msg.rid, dir, packs: await listPacks(dir) }); }
+      case 'packs.image': return reply({ type: 'packs.image.result', rid: msg.rid, ...await packImage(paths().packs, msg.pack, msg.file) });
       // The chat's cards and its point left Ledge (#40): an older front's message is refused by name, nothing else happens.
       case 'session.relay': case 'session.relay.cancel': case 'session.close': case 'chat.act': case 'chat.reset': case 'chat.ignore':
       case 'point.act': case 'point.later': case 'operator.read':

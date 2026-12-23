@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { packFiles, PackEntrySchema, PackManifestSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
+
+const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png' }, codex: { rest: 'boat.png' } }, surfaces: { frame: 'wood.jpg' } };
+
+describe('packs', () => {
+  it('reads a manifest where only the name is required, and drops keys it does not know', () => {
+    expect(PackManifestSchema.parse(manifest)).toEqual(manifest);
+    expect(PackManifestSchema.parse({ ledgePack: 1, name: ' Port ', script: 'x.js', mascots: { later: { rest: 'a.png' } } })).toEqual({ ledgePack: 1, name: 'Port', mascots: {} });
+  });
+  it('refuses an image outside the folder, on the web, or of a type that can carry code', () => {
+    for (const rest of ['../a.png', 'a/b.png', 'a\\b.png', '/etc/a.png', 'https://x.test/a.png', 'a.svg', 'a.gif', '.png', 'a.png\n'])
+      expect(PackManifestSchema.safeParse({ ...manifest, mascots: { claude: { rest } } }).success, rest).toBe(false);
+  });
+  it('refuses a colour that is not #rrggbb and a name with control characters', () => {
+    expect(PackManifestSchema.safeParse({ ...manifest, palette: { dark: { base: 'red;}', coral: '#e3ab45' } } }).success).toBe(false);
+    for (const name of ['', 'a\u0007b', 'a\u202eb', 'x'.repeat(41)]) expect(PackManifestSchema.safeParse({ ...manifest, name }).success).toBe(false);
+  });
+  it('names each image once', () => {
+    expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'wood.jpg']);
+    expect(packFiles({ ledgePack: 1, name: 'x' })).toEqual([]);
+  });
+  it('carries the messages, and a reason from a later version reads as unreadable', () => {
+    const ask = { type: 'packs.image', rid: 'r', pack: 'port', file: 'boat.png' };
+    expect(parseClientMessage(ask)).toEqual(ask);
+    expect(() => parseClientMessage({ ...ask, pack: '..' })).toThrow();
+    const listed = { type: 'packs.listed', rid: 'r', dir: '/h/.ledge/packs', packs: [{ ok: true, id: 'port', manifest }, { ok: false, id: 'Bad', reason: 'bad_folder' }] };
+    expect(parseServerMessage(listed)).toEqual(listed);
+    expect(PackEntrySchema.parse({ ok: false, id: 'x', reason: 'from_the_future' })).toMatchObject({ reason: 'unreadable' });
+  });
+});
