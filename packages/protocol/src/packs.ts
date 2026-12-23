@@ -29,10 +29,11 @@ export const PACK_FAMILY_MAX = 8;
 const mascot = z.union([PackMascotSchema, z.array(PackMascotSchema).min(1).max(PACK_FAMILY_MAX)]).optional();
 const file = PackFileSchema.optional();
 export const PACK_PROPS_MAX = 8;
-/** The Atelier's scenery. `floor`: the ground under every table; `zone`: a project's place, `table`: its table (both stretch with the
+/** The Atelier's scenery. `floor`: the ground under every table; `clouds`: drift over it, under the tables, so its four
+ *  edges must join; `zone`: a project's place, `table`: its table (both stretch with the
  *  agents, their corners kept); `plaque`: the sign with its name and counts,
  *  whose ends are kept; `props`: what stands in the plants' place. `walls` and `chairs`: false takes them away. */
-export const PackAtelierSchema = z.object({ floor: file, zone: file, table: file, plaque: file, props: z.array(PackFileSchema).max(PACK_PROPS_MAX).optional(), walls: z.boolean().optional(), chairs: z.boolean().optional() });
+export const PackAtelierSchema = z.object({ floor: file, clouds: file, zone: file, table: file, plaque: file, props: z.array(PackFileSchema).max(PACK_PROPS_MAX).optional(), walls: z.boolean().optional(), chairs: z.boolean().optional() });
 
 /** `pack.json`. Everything but the name is optional: what is missing keeps Ledge's own look. Keys this version does not know are dropped. */
 export const PackManifestSchema = z.object({
@@ -50,7 +51,7 @@ export type PackManifest = z.infer<typeof PackManifestSchema>;
 /** The images a manifest names, each once. */
 export function packFiles(m: PackManifest): string[] {
   const names = [...Object.values(m.mascots ?? {}).flatMap(x => x ?? []).flatMap(x => [x.rest, x.working, x.backdrop]), ...Object.values(m.icons ?? {}), ...Object.values(m.surfaces ?? {}),
-    m.atelier?.floor, m.atelier?.zone, m.atelier?.table, m.atelier?.plaque, ...(m.atelier?.props ?? [])];
+    m.atelier?.floor, m.atelier?.clouds, m.atelier?.zone, m.atelier?.table, m.atelier?.plaque, ...(m.atelier?.props ?? [])];
   return [...new Set(names.filter((n): n is string => n !== undefined))];
 }
 
