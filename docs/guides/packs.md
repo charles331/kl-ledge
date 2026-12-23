@@ -2,6 +2,8 @@
 
 Un pack change l'apparence de Ledge avec des couleurs et des images. C'est un dossier : un fichier `pack.json` et des images à côté. Il ne contient jamais de code.
 
+> Pour l'instant, Ledge lit et vérifie les packs. Les écrans qui permettent de les choisir et de les voir viendront ensuite.
+
 ## Commencer
 
 1. Copier le dossier [`pack-modele`](pack-modele/) dans `~/.ledge/packs/`, sur la machine où tourne Ledge.
