@@ -4,6 +4,17 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.87.0 - 2026-12-23
+
+### Nouveautés
+
+- **OpenRig › Missions : tout ce qui revient pour ta demande.** Les nouvelles de Ledge arrivent en tête de l'onglet « Activité », en entier. La dernière s'affiche sur la carte, avec un point bleu tant que tu ne l'as pas lue. Une demande livrée met son résultat en vert en tête du panneau.
+- **Ouvrir une carte vaut « Vu ».** Les nouvelles montrées sont fermées dans OpenRig, ce qui arrête leur rappel, et l'historique le dit.
+- **L'île te montre une fois le résultat d'une demande livrée**, jusqu'à « Voir le résultat » ou « Plus tard ». Les nouvelles, elles, restent hors de l'île.
+- **Une demande que personne n'a prise depuis plus de 5 min** passe en ambre, dit depuis quand, et « Réveiller Ledge » vient en tête du panneau.
+- **Une demande dont le travail avance chez une équipe** passe dans « En cours », au nom du siège qui la tient.
+- **Réglages › OpenRig dit comment tes nouvelles te parviennent.** Si elles n'arrivent qu'en résumé, un lien « Recevoir tout de suite (B) » change ce réglage.
+
 ## 0.86.2 - 2026-12-23
 
 ### Corrections

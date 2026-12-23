@@ -1,6 +1,6 @@
 [package]
 name = "ledge-voice"
-version = "0.86.2"
+version = "0.87.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Voice dictation for Ledge Desktop: model catalogue, text helpers and the Whisper engine"
