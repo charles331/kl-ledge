@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { packFiles, PackEntrySchema, PackManifestSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
 
-const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png', backdrop: 'sea.jpg' }, codex: { rest: 'boat.png' } }, icons: { codex: 'anchor.png' }, surfaces: { frame: 'wood.jpg' }, atelier: { floor: 'harbour.jpg', clouds: 'mist.webp', plaque: 'sign.png', props: ['crate.png', 'boat.png'], walls: false } };
+const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png', backdrop: 'sea.jpg' }, codex: { rest: 'boat.png' } }, icons: { codex: 'anchor.png' }, surfaces: { frame: 'wood.jpg' }, atelier: { floor: 'harbour.jpg', clouds: 'mist.webp', plaque: 'sign.png', note: 'paper.webp', ink: '#2b2416', message: 'gull.png', props: ['crate.png', 'boat.png'], walls: false } };
 
 describe('packs', () => {
   it('reads a manifest where only the name is required, and drops keys it does not know', () => {
@@ -20,7 +20,7 @@ describe('packs', () => {
     for (const name of ['', 'a\u0007b', 'a\u202eb', 'x'.repeat(41)]) expect(PackManifestSchema.safeParse({ ...manifest, name }).success).toBe(false);
   });
   it('refuses scenery outside the folder and too many props', () => {
-    for (const atelier of [{ floor: '../map.jpg' }, { props: ['a.svg'] }, { props: Array(9).fill('a.png') }, { walls: 'no' }])
+    for (const atelier of [{ floor: '../map.jpg' }, { props: ['a.svg'] }, { props: Array(9).fill('a.png') }, { walls: 'no' }, { ink: 'red;}' }, { message: 'a.gif' }])
       expect(PackManifestSchema.safeParse({ ...manifest, atelier }).success, JSON.stringify(atelier)).toBe(false);
   });
   it('takes a family of mascots, and names all of its images', () => {
@@ -30,7 +30,7 @@ describe('packs', () => {
       expect(PackManifestSchema.safeParse({ ...manifest, mascots: { codex } }).success, JSON.stringify(codex)).toBe(false);
   });
   it('names each image once', () => {
-    expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'sea.jpg', 'anchor.png', 'wood.jpg', 'harbour.jpg', 'mist.webp', 'sign.png', 'crate.png']);
+    expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'sea.jpg', 'anchor.png', 'wood.jpg', 'harbour.jpg', 'mist.webp', 'sign.png', 'paper.webp', 'gull.png', 'crate.png']);
     expect(packFiles({ ledgePack: 1, name: 'x' })).toEqual([]);
   });
   it('carries the messages, and a reason from a later version reads as unreadable', () => {
