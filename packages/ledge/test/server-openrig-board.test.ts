@@ -79,7 +79,7 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(requestBody({ text: ' hi ' }, 'm')).toBe(`hi\n\n${missionLine('m')}`);
   });
 
-  it('to a mission: its lead, the seat holding its newest open row (never a person), with --mission', async () => {
+  it('to a mission the board has no card of: the seat holding its newest open row (never a person), with --mission', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ target: { kind: 'mission', id: 'site' } }))).toMatchObject({ ok: true });
     const a = calls[0]!;
@@ -256,7 +256,7 @@ function fakeBoard() {
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
-    lastRow: () => undefined, cardOf: () => undefined, cardShowing: () => undefined, newsCardOf: () => undefined, missed: () => false, openRows: () => [], missionOf: () => undefined, ownRow: () => undefined, merged: () => new Map(), ended: () => new Map(),
+    lastRow: () => undefined, cardOf: () => undefined, cardShowing: () => undefined, newsCardOf: () => undefined, missed: () => false, openRows: () => [], missionOf: () => undefined, missionOfRow: async () => null, teamOf: () => undefined, ownRow: () => undefined, merged: () => new Map(), ended: () => new Map(),
     async archive(o) { archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
   };
   return { board, archives, sent, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
@@ -325,7 +325,7 @@ describe('#194 a request without project or branch reaches the right seat, in ea
     expect(arg(calls[0]!, '--body')).toBe(`${text}\n\n${missionLine('site')}`);
   });
 
-  it('to a mission\'s team: its lead, filed under the mission, with its line', async () => {
+  it('to a mission\'s team the board has no card of: the seat with its open row, filed under the mission, with its line', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'mission', id: 'site' }, mission: null, askBeforeTeam: false }))).toMatchObject({ ok: true });
     const a = calls[0]!;

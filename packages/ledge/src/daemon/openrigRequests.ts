@@ -36,8 +36,10 @@ export interface RequestsDeps {
   /** The board's last read: a delegated card's open rows, the request first, the row with the work last (« Annuler » drops them all). */ openRows?: (cardId: string) => string[];
   /** The board's last read: the card a row belongs to, so a gesture naming a row never acts on another card's. */ cardOf?: (qitemId: string) => string | undefined;
   /** The board's last read: the mission of a card, when it has one. */ missionOf?: (cardId: string) => string | undefined;
+  /** The mission a row or the rows it was handed on from say, read now: null for none, undefined when that could not be read. */ missionOfRow?: (qitemId: string) => Promise<string | null | undefined>;
+  /** The board's last read: whom a mission's card names, its lead and its holder; undefined when it has no such card. */ teamOf?: (mission: string) => { lead?: string; holder?: string } | undefined;
   /** The board's last read: the row a card's own handoffs end on, which an attach tags. */ ownRow?: (cardId: string) => string | undefined;
-  /** Reads the board again, before a write that cannot be undone. */ refresh?: () => Promise<{ openrig: string }>;
+  /** Reads the board again: before a write that cannot be undone, or when its last read does not know what a gesture names. */ refresh?: () => Promise<{ openrig: string }>;
   /** Whether that read missed part of the queue, where the task's mission may be. */ missed?: () => boolean;
 }
 type Result<T> = Omit<T, 'type' | 'requestId' | 'machineId'>;
@@ -119,8 +121,12 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     return { st, url: `http://127.0.0.1:${st.daemon.port}` };
   };
 
-  /** A mission's lead: the seat holding the mission's newest open row (not a person's). */
-  const leadOf = async (url: string, mission: string): Promise<string | null> => {
+  /** Who receives a request to a mission's team: the seat its card names, its lead while it runs, else its holder. For a mission the board
+   *  has no card of, the seat holding its newest open row (not a person's). */
+  const leadOf = async (st: OpenRigState, url: string, mission: string): Promise<string | null> => {
+    if (!deps.teamOf?.(mission)) await deps.refresh?.();
+    const team = deps.teamOf?.(mission);
+    if (team) return (team.lead && seatRunning(st, team.lead) ? team.lead : team.holder) ?? null;
     const r = await deps.http('GET', `${url}/api/queue/list?state=pending,in-progress,blocked&limit=2000`);
     if (r.status !== 200 || !Array.isArray(r.json)) return null;
     const rows = (r.json as unknown[]).map(obj).filter(x => Array.isArray(x.tags) && x.tags.includes(`mission:${mission}`) && !str(x.humanIntent))
@@ -175,7 +181,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       to = operatorOf(at.st);
       if (!to) return { ok: false, error: 'no_coordinator' };
     } else if (m.target.kind === 'mission') {
-      to = await leadOf(at.url, m.target.id);
+      to = await leadOf(at.st, at.url, m.target.id);
       if (!to || !SEAT.test(to)) return { ok: false, error: 'no_lead' };
     } else {
       to = m.target.seat;
@@ -196,8 +202,14 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     return { ok: true, qitemId, ...(wake ? { wake } : {}) };
   };
 
-  /** A front's view can be stale: a row it names must still be on the card it names. */
-  const anothers = (m: { qitemId: string; row?: string }): boolean => m.row !== undefined && deps.cardOf?.(m.row) !== m.qitemId;
+  /** A front's view can be stale: a row it names must still be on the card it names. The daemon's may be too, or empty just after it
+   *  started, so the board is read again once before the gesture is refused. */
+  const anothers = async (m: { qitemId: string; row?: string }): Promise<string | undefined> => {
+    const on = (): boolean => m.row === undefined || deps.cardOf?.(m.row) === m.qitemId;
+    if (on()) return undefined;
+    const seen = await deps.refresh?.();
+    return on() ? undefined : seen && (seen.openrig !== 'ok' || deps.missed?.()) ? 'unreachable' : 'not_found';
+  };
 
   const unblock: RequestsService['unblock'] = async m => {
     const to = m.to?.trim() ?? '';
@@ -205,9 +217,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     if (m.gesture === 'reassign' && !SEAT.test(to)) return { ok: false, error: 'invalid' };
     const row = rowOfUnblock(m, deps.lastRow);
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
-    if (anothers(m)) return { ok: false, error: 'not_found' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
+    const stray = await anothers(m);
+    if (stray) return { ok: false, error: stray };
     if (m.seat !== undefined) { const { error } = await stillOf(at.url, row, m.seat); if (error) return { ok: false, error }; }
     const reason = m.reason?.trim() ?? '';
     switch (m.gesture) {
@@ -246,9 +259,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     // A recipient only « say now » can honor is refused elsewhere rather than silently replaced by the holder.
     if (m.to !== undefined && (m.mode !== 'say_now' || !SEAT.test(m.to))) return { ok: false, error: 'invalid' };
-    if (anothers(m)) return { ok: false, error: 'not_found' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
+    const stray = await anothers(m);
+    if (stray) return { ok: false, error: stray };
     if (m.mode === 'comment') {
       // OpenRig's `annotate` takes its words as `annotation` (an `annotation_required` refusal otherwise).
       const r = await act(at.url, { verb: 'annotate', qitemId: row, annotation: m.text }, `note ${row}`);
@@ -270,8 +284,11 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     if (m.mode === 'say_now') { const r = await ran(['send', '--', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
     // Relaunch: a new row of due work for the holder, linked to the card's. `rig queue create --reply-to` takes only an update to a
     // person (reply_to_requires_update), so the link is a tag and a line of the body.
-    // The relaunch stays in the mission of the card, as the board knows it; no text is read for it (#217).
-    const known = deps.missionOf?.(m.qitemId);
+    // The relaunch stays in the mission of the card, as the board knows it, else as its row says: an archived card's is forgotten when
+    // the daemon restarts. No text is read for it (#217).
+    const known = deps.missionOf?.(m.qitemId) ?? (deps.missionOfRow ? await deps.missionOfRow(row) : null);
+    // Left out unsaid, the new work would be in no mission.
+    if (known === undefined) return { ok: false, error: 'unreachable' };
     const mission = known && MISSION_ID.test(known) ? known : undefined;
     const body = [m.text.trim(), '', `Relance de ${row}, par la personne via Ledge.`, ...(mission ? [missionLine(mission)] : [])].join('\n');
     const r = await deps.run(['queue', 'create', '--source', PERSON, '--destination', holder, '--id', qitemId, '--summary', cutTo(`Relance : ${firstLine(m.text)}`, SUMMARY_MAX),

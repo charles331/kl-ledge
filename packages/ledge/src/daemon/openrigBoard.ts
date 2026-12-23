@@ -80,6 +80,10 @@ export interface BoardService {
   /** The open row at the end of a chain's own handoffs in the last read, by the chain's card id, also once that chain is part of a
    *  mission's card: the row that waits, never the delegated one it waits on. Attaching a task tags it. */ ownRow(cardId: string): string | undefined;
   /** The mission of a card of the last read, or of an archive page. */ missionOf(cardId: string): string | undefined;
+  /** The mission a row or the rows it was handed on from say, read now: what is left of an archived card's once the daemon restarted. Null
+   *  when they name none, undefined when one of them could not be read. */ missionOfRow(qitemId: string): Promise<string | null | undefined>;
+  /** Who a mission's card of the last read names: the seat the person gave its first request to, and the one its state is about.
+   *  Undefined when that read has no such card. */ teamOf(mission: string): { lead?: string; holder?: string } | undefined;
   /** Whether the last read could not read a list, a row or a journal of the queue, so it may not know whose a row is. */ missed(): boolean;
   /** The card of the last read a row belongs to, which a gesture naming it must name: the open card whose own chain or open
    *  delegation holds it, before an ended card that only lists it. */ cardOf(qitemId: string): string | undefined;
@@ -250,6 +254,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
   let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), askCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
+  let teams = new Map<string, { lead?: string; holder?: string }>();
   /** The missions of the last read with an open row, which the archive leaves out whole. */
   let liveMissions = new Set<string>();
   /** Each card's mission and its chains' root rows, from the last read and the archive's pages: what its detail reads. */
@@ -491,6 +496,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     liveRows = new Set(groups.flatMap(g => (isOpen(g) ? [...g.ids] : [])));
     lastRows = new Map(groups.flatMap(g => (g.card.row && (isOpen(g) || g.card.id.startsWith('mission:')) ? [[g.card.id, g.card.row] as const] : [])));
     shown = new Map(groups.map(g => [g.card.id, rootsOf(g)]));
+    teams = new Map(groups.flatMap(({ card: { mission, lead, holder } }) => (mission ? [[mission, { ...(lead ? { lead } : {}), ...(holder ? { holder: holder.seat } : {}) }] as const] : [])));
     ownRows = new Map(groups.flatMap(g => g.members.flatMap(m => {
       const own = m.open ? cards.get(m.card.id)?.path?.[0] ?? m.row : undefined;
       return own ? [[m.card.id, own] as const] : [];
@@ -891,6 +897,14 @@ export function createBoard(deps: BoardDeps): BoardService {
     return { id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
   };
 
+  const missionOfRow: BoardService['missionOfRow'] = async id => {
+    const where = reach(await deps.state());
+    if (!('url' in where)) return undefined;
+    const q = queueReader({ http: deps.http, url: where.url, journals, closed });
+    const r = await q.row(id), mission = r && ownMission((await q.walkBack(r)).chain);
+    return mission ?? (q.missed() ? undefined : null);
+  };
+
   /** One read at a time, in the order asked: an older read never lands after a newer one. */
   let reading: Promise<unknown> = Promise.resolve();
   const serial: BoardService['read'] = () => {
@@ -898,5 +912,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, missionOfRow, teamOf: id => teams.get(id), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

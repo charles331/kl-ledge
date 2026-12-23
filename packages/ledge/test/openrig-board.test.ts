@@ -1266,9 +1266,9 @@ describe('#217 board: a mission made from a task', () => {
 /** The real board and the real requests wired as the daemon wires them; `posts` are the writes, which OpenRig never undoes. */
 function wired(rows: Row[], lost?: { status: number; unsent?: boolean }, o: Partial<Parameters<typeof boardOf>[0]> = {}) {
   const { board, http } = boardOf({ rows, ...o });
-  const posts: unknown[] = [];
+  const posts: unknown[] = [], calls: string[][] = [];
   const requests = createRequests({
-    state: async () => stateWith(), run: async () => ({ code: 0, stdout: '', stderr: '' }),
+    state: async () => o.state ?? stateWith(), run: async args => { calls.push(args); return { code: 0, stdout: JSON.stringify({ qitemId: args[args.indexOf('--id') + 1], persisted: true }), stderr: '' }; },
     http: async (method, url, body) => {
       if (method !== 'POST') return http(method, url, body);
       posts.push(body);
@@ -1276,11 +1276,14 @@ function wired(rows: Row[], lost?: { status: number; unsent?: boolean }, o: Part
       if (lost && posts.length === 1) { if (!lost.unsent) await http(method, url, body); return { json: undefined, ...lost }; }
       return http(method, url, body);
     },
-    refresh: () => board.read(), missed: () => board.missed(), ownRow: id => board.ownRow(id), lastRow: id => board.lastRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id)
+    refresh: () => board.read(), missed: () => board.missed(), ownRow: id => board.ownRow(id), lastRow: id => board.lastRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id),
+    missionOfRow: id => board.missionOfRow(id), teamOf: id => board.teamOf(id)
   });
+  /** What `rig queue create` was given for an option, at its last run. */
+  const given = (flag: string) => { const a = calls.at(-1) ?? []; return a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined; };
   const attach = (qitemId: string, mission: string | null) => requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId, mission });
   const cards = async () => parseBoardCards((await board.read()).cards);
-  return { board, requests, posts, attach, cards };
+  return { board, requests, posts, calls, given, attach, cards };
 }
 
 describe('#217 board: attaching the card\'s own task, once', () => {
@@ -1340,6 +1343,68 @@ describe('#217 board: attaching the card\'s own task, once', () => {
   });
 });
 
+describe('#217 board: a request to a mission\'s team goes to whom its card names', () => {
+  const M1 = ['mission:M1'], claimed = { claimedAt: t('17:30') };
+  const ask = (w: ReturnType<typeof wired>, id = 'M1') => w.requests.request({ type: 'openrig.request', requestId: 'r', id: 'abcd1234', text: 'Ajoute les dates', target: { kind: 'mission', id }, urgency: 'routine', askBeforeTeam: false });
+  const rows = (): Row[] => [
+    row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: M1, ...claimed }),
+    row('qa', LEAD, QA, 'in-progress', '17:20', { tags: M1, ...claimed })
+  ];
+  const without = (seat: string) => { const st = stateWith({ [QA]: 'running' }); return { ...st, rigs: st.rigs.map(r => ({ ...r, nodes: r.nodes.map(n => (n.session === seat ? { ...n, stopped: true } : n)) })) }; };
+
+  it('its lead, though a worker has the newest task; also when the board was not read yet', async () => {
+    const w = wired(rows());
+    expect(await ask(w)).toMatchObject({ ok: true });
+    expect((await w.cards())[0]).toMatchObject({ id: 'req', lead: LEAD });
+    expect([w.given('--destination'), w.given('--mission')]).toEqual([LEAD, 'M1']);
+    await ask(w);
+    expect(w.given('--destination')).toBe(LEAD);
+  });
+
+  it('the agent its card shows when the lead does not run, or when nobody is known to lead', async () => {
+    const w = wired(rows(), undefined, { state: without(LEAD) });
+    expect((await w.cards())[0]).toMatchObject({ lead: LEAD, holder: { seat: QA } });
+    await ask(w);
+    expect(w.given('--destination')).toBe(QA);
+    const team = wired([row('part', LEAD, BACK, 'in-progress', '17:00', { tags: M1, ...claimed })]);
+    await ask(team);
+    expect(team.given('--destination')).toBe(BACK);
+  });
+
+  it('though the one open row is a handoff that lost its tag', async () => {
+    const w = wired([
+      row('req', PERSON, LEAD, 'handed-off', '17:00', { tags: M1, handedOffTo: 'next' }),
+      row('next', LEAD, BACK, 'in-progress', '17:20', { handedOffFrom: 'req', ...claimed })
+    ], undefined, { state: without(LEAD) });
+    expect((await w.cards())[0]).toMatchObject({ id: 'req', holder: { seat: BACK } });
+    expect(await ask(w)).toMatchObject({ ok: true });
+    expect([w.given('--destination'), w.given('--mission')]).toEqual([BACK, 'M1']);
+  });
+});
+
+describe('#217 board: relaunching a card after the daemon restarted', () => {
+  const past = (id: string, from: string, to: string, extra: Record<string, unknown>): Row => ({ ...row(id, from, to, 'done', '10:00', { closureReason: 'no-follow-on', ...extra }), tsCreated: '2026-11-20T10:00:00.000Z', tsUpdated: '2026-11-20T12:00:00.000Z' });
+  const relaunch = (w: ReturnType<typeof wired>, qitemId: string) => w.requests.note({ type: 'openrig.note', requestId: 'n', qitemId, mode: 'relaunch', text: 'Reprends' });
+
+  it('an archived card keeps its mission, by its row\'s tag or by the row it was handed on from', async () => {
+    const tags = ['mission:M1'];
+    const w = wired([past('req', PERSON, LEAD, { tags }), past('first', PERSON, LEAD, { tags, state: 'handed-off', handedOffTo: 'next' }), past('next', LEAD, BACK, { handedOffFrom: 'first' }), past('alone', PERSON, LEAD, {})]);
+    for (const id of ['req', 'next']) {
+      expect(await relaunch(w, id)).toMatchObject({ ok: true });
+      expect(w.given('--mission'), id).toBe('M1');
+      expect(w.given('--body')).toContain(missionLine('M1'));
+    }
+    expect(await relaunch(w, 'alone')).toMatchObject({ ok: true });
+    expect(w.given('--mission')).toBeUndefined();
+  });
+
+  it('nothing is created when the row that may name the mission cannot be read', async () => {
+    const w = wired([past('first', PERSON, LEAD, { tags: ['mission:M1'], state: 'handed-off', handedOffTo: 'next' }), past('next', LEAD, BACK, { handedOffFrom: 'first' })], undefined, { fail: p => p === '/api/queue/first' });
+    expect(await relaunch(w, 'next')).toEqual({ ok: false, error: 'unreachable' });
+    expect(w.calls).toEqual([]);
+  });
+});
+
 describe('#217 board: a row belongs to the open card that holds it', () => {
   /** `e`, from Max and done, had waited on `r1`; `r1`, a seat's own, was handed on to `w1`, still open. */
   const rows = (): Row[] => [
@@ -1361,6 +1426,17 @@ describe('#217 board: a row belongs to the open card that holds it', () => {
     expect([w.board.cardOf('w1'), w.board.newsCardOf('w1')]).toEqual(['r1', 'e']);
     expect(await w.requests.note({ type: 'openrig.note', requestId: 'n', qitemId: 'r1', row: 'w1', mode: 'say_now', text: 'hé' })).toEqual({ ok: true, qitemId: 'w1' });
     expect(await w.requests.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'r1', row: 'w1', gesture: 'wake' })).toEqual({ ok: true });
+  });
+
+  it('is found by a gesture though the daemon has read no board yet; a row of another card is still refused', async () => {
+    const wake = (w: ReturnType<typeof wired>, row: string) => w.requests.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'r1', row, gesture: 'wake' });
+    const note = (w: ReturnType<typeof wired>, row: string) => w.requests.note({ type: 'openrig.note', requestId: 'n', qitemId: 'r1', row, mode: 'say_now', text: 'hé' });
+    for (const act of [wake, note]) {
+      expect(await act(wired(rows(), undefined, { steps }), 'w1')).toMatchObject({ ok: true });
+      expect(await act(wired(rows(), undefined, { steps }), 'e')).toEqual({ ok: false, error: 'not_found' });
+      // The board that would say it cannot be read.
+      expect(await act(wired(rows(), undefined, { steps, fail: p => p.startsWith('/api/queue/list') }), 'w1')).toEqual({ ok: false, error: 'unreachable' });
+    }
   });
 });
 
