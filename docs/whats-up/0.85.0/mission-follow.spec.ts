@@ -20,6 +20,11 @@ test.setTimeout(180_000);
 const KEPT = ['Captures du site', 'Bloc de code qui dépasse à 1280 px'];
 function walk(step: WalkStep, id: string): ReturnType<typeof steps> {
   const w = JSON.parse(JSON.stringify(steps(step, id)).replaceAll('hold-dev', 'web-dev').replaceAll('--filter hold', '--filter web')) as ReturnType<typeof steps>;
+  // The clip goes from the first permission to the end: the refusal and the attachment of the longer walkthrough are not part of it.
+  const d = w.details[id]!;
+  d.thread = d.thread.filter(e => e.permission !== 'refused');
+  if (d.request) d.request.answers = d.request.answers.filter(e => e.permission !== 'refused');
+  delete d.attached;
   w.board.cards = (w.board.cards as BoardCard[]).filter(c => c.id === id || KEPT.includes(c.title));
   return w;
 }
