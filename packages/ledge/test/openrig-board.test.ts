@@ -1915,7 +1915,7 @@ describe('#217 board: what the person settled outside the queue\'s own questions
         row('req2', PERSON, LEAD, 'in-progress', '17:02', { tags: ['ledge-request', 'mission:M2'], ...held('17:03') }), perm('p', '17:40', '17:42', 'allow')];
       const steps = { w: [...wSteps, ...more], w2: [step('pending', '17:30', LEAD, 'created'), step('in-progress', '17:31', BACK, 'claimed')], p: [click('17:41', 'allow')] };
       const [one, other] = [await settled(rows, steps), await settled(rows, steps, 'req2')];
-      return { M1: saidOf(one).length, M2: saidOf(other).length, partial: one.error === 'partial' && other.error === 'partial' };
+      return { M1: saidOf(one).length, M2: saidOf(other).length, partial: one.error === 'partial' || other.error === 'partial' };
     };
 
     it.each([
@@ -1935,8 +1935,8 @@ describe('#217 board: what the person settled outside the queue\'s own questions
       expect(await onEach(w, more)).toEqual({ M1: 1, M2: 0, partial: false });
     });
 
-    it('a note that may have come with an update is not guessed: nothing is claimed, and both details are partial', async () => {
-      expect(await onEach(ended, [NOTE, END])).toEqual({ M1: 0, M2: 0, partial: true });
+    it('a note that may have come with an update is not guessed: nothing is claimed, and nothing is said to be unread', async () => {
+      expect(await onEach(ended, [NOTE, END])).toEqual({ M1: 0, M2: 0, partial: false });
     });
 
     it('that note does not matter when both tasks are of the same mission', async () => {

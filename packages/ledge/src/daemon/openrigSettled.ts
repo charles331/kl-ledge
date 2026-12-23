@@ -110,10 +110,9 @@ export async function permissionsOf(x: { work: ReadonlyMap<string, Json>; mailed
   const rows = new Map([...work.values(), ...changed, ...open].map(r => [idOf(r), r] as const));
   for (const { row, answer } of answers) {
     const on = await workAt(q, rows.values(), str(row.sourceSession)!, str(row.tsCreated) ?? '');
-    // Between tasks of this card and others, nothing is claimed.
-    const here = on?.filter(r => work.has(idOf(r))).length ?? 0;
-    if (!on || (here > 0 && here < on.length)) partial = true;
-    else if (here) settled.push(answer);
+    if (!on) partial = true;
+    // Between tasks of this card and others, nothing is claimed; nothing went unread either.
+    else if (on.length && on.every(r => work.has(idOf(r)))) settled.push(answer);
   }
   return { settled: settled.sort((a, b) => a.at.localeCompare(b.at)), partial };
 }
