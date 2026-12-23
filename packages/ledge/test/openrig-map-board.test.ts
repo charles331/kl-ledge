@@ -30,9 +30,9 @@ const question = (id: string, from: string, o: { permission?: true } = {}): { as
 /** Both readers over one world, wired as the daemon wires them. */
 function world(rows: Row[], asks: HumanAsk[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'ledge-both-')); dirs.push(dir);
-  const w = { rows, asks, now: at('19:42'), activity: {} as Record<string, string>, denied: {} as Record<string, BoardDenied> };
+  const w = { rows, asks, now: at('19:42'), activity: {} as Record<string, string>, denied: {} as Record<string, BoardDenied>, stopped: false };
   const n = (id: string, seat: string) => node(id, seat, w.activity[seat] ? { activity: w.activity[seat] } : {});
-  const state = async (): Promise<OpenRigState> => ({ ...RUNNING, receiver: COORD, coordinator: { state: 'ready' }, rigs: [rig('ledge', [n('coord.agent', COORD)]), rig('ledge-dev', [n('pilot.lead', LEAD), n('dev.back', BACK), n('review.qa', QA)])] });
+  const state = async (): Promise<OpenRigState> => ({ ...RUNNING, ...(w.stopped ? { daemon: { state: 'stopped' as const } } : {}), receiver: COORD, coordinator: { state: 'ready' }, rigs: [rig('ledge', [n('coord.agent', COORD)]), rig('ledge-dev', [n('pilot.lead', LEAD), n('dev.back', BACK), n('review.qa', QA)])] });
   const f = fakeRig({ rows: w.rows }), denied = (seat: string) => w.denied[seat];
   const map: MapService = createMap({ state, http: async (m, url, body) => (url.endsWith('/graph') ? { status: 200, json: { nodes: [], edges: [] } } : f.http(m, url, body)), path: join(dir, 'last-map.json'), now: () => w.now,
     cardOf: id => board.cardShowing(id), missionOf: id => { const on = board.cardShowing(id); return on === undefined ? undefined : board.missionOf(on); }, denied, acts: () => board.standing() });
@@ -64,6 +64,17 @@ describe('#217 #164 a task is in the same state on the map and on the board', ()
     expect(await x.both()).toEqual({ board: 'blocked', sent: 'woken', map: undefined, card: 'req' });
     x.to('20:05');
     expect(await x.both()).toEqual({ board: 'stalled', sent: undefined, map: 'stalled', card: 'req' });
+  });
+
+  it('the last map of a stopped OpenRig no longer says what was sent: nothing would ever end it', async () => {
+    const x = world(delegated()); x.to('19:50');
+    await x.board.read(); x.board.sent('back', 'woken');
+    expect((await x.taskOnMap('back')).sent).toMatchObject({ what: 'woken' });
+    x.w.stopped = true;
+    const r = await x.map.read();
+    if (!('map' in r)) throw new Error(r.error);
+    expect(r.map).toMatchObject({ stale: true, tasks: [{ id: 'lead' }, { id: 'back' }] });
+    expect(r.map.tasks.filter(k => k.sent)).toEqual([]);
   });
 
   it.each<[string, { permission?: true }]>([['a question', {}], ['a permission', { permission: true }]])('%s to the person, then answered and not resumed', async (_n, o) => {

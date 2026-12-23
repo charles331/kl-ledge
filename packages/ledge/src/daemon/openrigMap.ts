@@ -127,7 +127,8 @@ export function createMap(deps: MapDeps): MapService {
     if (!st.installed) return { error: 'absent' };
     if (daemonDown(st.daemon.state)) {
       const last = lastMap();
-      return last ? { map: { ...last, stale: true } } : { error: 'stopped' };
+      // What was sent lapses on its own while OpenRig runs; in a map that no longer changes, it would stay said for good.
+      return last ? { map: { ...last, tasks: last.tasks.map(({ sent: _, ...task }) => task), stale: true } } : { error: 'stopped' };
     }
     if (st.daemon.state !== 'running' || !st.daemon.port) return { error: 'unreachable' };
     const at = now(), url = `http://127.0.0.1:${st.daemon.port}`;
