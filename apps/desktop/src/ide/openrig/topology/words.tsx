@@ -58,9 +58,10 @@ export function TaskList({ p, tasks, before, handed }: { p: PanelProps; tasks: r
     const read = p.board?.read, id = read?.cards.find(x => x.id === t.card)?.mission;
     return id === undefined ? undefined : read?.missions.find(m => m.id === id)?.title;
   };
+  // An agent seen at work has resumed: Ledge may see it before the machine's map does.
   return <div className="topo-its">{tasks.map((t, i) => {
     const mission = missionOf(t), waits = t.state === 'pending' && !t.kind;
     const note = waits && i > 0 && tasks.slice(0, i).some(o => o.state === 'in-progress' && o.to === t.to) ? c.afterPrevious : mission !== undefined && !handed ? c.mission(mission) : waits ? c.handedAgo(span(t.since)) : c.forNow(span(t.since));
-    return <TaskItem key={t.id} p={p} title={t.title} kind={t.kind} sent={t.sent} state={t.state} card={t.card} row={t.id} note={before ? `${before(t)} · ${note}` : note} />;
+    return <TaskItem key={t.id} p={p} title={t.title} kind={t.kind} {...(p.scene.seats.get(t.to)?.act === 'work' ? {} : { sent: t.sent })} state={t.state} card={t.card} row={t.id} note={before ? `${before(t)} · ${note}` : note} />;
   })}</div>;
 }

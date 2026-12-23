@@ -421,6 +421,16 @@ describe('after its review', () => {
       expect(within(panel()).queryByText(/Réveil envoyé/)).toBeNull();
     });
 
+    it('the agent works again, as Ledge sees before the machine does: its task no longer says what was sent', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS, map: waiting() });
+      const item = () => within(panel()).getByRole('button', { name: /^Câbler le protocole/ }).textContent;
+      await click(/^back, Disponible/);
+      expect(item()).toContain('Réveil envoyé');
+      await f.map({ map: { ...waiting(), teams: waiting().teams.map(t => ({ ...t, seats: t.seats.map(s => (s.seat === BACK ? { ...s, activity: 'running' } : s)) })) } });
+      expect(screen.getByRole('button', { name: /^back, Travaille/ })).toBeTruthy();
+      expect(item()).not.toContain('Réveil envoyé');
+    });
+
     it('sent here, it is over once the agent resumed, though it rests again with its task open', async () => {
       const { f } = await mount({ sessions: [], machines: TELLS });
       await click(/^back, Lâché/); await click('Réveiller');
