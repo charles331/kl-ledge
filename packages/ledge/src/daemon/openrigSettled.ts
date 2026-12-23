@@ -2,7 +2,7 @@ import { CARD_LINE_MAX, exactAction, runnerRequest, SHELL, type OpenRigCardDetai
 import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { missionIdOf } from './openrigRequests.js';
-import { ENDS, isSweep, obj, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
+import { ENDS, isSweep, movedRow, obj, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
 import { idOf, isPermissionAsk, ms, PERMISSION_QUESTION, tagsOf } from './openrigRowState.js';
 import { sentByAnswer } from './openrigSent.js';
 import { REROUTED, rerouteIn, UNNAMED_PERSON } from './openrigWords.js';
@@ -54,10 +54,15 @@ function answerOn(row: Json, steps: readonly Json[]): SettledPermission | null {
     ...(as === 'allowed' || as === 'refused' ? { permission: as } : {}), ...(action ? { action: cut(action) } : {}) };
 }
 
-/** The row a seat was working on at a time, by the board's own rule (`workBySeat`) replayed from the journals: the one it had claimed or
- *  started that had changed last. Undefined when a journal that may tell was not read. */
-async function workAt(q: QueueReader, rows: Iterable<Json>, seat: string, at: string): Promise<Json | null | undefined> {
-  let found: Json | null = null, changed = '';
+/** The steps that take a row back from the seat that had claimed it (0.8.1): given back, or its claimant gone. */
+const RELEASED = /^(?:unclaimed: |released: claimant generation retired)/;
+
+/** The row a seat was working on at a time, by the board's own rule (`workBySeat`) replayed: among those it had claimed or started, the one
+ *  whose `tsUpdated` was the latest. More than one when the journals do not tell which: they do not always say whether a note moved its
+ *  row's time. Undefined when a journal that may tell was not read. */
+async function workAt(q: QueueReader, rows: Iterable<Json>, seat: string, at: string): Promise<Json[] | undefined> {
+  /** Each row the seat had, and the earliest and the latest its `tsUpdated` can have been. */
+  const held: { row: Json; from: number; to: number }[] = [];
   for (const r of rows) {
     const record = Array.isArray(r.chainOfRecord) ? r.chainOfRecord : [], created = str(r.tsCreated) ?? '';
     if (created > at || isSweep(r) || str(r.humanIntent) || !(str(r.destinationSession) === seat || record.includes(`${REROUTED}${seat}`))) continue;
@@ -67,11 +72,21 @@ async function workAt(q: QueueReader, rows: Iterable<Json>, seat: string, at: st
     const left = steps.find(s => (str(s.ts) ?? '') > at && rerouteIn(str(s.transitionNote) ?? ''));
     if ((left ? rerouteIn(str(left.transitionNote)!)!.from : str(r.destinationSession)) !== seat) continue;
     const then = steps.filter(s => (str(s.ts) ?? '') <= at), state = str(then.at(-1)?.state) ?? 'pending', claimed = str(r.claimedAt);
-    if (ENDS.has(state) || state === 'handed-off' || !(then.some(s => str(s.state) === 'in-progress') || (claimed && claimed <= at))) continue;
-    const moved = [str(then.at(-1)?.ts) ?? created, claimed && claimed <= at ? claimed : ''].sort().at(-1)!;
-    if (!found || moved > changed) { found = r; changed = moved; }
+    const kept = then.slice(then.findLastIndex(s => RELEASED.test(str(s.transitionNote) ?? '')) + 1);
+    if (ENDS.has(state) || state === 'handed-off' || !(kept.some(s => str(s.state) === 'in-progress') || (claimed && claimed <= at))) continue;
+    const updated = str(r.tsUpdated);
+    // A row that has not moved since then still has the time it had.
+    if (updated && updated <= at) { held.push({ row: r, from: ms(updated), to: ms(updated) }); continue; }
+    let from = Math.max(ms(created), claimed && claimed <= at ? ms(claimed) : 0), to = from;
+    then.forEach((s, i) => {
+      const moved = movedRow(s, then[i - 1]), when = ms(str(s.ts));
+      if (moved) from = Math.max(from, when);
+      if (moved !== false) to = Math.max(to, when);
+    });
+    held.push({ row: r, from, to });
   }
-  return found;
+  const surest = held.reduce<(typeof held)[number] | null>((best, h) => (!best || h.from > best.from ? h : best), null);
+  return surest ? held.filter(h => h === surest || h.to > surest.from).map(h => h.row) : [];
 }
 
 /** The permissions the person settled for the card's `work`, oldest first. `mailed`: the rows sent to the person since that work began. */
@@ -95,8 +110,10 @@ export async function permissionsOf(x: { work: ReadonlyMap<string, Json>; mailed
   const rows = new Map([...work.values(), ...changed, ...open].map(r => [idOf(r), r] as const));
   for (const { row, answer } of answers) {
     const on = await workAt(q, rows.values(), str(row.sourceSession)!, str(row.tsCreated) ?? '');
-    if (on === undefined) partial = true;
-    if (on && work.has(idOf(on))) settled.push(answer);
+    // Between tasks of this card and others, nothing is claimed.
+    const here = on?.filter(r => work.has(idOf(r))).length ?? 0;
+    if (!on || (here > 0 && here < on.length)) partial = true;
+    else if (here) settled.push(answer);
   }
   return { settled: settled.sort((a, b) => a.at.localeCompare(b.at)), partial };
 }

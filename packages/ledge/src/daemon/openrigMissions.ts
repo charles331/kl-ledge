@@ -70,15 +70,30 @@ const QUEUE_ACTS: readonly RegExp[] = [
   /^park wake (?:failed|fired|retained|queued as row|noted on this row): watchdog /, /^parked-owner (?:wake (?:reserved|delivered|held|delivery refused|delivery failed)|episode closed|escalated):/,
   /^fallback-routed: \S+ → \S+ \(/, /^human-answer-recorded: \{.*\}$/s, /^runner-permission-[a-z-]+(?:: | reason=)/
 ];
+/** …what a seat writes on a row without changing it: tags, a summary, a deadline, a timer cleared… */
+const SEAT_RECORDS: readonly RegExp[] = [
+  /^tags added: \[".*"\]$/, /^summary updated$/, /^(?:summary updated\n)?closure deadline re-estimated: [^\n]+; accepted by \S+$/, /^park timer cleared: \S+ \([^)]*\); still held on .+, nothing resumed$/
+];
 /** …then the seat's own act in the queue's words: a row taken, handed on, or parked with no note given (`rig queue block`). */
 const SEAT_ACTS: readonly RegExp[] = [
-  /^claimed$/, /^(?:handoff|handoff-and-complete) from qitem-\S+$/, /^(?:handed off|handoff-and-complete|cross-host handoff) to \S+@\S+$/, /^parked on (?:qitem-\S+|\S+@\S+|(?:external|auth|fold):.+)$/s,
-  /^tags added: \[".*"\]$/, /^summary updated$/, /^(?:summary updated\n)?closure deadline re-estimated: [^\n]+; accepted by \S+$/, /^park timer cleared: \S+ \([^)]*\); still held on .+, nothing resumed$/
+  ...SEAT_RECORDS,
+  /^claimed$/, /^(?:handoff|handoff-and-complete) from qitem-\S+$/, /^(?:handed off|handoff-and-complete|cross-host handoff) to \S+@\S+$/, /^parked on (?:qitem-\S+|\S+@\S+|(?:external|auth|fold):.+)$/s
 ];
 const isQueueAct = (note: string): boolean => QUEUE_ACTS.some(f => f.test(note));
 /** The queue's own notes, not a holder's words, by their form or by who (`by`) signed them. */
 export function isSystemNote(note: string, by?: string | null): boolean {
   return (!!by && isSystemActor(by)) || isQueueAct(note) || isGesture(note) || SEAT_ACTS.some(f => f.test(note));
+}
+/** The only steps that move a row's `ts_updated` and leave its state (0.8.1, every write of `ts_updated` in queue-repository.js): a reroute,
+ *  a wait that follows its blocker, an answer of the person. A seat's claims moved to its next runtime are signed `system`, in free words. */
+const MOVING: readonly RegExp[] = [/^fallback-routed: \S+ → \S+ \(/, /^blocker custody moved from \S+ to \S+$/, /^human-answer-recorded: \{.*\}$/s];
+/** Whether a step moved its row's `tsUpdated`; `before` is the step it follows. A change of state always does, and what OpenRig only
+ *  records never does. Null for anyone's own words on a row that stays in its state: `rig queue update --note` moves nothing, the same
+ *  with `--state` does, and both leave the same step. */
+export function movedRow(step: Json, before: Json | undefined): boolean | null {
+  const note = str(step.transitionNote) ?? '', by = str(step.actorSession) ?? '';
+  if (!before || str(step.state) !== str(before.state) || by === 'system' || MOVING.some(f => f.test(note))) return true;
+  return isSystemActor(by) || isQueueAct(note) || SEAT_RECORDS.some(f => f.test(note)) ? false : null;
 }
 /** What a step of a journal says in someone's own words, and whose: a note as written, or the reason typed for a gesture of mission
  *  control's (a wait lifted, a task canceled). Null when nobody typed anything. OpenRig does not name the person who acts through Ledge,

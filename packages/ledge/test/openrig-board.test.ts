@@ -1905,6 +1905,45 @@ describe('#217 board: what the person settled outside the queue\'s own questions
     expect(saidOf(await settled(rows, steps, 'req2')).map(e => [e.at, e.permission])).toEqual([[t('17:41'), 'refused']]);
   });
 
+  describe('a seat with a task in each of two missions: the ask is on the one the board shows it on', () => {
+    const TAGGED = step('in-progress', '17:35', PERSON, 'tags added: ["pr:12"]'), NOTE = step('in-progress', '17:35', BACK, 'les tests passent');
+    const BACK_ON_IT = [step('blocked', '17:33', BACK, 'parked on external:ci'), step('in-progress', '17:35', BACK, 'la CI est verte')];
+    const ended = { ...closed, tsUpdated: t('18:00') }, END = step('done', '18:00', BACK, 'fini');
+    /** What each mission's card says of a permission asked at 17:40, `w` (M1) taken at 17:11 and `w2` (M2) at 17:31. */
+    const onEach = async (w: Record<string, unknown>, more: unknown[], two: Record<string, unknown> = {}) => {
+      const rows = [REQ, { ...WORK, ...w }, row('w2', LEAD, BACK, 'in-progress', '17:30', { tags: ['mission:M2'], ...held('17:31'), ...two }),
+        row('req2', PERSON, LEAD, 'in-progress', '17:02', { tags: ['ledge-request', 'mission:M2'], ...held('17:03') }), perm('p', '17:40', '17:42', 'allow')];
+      const steps = { w: [...wSteps, ...more], w2: [step('pending', '17:30', LEAD, 'created'), step('in-progress', '17:31', BACK, 'claimed')], p: [click('17:41', 'allow')] };
+      const [one, other] = [await settled(rows, steps), await settled(rows, steps, 'req2')];
+      return { M1: saidOf(one).length, M2: saidOf(other).length, partial: one.error === 'partial' && other.error === 'partial' };
+    };
+
+    it.each([
+      ['a note alone', {}, [NOTE]],
+      ['a tag added', {}, [TAGGED]],
+      ['a tag added, the task ended since', ended, [TAGGED, END]],
+      ['a wake of the queue, the task ended since', ended, [step('in-progress', '17:35', 'wake-ladder@system', 'wake-ladder attempt 1/3 outcome=delivered'), END]],
+      ['a task given back before the ask', { state: 'pending', claimedAt: null, tsUpdated: t('17:35') }, [step('pending', '17:35', BACK, 'unclaimed: plus tard')]]
+    ])('%s does not put the ask on it', async (_what, w, more) => {
+      expect(await onEach(w, more)).toEqual({ M1: 0, M2: 1, partial: false });
+    });
+
+    it.each([
+      ['open still', { tsUpdated: t('17:35') }, BACK_ON_IT],
+      ['ended since', ended, [...BACK_ON_IT, END]]
+    ])('a change of state does (the task %s)', async (_what, w, more) => {
+      expect(await onEach(w, more)).toEqual({ M1: 1, M2: 0, partial: false });
+    });
+
+    it('a note that may have come with an update is not guessed: nothing is claimed, and both details are partial', async () => {
+      expect(await onEach(ended, [NOTE, END])).toEqual({ M1: 0, M2: 0, partial: true });
+    });
+
+    it('that note does not matter when both tasks are of the same mission', async () => {
+      expect(await onEach(ended, [NOTE, END], { tags: M1 })).toMatchObject({ M1: 1, partial: false });
+    });
+  });
+
   it('a task moved to another seat since keeps what its first seat was allowed, and the new one\'s are its own', async () => {
     const FRONT2 = 'dev-front-2@ledge-dev';
     const moved = { ...WORK, destinationSession: FRONT2, chainOfRecord: [`fallback-from:${BACK}`], tsUpdated: t('17:30') };
