@@ -1980,6 +1980,7 @@ export const en: Messages = {
           sinceKept: (day) => `What OpenRig had written since is kept in “Backups”${day ? `, dated ${day}` : ''}.`,
           byHandKept: 'To repair by hand, in OpenRig’s backups folder:', keptBackup: 'the database from before: ', keptAside: 'what the return set aside: ',
           doneTitle: (to) => `OpenRig ${to} is installed`, done: 'The backup made before stays in “Backups”.',
+          rigsNotBack: (v) => `OpenRig ${v} is running. Some teams may not be back yet: check them in Topology.`,
           stuckTitle: 'OpenRig is stopped', silentTitle: 'OpenRig does not answer', stuck: (from) => `${from} does not answer either. Ledge tries nothing more: read the log, then start OpenRig from the daemon’s card.`,
           repair: 'This command reinstalls OpenRig; start it afterwards:',
           npmRunning: 'npm is still at work on OpenRig: Ledge leaves it alone. It looks again every 30 seconds and goes on by itself when npm is done; it does not start OpenRig before.',

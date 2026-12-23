@@ -2123,6 +2123,7 @@ export const fr = {
           sinceKept: (day: string | null) => `Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes »${day ? `, à la date du ${day}` : ''}.`,
           byHandKept: 'Pour réparer à la main, dans le dossier des sauvegardes d’OpenRig :', keptBackup: 'la base d’avant : ', keptAside: 'ce que le retour a mis de côté : ',
           doneTitle: (to: string) => `OpenRig ${to} est installé`, done: 'La sauvegarde faite avant reste dans « Sauvegardes ».',
+          rigsNotBack: (v: string) => `OpenRig ${v} tourne. Certaines équipes ne sont peut-être pas encore revenues : vérifie-les dans Topologie.`,
           stuckTitle: 'OpenRig est arrêté', silentTitle: 'OpenRig ne répond pas', stuck: (from: string) => `La ${from} ne répond pas non plus. Ledge n’essaie plus rien : lis le journal, puis démarre OpenRig depuis la carte du daemon.`,
           repair: 'Cette commande réinstalle OpenRig ; démarre-le ensuite :',
           npmRunning: 'npm travaille encore sur OpenRig : Ledge n’y touche pas. Il regarde de nouveau toutes les 30 secondes et reprend seul quand npm a fini ; il ne relance pas OpenRig avant.',

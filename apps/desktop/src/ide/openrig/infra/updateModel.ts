@@ -51,6 +51,15 @@ export const isMissing = (detail: string | undefined): boolean => detail === 'no
 export const powerOf = (state: OpenRigState | null): 'running' | 'stopped' | 'silent' | null =>
   state === null ? null : daemonDown(state.daemon.state) ? 'stopped' : state.daemon.state === 'running' ? 'running' : 'silent';
 
+/** The version that runs while some teams may still be missing after the update; null when there is nothing to say, as once every seat
+ *  runs. The daemon cannot tell which are missing: its command may only have been slow. */
+export function teamsMissing(run: OpenRigUpdateRun | undefined, state: OpenRigState | null): string | null {
+  if (!run?.rigsNotBack || powerOf(state) !== 'running' || (run.phase !== 'done' && run.phase !== 'failed' && run.phase !== 'returned')) return null;
+  if (state!.rigs.length > 0 && state!.rigs.every(r => r.running >= r.seats)) return null;
+  // Another version put there by hand is the one that runs.
+  return run.phase === 'done' ? run.to : run.reason === 'changed_by_hand' ? run.detail ?? null : run.from;
+}
+
 /** The seats a stop leaves alone in tmux, and those at work; null when OpenRig does not run, and so does not say. */
 export const seatsOf = (state: OpenRigState | null): { seats: number; working: number } | null =>
   state?.daemon.state === 'running' ? { seats: state.rigs.reduce((n, r) => n + r.running, 0), working: workingSeats(state, { kind: 'daemon.stop' }).length } : null;

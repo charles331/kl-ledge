@@ -609,3 +609,50 @@ describe('a backup that fails once its dialog is closed', () => {
     expect(card()).not.toHaveTextContent('Sauvegarde faite');
   });
 });
+
+describe('the new version runs but its teams may not be all back', () => {
+  const ALL = steps(['done'], ['done'], ['done'], ['done'], ['done']);
+  const line = (v: string) => `OpenRig ${v} tourne. Certaines équipes ne sont peut-être pas encore revenues : vérifie-les dans Topologie.`;
+  const DONE: OpenRigUpdateView = { ...CALM, backups: [B0, B1], run: run({ phase: 'done', steps: ALL, rigsNotBack: true }) };
+  const PART = state({ version: '0.8.3', rigs: [{ ...RIG, running: 4 }] }), OLD_PART = state({ rigs: [{ ...RIG, running: 4 }] });
+
+  it('the end of the dialog and the card say so', async () => {
+    const m = await mount({ view: during(run()), state: STOPPED });
+    await userEvent.click(btn('Voir les étapes', card()));
+    await m.f.changed(DONE);
+    await m.f.state(PART);
+    expect(dialog()).toHaveTextContent(line('0.8.3'));
+    expect(card()).toHaveTextContent(line('0.8.3'));
+  });
+  it('in English', async () => {
+    await mount({ view: DONE, state: PART, lang: 'en' });
+    expect(card()).toHaveTextContent('OpenRig 0.8.3 is running. Some teams may not be back yet: check them in Topology.');
+  });
+  it('nothing is said without the flag, of an OpenRig stopped since, once every seat runs, or a day later', async () => {
+    const m = await mount({ view: { ...DONE, run: run({ phase: 'done', steps: ALL }) }, state: PART });
+    expect(card()).not.toHaveTextContent('équipes');
+    await m.f.changed(DONE);
+    expect(card()).toHaveTextContent(line('0.8.3'));
+    await m.f.state(state({ version: '0.8.3' }));
+    expect(card()).not.toHaveTextContent('équipes');
+    await m.f.state(STOPPED);
+    expect(card()).not.toHaveTextContent('équipes');
+    await m.f.state(PART);
+    await m.f.changed({ ...DONE, run: { ...DONE.run!, startedAt: at(21, 14, 0) } });
+    expect(card()).not.toHaveTextContent('équipes');
+  });
+  it('after a failed update it is the old version, and « Rien n’a changé » is not said beside it', async () => {
+    await mount({ view: during(run({ phase: 'failed', reason: 'install_failed', rigsNotBack: true, steps: steps(['done'], ['done'], ['done'], ['failed']) }), { running: '0.8.1' }), state: OLD_PART });
+    expect(card()).toHaveTextContent(line('0.8.1'));
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).toHaveTextContent(line('0.8.1'));
+    expect(dialog()).not.toHaveTextContent('Rien n’a changé');
+  });
+  it('after a return too', async () => {
+    await mount({ view: during({ ...FAILED_START, phase: 'returned', allowed: [], dataReturned: {}, rigsNotBack: true }, { running: '0.8.1' }), state: OLD_PART });
+    expect(card()).toHaveTextContent(line('0.8.1'));
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).toHaveTextContent(line('0.8.1'));
+    expect(dialog()).toHaveTextContent('avec la base sauvegardée à 14:12');
+  });
+});

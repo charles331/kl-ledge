@@ -10,7 +10,7 @@ import { rigErrorText } from '../../rig/errors';
 import { DAEMON, prefAction, type DaemonPrefs } from '../prefs';
 import { Card, Rows, type CardsProps } from './cards';
 import { Copy, Dialog, type Frame } from './dialogs';
-import { checkedBeforeStop, isActive, mayAsk, powerOf, releaseUrl, seatsOf, updateCardOf } from './updateModel';
+import { checkedBeforeStop, isActive, mayAsk, powerOf, teamsMissing, releaseUrl, seatsOf, updateCardOf } from './updateModel';
 import { lastedOf, sizeOf, useWhen } from './text';
 
 /** OpenRig's update and backups (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-maj*`, `infra-sauvegardes`, and
@@ -132,6 +132,8 @@ export function UpdatesCard({ read, acts, covered, onOpen, ...p }: CardsProps & 
   // An update that failed or was undone while nobody watched is still told.
   const ended = view && run && (run.phase === 'failed' || run.phase === 'returned') && (view.available || Date.now() - run.startedAt < TOLD_MS) ? run : null;
   const former = ended && <p className="inf-warn">{ended.phase === 'returned' ? u.returnedTitle(ended.from) : own({ journal_unreadable: u.unreadEnded, changed_by_hand: u.byHandUnknown }, ended.reason) ?? u.lastFailed(ended.to)}</p>;
+  const missing = run && Date.now() - run.startedAt < TOLD_MS ? teamsMissing(run, state) : null;
+  const teams = missing !== null && <p className="inf-warn">{u.rigsNotBack(missing)}</p>;
   if (view && card.kind === 'available') {
     const { latest } = view;
     return (
@@ -143,7 +145,7 @@ export function UpdatesCard({ read, acts, covered, onOpen, ...p }: CardsProps & 
       </>}>
         {view.refused ? <Refusal view={view} /> : view.installed && <p>{u.offer(view.installed)}</p>}
         <Rows rows={[[u.backup, lastSaved]]} />
-        {former}{said}
+        {former}{teams}{said}
       </Card>
     );
   }
@@ -157,7 +159,7 @@ export function UpdatesCard({ read, acts, covered, onOpen, ...p }: CardsProps & 
         {view.checkFailed && <p>{u.noAnswer}</p>}
         {view.refused && NOT_OURS.includes(view.refused) && <Refusal view={view} />}
       </> : <p>{error ? c.unread : c.reading}</p>}
-      {former}{said}
+      {former}{teams}{said}
     </Card>
   );
 }
@@ -317,6 +319,7 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
   }
   const pid = r.detail ? ` (${r.detail})` : '', cause = own(u.causes, r.detail) ?? u.causeOther;
   const why = whyOf(r, u);
+  const missing = teamsMissing(r, state), teams = missing !== null && <p>{u.rigsNotBack(missing)}</p>;
   if (r.phase === 'start_failed') {
     const failed = r.reason === 'return_failed' ? u.notReturned + cause : r.reason === 'put_back_failed' ? u.notPutBack(r.from) + cause : r.reason === 'not_stopped' ? u.stillThere(pid) : why;
     return shell('end', title, <>
@@ -348,8 +351,8 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
       {down && <p>{u.seatsGoOn}</p>}
     </>, <>{close}{journal(r.reason === 'npm_running' || r.reason === 'put_back_failed' ? 'commands' : 'openrig')}</>);
   }
-  if (r.phase === 'done') return shell('end', title, <><Steps run={r} /><p>{u.done}</p></>, close);
-  if (r.phase === 'returned') return shell('end', title, <>{power === 'running' && <ul className="inf-steps"><Line mark="d">{u.restarted(r.from)}</Line></ul>}{onBackup(r.from)}</>, <>{close}{journal('openrig')}</>);
+  if (r.phase === 'done') return shell('end', title, <><Steps run={r} />{teams}<p>{u.done}</p></>, close);
+  if (r.phase === 'returned') return shell('end', title, <>{power === 'running' && <ul className="inf-steps"><Line mark="d">{u.restarted(r.from)}</Line></ul>}{onBackup(r.from)}{teams}</>, <>{close}{journal('openrig')}</>);
 
   // Failed: the old version is in place, unless someone else changed it.
   const other = r.reason === 'changed_by_hand' || r.reason === 'journal_unreadable';
@@ -362,8 +365,9 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
     {!other && <Steps run={r} after={restarted && <Line mark="d">{u.restarted(r.from)}</Line>} />}
     {r.reason === 'changed_by_hand' ? <><p>{r.detail ? u.byHand(r.detail) : u.byHandUnknown}</p>{back && onBackup()}</> : r.reason === 'journal_unreadable' ? <p>{u.unreadEnded}{power !== null && ` ${u.now[power]}`}</p> : <>
       {why && <p>{why}</p>}
-      {old && (back ? onBackup(r.from) : power !== null && <p>{{ running: u.unchanged, stopped: u.unchangedOff, silent: u.unchangedSilent }[power](r.from)}</p>)}
+      {old && (back ? onBackup(r.from) : !teams && power !== null && <p>{{ running: u.unchanged, stopped: u.unchangedOff, silent: u.unchangedSilent }[power](r.from)}</p>)}
     </>}
+    {teams}
     {again && <Refusal view={view} />}
   </>, <>
     {again && !view.refused && <Button variant="primary" disabled={blocked} onClick={() => void start(r.to)}>{u.retry}</Button>}
