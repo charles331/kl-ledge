@@ -12,7 +12,14 @@ import type { Tmux } from '../tmux.js';
  * (`control.ts`), until either side closes.
  *
  * Protocol 2 (Ledge with the Windows panes on today's Tmux): `captureStyled`, `panePid`, `sessionEnv`, the window
- * options, `resizeWindow` and `control`. A host of another protocol is refused at `hello`: the daemon then starts its own.
+ * options, `resizeWindow` and `control`. A host of another protocol refuses the connection at `hello`.
+ *
+ * Before raising it, read docs/adr/0007-pane-host-protocol-change.md: the old host keeps running with the user's agents
+ * and its pipe name has no version, so a daemon of a new protocol could neither reach it nor start its own, and Ledge
+ * would stay empty until the old agents end, or until logoff. The plan, built in the same pull request: from protocol 3 the pipe name carries the
+ * version (`panehostPath`), the daemon keeps a protocol-2 client on the old name for the agents already there, and a
+ * router sends each pane's operations to the host that has it, new panes to the new host. The test in
+ * test/panes-protocol.test.ts fails until that is done.
  */
 export const PANEHOST_PROTOCOL = 2;
 

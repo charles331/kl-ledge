@@ -12,3 +12,4 @@ One file per decision that shapes Ledge beyond a single feature: `NNNN-<subject>
 | [0004](0004-updater-signing-key.md) | Desktop's updates are signed with a minisign key held only in the repository's secrets | Accepted |
 | [0005](0005-shared-release-contract.md) | Ledge follows the release contract shared with Berth and Hold | Accepted |
 | [0006](0006-desktop-self-update.md) | Desktop's self-update is driven from Rust, on the Berth model | Accepted |
+| [0007](0007-pane-host-protocol-change.md) | A pane host protocol change keeps the agents of the host before (plan, built with the first change) | Accepted |
