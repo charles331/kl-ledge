@@ -994,6 +994,29 @@ describe('a card the navigation names (Topologie, #164)', () => {
     m.f.board([WORKING, QUESTION]);
     expect(panel()).toHaveAccessibleName('Carte : Miniatures au premier scan');
   });
+  it('the boards that follow do not have it either: the strip says so, and no later one opens a panel by itself', () => {
+    const m = mount({ card: 'loose', row: 'row-7' }); m.f.board([WORKING]);
+    m.f.archived({ cards: [], total: 0, shows: 'h1' });
+    m.f.board([WORKING]);
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    m.f.board([WORKING]);
+    expect(region().querySelector('.orb-said')).toHaveTextContent(/^ligne introuvable$/);
+    m.f.board([WORKING, QUESTION]);
+    expect(panel()).toBeNull();
+  });
+  it('no board follows at all: the wait ends too', () => {
+    vi.useFakeTimers();
+    try {
+      const m = mount({ card: 'loose', row: 'row-7' }); m.f.board([WORKING]);
+      m.f.archived({ cards: [], total: 0, shows: 'h1' });
+      act(() => { vi.advanceTimersByTime(20_000); });
+      expect(region()).not.toHaveTextContent('ligne introuvable');
+      act(() => { vi.advanceTimersByTime(20_000); });
+      expect(region().querySelector('.orb-said')).toHaveTextContent(/^ligne introuvable$/);
+      m.f.board([WORKING, QUESTION]);
+      expect(panel()).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
   it('never says a card is missing while the archive has more pages: they are read until it is found, or the last one is', () => {
     const m = mount({ card: 'a9' }); m.f.board([WORKING]);
     m.f.archived({ cards: [card('a1', { column: 'delivered', kind: 'delivered' })], total: 3, next: 'c1' });

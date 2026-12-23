@@ -15,6 +15,9 @@ import { hiddenOn, setHiddenOn } from './prefs';
 import { NewRequest } from './NewRequest';
 import '../../../styles/openrig-board.css';
 
+/** How long a card named by the navigation, which the machine says it has, is awaited here when no board is pushed at all. */
+const NAMED_MS = 30_000;
+
 /**
  * The Missions section (#162, #217; docs/mockups/ledge-missions-answer.html): the gateway's strip, the gate card while it is not ready,
  * the coordinator's bar, then four columns (À toi · En attente · En cours · Livré) with one card per mission. A card opens its drawer;
@@ -43,8 +46,8 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   // The archive in place of the grid (board-archive sheet §2), read from the machine while it is open.
   const [archiving, setArchiving] = useState(false);
   // The card the navigation names, until it is found: on the board once read, else in the archive (`archive`: it was asked,
-  // and which card shows its task).
-  const [named, setNamed] = useState<{ id: string; row?: string; archive?: true } | null>(null);
+  // and which card shows its task). `boards` counts the boards read since the machine said that it has the card, `at` being the last one.
+  const [named, setNamed] = useState<{ id: string; row?: string; archive?: true; boards?: number; at?: OpenRigBoardState['read'] } | null>(null);
   const archive = useOpenRigArchive(client, machine, archiving || named?.archive === true, named?.archive ? named.row ?? named.id : undefined);
   // The delay just chosen, shown until the daemon answers; its pushed board then carries it.
   const [choosing, setChoosing] = useState<number | null>(null);
@@ -71,6 +74,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const { reload } = archive;
   // The card named is opened once. One found nowhere is said in the strip, once the last page of the archive was read: its work may have
   // left the queue since it was named.
+  const notFound = () => { setSaid({ machine, text: errorText('not_found'), refused: true }); setNamed(null); };
   const searched = archive.error !== undefined || archive.total !== undefined;
   useEffect(() => {
     if (!named || !read) return;
@@ -83,13 +87,23 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       const past = archive.cards.find(c => ids.includes(c.id));
       if (past) { setArchiving(true); setOpen(past.id); }
       else if (!error && (archive.loading || archive.hasMore)) { archive.more(); return; }
-      // The machine has its card, which the next board pushed here brings.
-      else if (!error && shows) return;
+      // The machine has its card, which the next board pushed here brings, or the one after: later, nobody expects a panel any more.
+      else if (!error && shows && (named.at === read || (named.boards ?? 0) < 2)) {
+        if (named.at !== read) setNamed({ ...named, boards: (named.boards ?? 0) + 1, at: read });
+        return;
+      }
       // A daemon with no archive has nowhere else to look.
       else setSaid({ machine, text: errorText(error && error !== 'outdated' ? error : 'not_found'), refused: true });
     }
     setNamed(null);
   }, [named, read, searched, archive.cards.length, archive.loading, archive.hasMore, archive.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The machine pushes a board only when it changed: that wait also ends by itself.
+  const awaiting = named?.boards !== undefined;
+  useEffect(() => {
+    if (!awaiting) return;
+    const id = setTimeout(notFound, NAMED_MS);
+    return () => clearTimeout(id);
+  }, [awaiting, named?.id, named?.row]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (archiving) reload(); }, [after]); // eslint-disable-line react-hooks/exhaustive-deps
   // A saved delay stays shown until the board the daemon pushes after it carries it.
   useEffect(() => { if (choosing !== null && after === choosing) setChoosing(null); }, [after, choosing]);
