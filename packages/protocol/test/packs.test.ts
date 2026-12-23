@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { packFiles, PackEntrySchema, PackManifestSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
+import { readFileSync } from 'node:fs';
+import { PACK_REASONS, PACK_SLOTS, packFiles, PackEntrySchema, PackManifestSchema, unreadableColour, parseClientMessage, parseServerMessage } from '../src/index.js';
 
 const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png', backdrop: 'sea.jpg' }, codex: { rest: 'boat.png' } }, icons: { codex: 'anchor.png' }, surfaces: { frame: 'wood.jpg' }, atelier: { floor: 'harbour.jpg', clouds: 'mist.webp', plaque: 'sign.png', note: 'paper.webp', ink: '#2b2416', message: 'gull.png', props: ['crate.png', 'boat.png'], walls: false } };
 
@@ -32,6 +33,29 @@ describe('packs', () => {
   it('names each image once', () => {
     expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'sea.jpg', 'anchor.png', 'wood.jpg', 'harbour.jpg', 'mist.webp', 'sign.png', 'paper.webp', 'gull.png', 'crate.png']);
     expect(packFiles({ ledgePack: 1, name: 'x' })).toEqual([]);
+  });
+  it('checks the image of every place, so that none can be left unread', () => {
+    for (const [group, slots] of Object.entries(PACK_SLOTS)) for (const slot of Object.keys(slots))
+      expect(packFiles(PackManifestSchema.parse({ ledgePack: 1, name: 'x', [group]: { [slot]: 'a.png' } })), `${group}.${slot}`).toEqual(['a.png']);
+  });
+  it('has a guide that names every place and every refusal, and a model to copy that is readable', () => {
+    const guide = readFileSync(new URL('../../../docs/guides/packs.md', import.meta.url), 'utf8');
+    for (const [group, slots] of Object.entries(PACK_SLOTS)) for (const slot of Object.keys(slots)) expect(guide, `${group}.${slot}`).toMatch(new RegExp(`\\| .*\`(${group})?\\.${slot}\``));
+    for (const reason of PACK_REASONS) expect(guide).toContain(`\`${reason}\``);
+    const model = PackManifestSchema.parse(JSON.parse(readFileSync(new URL('../../../docs/guides/pack-modele/pack.json', import.meta.url), 'utf8')));
+    expect(unreadableColour(model)).toBeUndefined();
+  });
+  it('finds a background the text could not be read on, in each theme', () => {
+    const palette = (dark: string, light: string) => ({ palette: { dark: { base: dark, coral: '#e3ab45' }, light: { base: light, coral: '#e3ab45' } } });
+    // Ledge's own backgrounds (skin.ts, PALETTES), then the palest of a dark pack.
+    for (const [dark, light] of [['#221f1b', '#fbf7f1'], ['#262119', '#f7f0e1'], ['#1b211e', '#f1f5f0'], ['#161a26', '#eef1f9'], ['#2a2c20', '#f6f6f5']] as const) expect(unreadableColour(palette(dark, light)), `${dark} ${light}`).toBeUndefined();
+    expect(unreadableColour(palette('#e8e8e8', '#ffffff'))).toBe('palette.dark.base');
+    expect(unreadableColour(palette('#101010', '#808080'))).toBe('palette.light.base');
+    expect(unreadableColour({})).toBeUndefined();
+  });
+  it('shows a pack from a newer daemon as newer, and keeps the others', () => {
+    const packs = [{ ok: true, id: 'port', manifest }, { ok: true, id: 'later', manifest: { ...manifest, ledgePack: 2 } }, { ok: true, id: 'big', manifest: { ...manifest, mascots: { claude: Array(9).fill({ rest: 'a.png' }) } } }, null];
+    expect(parseServerMessage({ type: 'packs.listed', rid: 'r', dir: '/d', packs })).toMatchObject({ packs: [packs[0], { ok: false, id: 'later', reason: 'newer' }, { ok: false, id: 'big', reason: 'newer' }, { ok: false, id: '', reason: 'newer' }] });
   });
   it('carries the messages, and a reason from a later version reads as unreadable', () => {
     const ask = { type: 'packs.image', rid: 'r', pack: 'port', file: 'boat.png' };

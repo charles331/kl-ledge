@@ -34,7 +34,7 @@ describe('listPacks', () => {
   });
   it('a pack that cannot be worn says why and does not hide the others', async () => {
     pack('a-good'); pack('Bad Name'); mkdirSync(join(dir, 'c-empty'));
-    pack('d-json', '{'); pack('e-field', { ...MANIFEST, palette: { dark: { base: 'red', coral: '#e3ab45' } } }); pack('f-newer', { ledgePack: 2 });
+    pack('d-json', '{'); pack('e-field', { ...MANIFEST, palette: { dark: { base: 'red', coral: '#e3ab45' } } }); pack('f-newer', { ledgePack: 2 }); pack('l-pale', { ...MANIFEST, palette: { dark: { base: '#e8e8e8', coral: '#e3ab45' } } });
     pack('g-missing', MANIFEST, {}); pack('h-text', MANIFEST, { 'boat.png': Buffer.from('<svg onload="x"/>') });
     pack('i-gif', MANIFEST, { 'boat.png': Buffer.from('GIF89a\x0a\x00\x0a\x00', 'latin1') });
     pack('j-wide', MANIFEST, { 'boat.png': png(5000, 10) }); pack('k-large', MANIFEST, { 'boat.png': png(10, 10, PACK_IMAGE_MAX) });
@@ -43,8 +43,14 @@ describe('listPacks', () => {
       'a-good': 'ok', 'Bad Name': ['bad_folder', undefined], 'c-empty': ['no_manifest', 'pack.json'],
       'd-json': ['bad_manifest', undefined], 'e-field': ['bad_manifest', 'palette.dark.base'], 'f-newer': ['newer', undefined],
       'g-missing': ['missing_image', 'boat.png'], 'h-text': ['not_image', 'boat.png'], 'i-gif': ['not_image', 'boat.png'],
-      'j-wide': ['image_too_wide', 'boat.png'], 'k-large': ['image_too_large', 'boat.png']
+      'j-wide': ['image_too_wide', 'boat.png'], 'k-large': ['image_too_large', 'boat.png'],
+      'l-pale': ['hard_to_read', 'palette.dark.base']
     });
+  });
+  it('tells the fields it does not know, and still wears the pack', async () => {
+    pack('port', { ...MANIFEST, mascotes: {}, atelier: { flor: 'boat.png', walls: false }, mascots: { claude: [{ rest: 'boat.png', wroking: 'boat.png' }] } });
+    const got = await only();
+    expect(got.ok && got.ignored?.sort()).toEqual(['atelier.flor', 'mascotes', 'mascots.claude.0.wroking']);
   });
   it('refuses a pack whose images weigh too much together', async () => {
     const heavy = png(10, 10, PACK_IMAGE_MAX - 100);

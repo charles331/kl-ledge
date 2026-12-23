@@ -1,7 +1,7 @@
 import { ledgePort } from '../port.js';
 import type { Readable, Writable } from 'node:stream';
 import WebSocket from 'ws';
-import { PeerFrameSchema, isBrowserMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, type ClientMessage, type PeerFrame, type ServerMessage } from '@ledge/protocol';
+import { PeerFrameSchema, isBrowserMessage, isPackMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, withoutPacks, type ClientMessage, type PeerFrame, type ServerMessage } from '@ledge/protocol';
 import { readDaemonToken } from '../auth.js';
 import { MAX_FRAME, readFrames } from '../transport/frames.js';
 import { dropLogger, frameType, unknownRequest } from '../transport/unparsed.js';
@@ -41,6 +41,8 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
         if (msg.type === 'machines.set' || msg.type === 'island.set' || msg.type === 'daemon.stop') return;
         // Nor may a peer watch this machine's browsers or change its Playwright config.
         if (isBrowserMessage(msg.type)) return;
+        // A front wears the packs of its own machine.
+        if (isPackMessage(msg.type)) return;
         if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge bridge is overloaded');
         ws.send(JSON.stringify(msg));
       }, fail, { onBadLine: (_line, e) => refuse(undefined, e) });
@@ -57,9 +59,9 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
       // This daemon's machine list and island settings are meaningless to the front (spec §5.2). Its projects go (#185): the front
       // shows them as this machine's, and a front of any version that knows projects takes only its local daemon's as its own.
       if (msg.type === 'machines' || msg.type === 'island') return;
-      // This machine's browsers (their addresses, titles, images) stay on it.
-      if (isBrowserMessage(msg.type)) return;
-      try { toFront(withoutBrowserLive(msg)); } catch (e) { fail(e as Error); }
+      // This machine's browsers (their addresses, titles, images) and its packs stay on it.
+      if (isBrowserMessage(msg.type) || isPackMessage(msg.type)) return;
+      try { toFront(withoutPacks(withoutBrowserLive(msg))); } catch (e) { fail(e as Error); }
     });
     ws.on('error', fail);
     ws.on('close', (code) => finish(code === 1000 || code === 1005 ? undefined : new Error(`Ledge daemon disconnected (${code})`)));

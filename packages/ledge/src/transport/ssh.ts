@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { WebSocket } from 'ws';
-import { isBrowserMessage, parseClientMessage, parseServerMessage, SshAliasSchema, withoutBrowserLive, type ClientMessage, type ServerMessage } from '@ledge/protocol';
+import { isBrowserMessage, isPackMessage, parseClientMessage, parseServerMessage, SshAliasSchema, withoutBrowserLive, withoutPacks, type ClientMessage, type ServerMessage } from '@ledge/protocol';
 import { log as daemonLog } from '../log.js';
 import { MAX_FRAME, notAFrame, preamble, readFrames } from './frames.js';
 import { dropLogger, frameType, unknownRequest } from './unparsed.js';
@@ -49,11 +49,11 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
     // (#185), which shows them as that machine's: a front that knows projects takes only its local daemon's as its own.
     if (msg.type === 'machines' || msg.type === 'island') return;
     // The peer's browsers are not watched from here (lot 1): an older bridge may still send them.
-    if (isBrowserMessage(msg.type)) return;
+    if (isBrowserMessage(msg.type) || isPackMessage(msg.type)) return;
     if (!ready && msg.type !== 'snapshot') throw new Error(NOT_LEDGE);
     if (msg.type === 'snapshot') { ready = true; clearTimeout(timer); }
     if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge connection is overloaded');
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg.type === 'snapshot' ? { ...withoutBrowserLive(msg), sshAlias: alias } : msg));
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg.type === 'snapshot' ? { ...withoutPacks(withoutBrowserLive(msg)), sshAlias: alias } : msg));
   }, e => stop(`Remote Ledge: ${e.message}`), { onBadLine: (line, e) => { if (!ready) { if (!greeting(line)) throw new Error(NOT_LEDGE); return; } dropped('?', e); } });
   ws.on('message', data => {
     if (stopped) return;
@@ -72,7 +72,7 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
       // stays up. Its projects are edited from here (#185): `projects.set` goes, and the remote daemon checks it as any front's.
       if (msg.type === 'machines.set' || msg.type === 'island.set' || msg.type === 'daemon.stop') return;
       // Nor is the peer's browser watched, or its Playwright config changed, from here.
-      if (isBrowserMessage(msg.type)) return;
+      if (isBrowserMessage(msg.type) || isPackMessage(msg.type)) return;
       child.stdin.write(`${JSON.stringify(msg)}\n`);
     } catch (e) { stop((e as Error).message); }
   });
