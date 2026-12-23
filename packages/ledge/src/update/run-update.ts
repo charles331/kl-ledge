@@ -15,8 +15,12 @@ const RESTART_COMMAND = 'systemctl --user restart ledge-daemon';
 /** What the person runs in WSL when the update's own setup failed. */
 export const SETUP_COMMAND = 'ledge setup';
 
-/** The npm of the node running the daemon: under nvm, the one on PATH may be another node's (and need sudo). */
-export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', `${PACKAGE}@${version}`] });
+/**
+ * The npm of the node running the daemon: under nvm, the one on PATH may be another node's (and need sudo).
+ * `--prefer-online` makes npm ask the registry again: it otherwise trusts its cached list of versions for some minutes, and
+ * a version published since the last update fails with ETARGET, « No matching version found ».
+ */
+export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', '--prefer-online', `${PACKAGE}@${version}`] });
 /** A word as a POSIX shell reads it back: as is when plain, else single-quoted (a path with a space, a quote). */
 export const shellWord = (w: string) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
 /**
