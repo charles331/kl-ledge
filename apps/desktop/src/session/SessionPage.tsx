@@ -88,6 +88,11 @@ export interface SessionPageProps {
   /** Read only with `ide`, for the bottom bar: the project line (projectLabel), the colour of the linked group showing this
    *  session's Changes (null: none), and « +N −N », which opens them beside. */
   project?: string; besideLink?: Link | null; /** « +N −N », or « Toutes les modifications » on `path`: the session's Changes tab beside. */ onChanges?(path?: string): void;
+  /** Read only with `ide` (ouvrir les maquettes, card 9): the colour of the linked group showing this session's mockups list (null: none),
+   *  and « ▣ n », which opens it beside. */
+  mockupsLink?: Link | null; onMockups?(): void;
+  /** « ▣ n »'s count, from the workspace that reads the list (0: no chip). */
+  mockupsCount?: number;
   /** The session's request (lot 8b): its chip in the bar opens it (`onPr`). */
   pr?: FleetPullRequest | null; onPr?(): void;
   prUnknown?: FleetForgeStatus | null; prMachine?: string; onPrUnknown?(): void;
@@ -537,7 +542,8 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   // D4: when the subagents dock is shown above the field, drop the duplicate kids pill from the bar; keep it on Terminal.
   const barInField = !!p.ide && view === 'thread' && !archived && seat === null && session.offline !== true && session.source !== 'hook_only' && !helper;
   const sessionBar = (inField: boolean) => (
-    <SessionBar client={p.client} session={session} project={p.project ?? ''} files={files} besideLink={p.besideLink ?? null} notify={p.notify} onChanges={() => p.onChanges?.()} pr={p.pr ?? null} onPr={p.onPr ?? noop} prUnknown={p.prUnknown ?? null} prMachine={p.prMachine ?? ''} onPrUnknown={p.onPrUnknown ?? noop}
+    <SessionBar client={p.client} session={session} project={p.project ?? ''} files={files} besideLink={p.besideLink ?? null} notify={p.notify} onChanges={() => p.onChanges?.()}
+      mockups={p.ide && p.onMockups && (p.mockupsCount ?? 0) > 0 ? { count: p.mockupsCount!, link: p.mockupsLink ?? null, open: p.onMockups } : null} pr={p.pr ?? null} onPr={p.onPr ?? noop} prUnknown={p.prUnknown ?? null} prMachine={p.prMachine ?? ''} onPrUnknown={p.onPrUnknown ?? noop}
       terminal={termChip ? (agent.remote ? t.session.terminal.remote(agent.host) : t.session.terminal.local) : null}
       kids={showDock ? 0 : kids.length} onShowKids={p.onShowKids} browser={pill === null ? null : { pill, captures: captures.length }} onBrowser={() => openCapture(null)} inField={inField} />
   );

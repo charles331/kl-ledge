@@ -25,12 +25,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; denied?: (seat: string) => BoardDenied | undefined; archiveAfter?: number | (() => number); proofState?: BoardDeps['proofState'] }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; denied?: (seat: string) => BoardDenied | undefined; archiveAfter?: number | (() => number); proofState?: BoardDeps['proofState']; mockups?: BoardDeps['mockups'] }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.proofState ? { proofState: o.proofState } : {}), ...(o.denied ? { denied: o.denied } : {}),
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.proofState ? { proofState: o.proofState } : {}), ...(o.denied ? { denied: o.denied } : {}), ...(o.mockups ? { mockups: o.mockups } : {}),
     ...(o.archiveAfter ? { archiveAfter: typeof o.archiveAfter === 'function' ? o.archiveAfter : () => o.archiveAfter as number } : {})
   });
   return { ...f, board };
@@ -2026,6 +2026,27 @@ describe('#217 board: a mission\'s detail', () => {
     ]);
     expect(asked).toContainEqual(['12', BACK]);
     expect((await boardOf({ rows }).board.detail('a')).proofs.find(p => p.label === '13')!.state).toBe('unverified');
+  });
+
+  it('ouvrir les maquettes: « ▣ n » counts the distinct mockup evidence of the card\'s rows; its panel lists them, each with its seat', async () => {
+    const rows = [
+      row('a', PERSON, BACK, 'in-progress', '17:00', { tags: M1, evidenceRef: 'docs/mockups/ledge-x.html' }),
+      row('b', LEAD, QA, 'in-progress', '17:10', { tags: M1, evidenceRef: 'docs/mockups/ledge-x.html#s2' }),
+      row('c', LEAD, QA, 'in-progress', '17:20', { tags: M1, evidenceRef: 'https://github.com/o/r/pull/15' }),
+      row('d', LEAD, BACK, 'in-progress', '17:30', { tags: M1, evidenceRef: 'docs/mockups/autre.png' })
+    ];
+    const asked: Array<Array<{ ref: string; seat: string }>> = [];
+    const mockups: BoardDeps['mockups'] = async ev => { asked.push([...ev]); return [{ path: '/r/docs/mockups/ledge-x.html', name: 'ledge-x.html', kind: 'html', source: 'evidence', seat: BACK, ref: 'docs/mockups/ledge-x.html' }]; };
+    const { board } = boardOf({ rows, mockups });
+    const read = await board.read();
+    expect(card(read.cards, 'a')?.mockups).toBe(2);
+    const d = await board.detail('a');
+    expect(d.mockups?.map(m => m.name)).toEqual(['ledge-x.html']);
+    expect(asked[0]).toEqual(expect.arrayContaining([{ ref: 'docs/mockups/ledge-x.html', seat: BACK }, { ref: 'docs/mockups/ledge-x.html#s2', seat: QA }, { ref: 'docs/mockups/autre.png', seat: BACK }]));
+    // Without the mockups, a card says none.
+    const plain = boardOf({ rows });
+    expect(card((await plain.board.read()).cards, 'a')?.mockups).toBeUndefined();
+    expect((await plain.board.detail('a')).mockups).toBeUndefined();
   });
 
   it('a `pr:` tag of several lines names no request: it is left out, and the mission can still be read', async () => {

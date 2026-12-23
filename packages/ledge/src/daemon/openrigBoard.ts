@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, CARD_LINE_MAX, CARD_REPORTS_MAX, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
+import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, CARD_LINE_MAX, CARD_REPORTS_MAX, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type Mockup, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
 import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
+import { evidenceCount } from './mockups.js';
 import { askText, awaitingSeat, blockedOnOf, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, refusalsOn, STALLED_MS, tagsOf, workBySeat, type AskOn, type PlaceContext } from './openrigRowState.js';
 import { actsByRow, createSent, rowOfAct, type AskPlace, type SentWhat, type StandingAct } from './openrigSent.js';
 import { attachedTo, permissionsOf } from './openrigSettled.js';
@@ -68,6 +69,8 @@ export interface BoardDeps {
   /** #196: the auto-mode refusal the seat's last turn stopped on (`deniedOf`), if any. */ denied?: (seat: string) => BoardDenied | undefined;
   /** When the person last opened the card (ISO): only update envelopes received after it count. Undefined: never opened. A time,
    *  not a count, so the journal keeping only its last envelopes never hides a new one. */ seen: (cardId: string) => string | undefined;
+  /** Ouvrir les maquettes (2A): the mockups the rows give as evidence, `seat` holding each row; absent, a card shows none. */
+  mockups?: (evidence: ReadonlyArray<{ ref: string; seat: string }>) => Promise<Mockup[]>;
 }
 export interface BoardService {
   read(): Promise<BoardRead>;
@@ -791,6 +794,8 @@ export function createBoard(deps: BoardDeps): BoardService {
         .sort((a, b) => (str(b.tsCreated) ?? '').localeCompare(str(a.tsCreated) ?? ''))[0];
       if (fresh) g.card.news = { id: idOf(fresh), by: str(fresh.sourceSession) ?? '', title: oneLine(titleOf(fresh)).slice(0, CARD_LINE_MAX), at: str(fresh.tsCreated) ?? '' };
     }
+    // « ▣ n »: the distinct mockup paths the card's rows give as evidence, read from what this read already has.
+    if (deps.mockups) for (const g of groups) { const n = evidenceCount([...g.ids].map(r => str(q.peek(r)?.evidenceRef))); if (n) g.card.mockups = n; }
     for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); Object.assign(g.card, await factOf(g, q)); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
@@ -967,7 +972,8 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (last && Date.parse(s.at) - Date.parse(last.at) <= ONE_GESTURE_MS) last.ids.push(s.id); else seen.push({ at: s.at, ids: [s.id] });
     }
     const { detail, cut } = withinBudget({ id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports } : {}), ...(request ? { request } : {}), ...(seen.length ? { seen } : {}) });
-    return { ...detail, ...(partial || cut ? { error: 'partial' } : {}) };
+    const mockups = deps.mockups ? await deps.mockups(chain.flatMap(r => { const ref = str(r.evidenceRef); return ref ? [{ ref, seat: str(r.destinationSession) ?? '' }] : []; })) : [];
+    return { ...detail, ...(mockups.length ? { mockups } : {}), ...(partial || cut ? { error: 'partial' } : {}) };
   };
 
   const missionOfRow: BoardService['missionOfRow'] = async id => {

@@ -1,0 +1,73 @@
+/* « Ouvrir les maquettes » (docs/mockups/ledge-ouvrir-maquettes.html): the row shared by the session's « ▣ Maquettes » tab and the mission
+   card's Livrables (.mk-row, the mockup's .mr), the session list (.mk-list) and the preview tab (.mk-pv, the mockup's .pv-*). */
+
+.mk-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 6px 7px; border-radius: 7px; font-size: 12.5px; cursor: pointer; outline: none; }
+.mk-row:hover, .mk-row.on, .mk-row:focus-visible { background: var(--accent); }
+.mk-row:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }
+.mk-row.gone { opacity: .62; cursor: default; }
+.mk-row.gone .mk-nm { text-decoration: line-through; }
+/* Another machine's mockup (design-ux 20:02Z): a click does nothing, so no hand and no hover; only « Copier le chemin » is a button. */
+.mk-row.away { cursor: default; }
+.mk-row.away:hover { background: transparent; }
+.mk-ic { width: 30px; height: 24px; border-radius: 5px; border: 1px solid var(--border); display: grid; place-items: center; font: 600 8.5px var(--font-mono, ui-monospace, monospace); color: var(--muted-foreground); background: var(--card); }
+.mk-ic.png { background: linear-gradient(135deg, color-mix(in srgb, var(--info) 35%, var(--card)), var(--card)); }
+.mk-ic.canvas { border-style: dashed; }
+.mk-txt { display: flex; flex-direction: column; min-width: 0; }
+.mk-nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-mt { color: var(--muted-foreground); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-warn { color: var(--warning); }
+.mk-bad { color: var(--danger-text); }
+.mk-dim { color: var(--muted-foreground); }
+.mk-acts { display: none; gap: 4px; grid-column: 2 / -1; margin-top: 2px; }
+.mk-row:hover .mk-acts, .mk-row.on .mk-acts, .mk-row:focus-within .mk-acts, .mk-acts.always { display: flex; }
+.mk-acts button { font: inherit; font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); white-space: nowrap; cursor: pointer; }
+.mk-acts button:hover { background: var(--muted); }
+
+.mk-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+/* « ▣ Maquettes · {session} », the IDE's list tab (card 9). */
+.mk-tab { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.mk-h { font: 600 10.5px var(--font-mono, ui-monospace, monospace); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); padding: 8px 6px 4px; }
+.mk-h .mk-h-note { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.mk-all { align-self: flex-start; margin: 4px 6px; font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--foreground); cursor: pointer; }
+.mk-all:hover { background: var(--muted); }
+
+.mk-pv { flex: 1; min-height: 0; display: flex; flex-direction: column; height: 100%; }
+.mk-pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar); font-size: 12px; min-width: 0; }
+.mk-pv-bar .mk-nm { font-weight: 600; flex: 0 1 auto; }
+.mk-pv-bar .mk-mt { flex: 0 1 auto; min-width: 0; }
+.mk-pv-bar .mk-fill { flex: 1; }
+/* In a narrow group the name and its line shorten, never the controls (« Screenshots · n » was cut to « S »). */
+.mk-pv-bar .mk-nm, .mk-pv-bar .mk-mt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-pv-bar > button, .mk-pv-bar .mk-seg, .mk-nav { flex-shrink: 0; }
+.mk-pv-bar button { font: inherit; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); white-space: nowrap; cursor: pointer; }
+.mk-pv-bar button:hover { background: var(--muted); }
+.mk-pv-bar button.p { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.mk-pv-bar button:disabled { opacity: .45; cursor: default; }
+.mk-nav { display: inline-flex; gap: 2px; }
+.mk-nav button { padding: 1px 7px; color: var(--muted-foreground); }
+.mk-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.mk-pv-bar .mk-seg button { border: 0; border-radius: 0; background: transparent; }
+.mk-pv-bar .mk-seg button[aria-pressed="true"] { background: var(--accent); color: var(--foreground); }
+.mk-pv-view { flex: 1; min-height: 0; background: var(--well); display: flex; }
+.mk-pv-view iframe { flex: 1; border: 0; width: 100%; height: 100%; background: #fff; }
+.mk-pv-img { flex: 1; overflow: auto; padding: 12px; display: grid; place-items: start center; }
+.mk-pv-img img { max-width: 100%; border-radius: 6px; box-shadow: 0 2px 12px #0005; }
+.mk-pv-center { flex: 1; overflow: auto; display: grid; place-items: center; padding: 16px; }
+.mk-empty { max-width: 470px; padding: 16px 18px; border-radius: 10px; border: 1px dashed var(--border); background: var(--background); line-height: 1.55; font-size: 12.5px; }
+.mk-empty h4 { margin: 0 0 6px; font-size: 13.5px; }
+.mk-empty p { margin: 0 0 10px; color: var(--muted-foreground); }
+.mk-empty .mk-row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.mk-empty button { font: inherit; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--foreground); cursor: pointer; }
+.mk-empty button.p { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.mk-thumbs { display: flex; gap: 6px; margin: 4px 0 10px; flex-wrap: wrap; }
+.mk-thumbs img { width: 74px; height: 48px; object-fit: cover; border-radius: 5px; border: 1px solid var(--border); }
+
+.mk-grid { flex: 1; overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; align-content: start; }
+.mk-grid button { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); font: inherit; font-size: 11.5px; cursor: pointer; text-align: start; min-width: 0; }
+.mk-grid button:hover, .mk-grid button:focus-visible { background: var(--accent); }
+.mk-grid img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 5px; }
+.mk-grid span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-shot { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 12px; }
+.mk-shot img { max-width: 100%; max-height: 100%; justify-self: center; border-radius: 6px; box-shadow: 0 2px 12px #0005; }
+.mk-shot > button { font-size: 18px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); cursor: pointer; }
+.mk-shot-n { grid-column: 1 / -1; justify-self: center; color: var(--muted-foreground); font-size: 12px; }

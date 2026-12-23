@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod editor;
+mod folder;
 mod native;
 mod notch;
 mod popout;
@@ -357,6 +358,7 @@ fn main() {
             pty::pty_close,
             editor::editors_available,
             editor::open_in_editor,
+            folder::open_folder,
             voice::voice_status,
             voice::voice_probe,
             voice::voice_configure,

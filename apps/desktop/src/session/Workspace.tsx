@@ -10,6 +10,9 @@ import { Changes } from './Changes';
 import { clampTermWidth, type SessionPrefs, type SessionView } from './prefs';
 import { memoKey } from './memory';
 import { openShell, RightPanel, useShellIntro } from './RightPanel';
+import { useMachines } from '@ledge/fleet';
+import { MockupsList } from '../mockups/MockupsList';
+import { useSessionMockups } from '../mockups/useMockups';
 import { SessionPage, type PageApi, type SessionPageProps } from './SessionPage';
 import { subagentOf } from './exchanges';
 import { useThread } from './useThread';
@@ -28,7 +31,7 @@ export { FreeShellView } from './FreeShellView';
 /** ← / → on the panel's handle move it this much. */
 const TERM_STEP = 0.02;
 
-export interface WorkspaceProps extends Omit<SessionPageProps, 'items' | 'helper' | 'onShowKids' | 'onPanel' | 'split' | 'onSplit' | 'view' | 'onView' | 'files' | 'changes' | 'onAllChanges' | 'api' | 'onOpenShell'> {
+export interface WorkspaceProps extends Omit<SessionPageProps, 'items' | 'helper' | 'onShowKids' | 'onPanel' | 'split' | 'onSplit' | 'view' | 'onView' | 'files' | 'changes' | 'onAllChanges' | 'api' | 'onOpenShell' | 'mockupsCount'> {
   prefs: SessionPrefs; setPrefs(fn: (p: SessionPrefs) => SessionPrefs): void;
   /** « N sous-agents »: the sidebar tree unfolds this session and scrolls to it. */
   onRevealCurrent(): void;
@@ -96,6 +99,14 @@ export function Workspace({ client, prefs, setPrefs, onRevealCurrent, onShell, .
     if (!prefs.terminal) setPrefs(x => ({ ...x, terminal: true }));
   };
   // « Edit · tour 2 »: the page lights the action in the thread (it owns the thread).
+  // « ▣ Maquettes » (card 2): read when the session's daemon serves mockups, again as the agent writes files; no tab without any.
+  const machineId = p.session.machineId ?? 'local';
+  const machine = useMachines(client).find(m => m.id === machineId);
+  const mockupsOn = !!machine?.daemon?.mockups;
+  const mk = useSessionMockups(client, sid, mockupsOn && (panel || !!p.ide), files.length);
+  const mockups = mk.items.length > 0
+    ? { count: mk.items.length + mk.more, list: <MockupsList origin={{ kind: 'session', id: sid }} items={mk.items} more={mk.more} onAll={() => void mk.reload(true)} {...(machineId === 'local' ? {} : { machine: machine?.label ?? machineId })} /> }
+    : undefined;
   const api = useRef<PageApi | null>(null);
   const intro = useShellIntro(client, p.session);
   // OMP's « Ouvrir un shell »: a shell in the right panel, shown, and the keyboard in it; in the IDE, the bottom panel's.
@@ -116,10 +127,10 @@ export function Workspace({ client, prefs, setPrefs, onRevealCurrent, onShell, .
       <SessionPage key={key} {...p} items={items} helper={helper} onShowKids={showKids} onPanel={togglePanel}
         client={client} split={prefs.split} onSplit={v => setPrefs(x => ({ ...x, split: v }))} view={view} onView={onView} files={files}
         changes={{ shown: changesShown, listOpen: own.listOpen, closeList: () => setOwn({ listOpen: false }), step: stepFile }}
-        onAllChanges={onAllChanges} api={api} onOpenShell={onOpenShell} />
+        onAllChanges={onAllChanges} api={api} onOpenShell={onOpenShell} mockupsCount={mk.items.length + mk.more} />
       {panel && !maxed && <TermHandle label={t.session.panel.resize} width={prefs.termWidth} onWidth={v => setPrefs(x => ({ ...x, termWidth: v }))} />}
       {panel && (
-        <RightPanel client={client} session={p.session} changes={changes} count={loaded ? files.length : null}
+        <RightPanel client={client} session={p.session} changes={changes} count={loaded ? files.length : null} mockups={mockups}
           maxed={maxed} onMax={() => setMaxed(m => !m)} onClose={() => setPrefs(x => ({ ...x, terminal: false }))} />
       )}
     </div>

@@ -57,8 +57,8 @@ describe('Desktop Tauri config', () => {
     expect(commands).toContain('take_open_target');
     expect(readFileSync(resolve(root, 'src-tauri/Cargo.toml'), 'utf8')).toMatch(/^tauri-plugin-single-instance = "2"$/m);
   });
-  it('reaches only the daemon and the fonts, shows the profile photo kept as a data URL (#50) and the images fetched from the daemon as object URLs, and updates from its own manifest, signed with our key', () => {
-    expect(conf.app.security.csp).toBe("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:47831");
+  it('reaches only the daemon and the fonts, shows the profile photo kept as a data URL (#50), the images fetched from the daemon as object URLs and the mockups the daemon serves (frame and image), and updates from its own manifest, signed with our key', () => {
+    expect(conf.app.security.csp).toBe("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: http://127.0.0.1:47831; frame-src http://127.0.0.1:47831; connect-src ipc: http://ipc.localhost ws://127.0.0.1:47831 http://127.0.0.1:47831");
     expect(Buffer.from(conf.plugins.updater.pubkey, 'base64').toString()).toMatch(/^untrusted comment: minisign public key: 6982B7E556B60844\n/);
     expect(conf.plugins.updater.endpoints).toEqual(['https://github.com/kl-ledge/ledge/releases/latest/download/latest-desktop.json']);
     expect(conf.plugins.updater.windows.installMode).toBe('passive');

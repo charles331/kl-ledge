@@ -7,7 +7,7 @@ use std::sync::Mutex;
 /// The WSL distribution's name, once WSL gave one: it does not change while Ledge runs. A failed read is retried next time.
 static DISTRO: Mutex<Option<String>> = Mutex::new(None);
 
-fn distro() -> String {
+pub(crate) fn distro() -> String {
     if let Some(d) = DISTRO.lock().unwrap().clone() {
         return d;
     }

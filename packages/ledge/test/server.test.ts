@@ -331,6 +331,27 @@ describe('server', () => {
     c.close();
   });
 
+  it('lists a session’s project mockups and serves each on its keyed URL, nothing else over HTTP', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-mk-'));
+    mkdirSync(join(root, 'docs', 'mockups'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'mockups', 'ledge-x.html'), '<p>x</p>');
+    writeFileSync(join(root, 'docs', 'mockups', 'ledge-x-s1.png'), 'png');
+    store.upsert(mk('a', { cwd: root }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'mockups.list', requestId: 'mk-1', id: 'a' });
+    const l = await c.next('mockups.listing');
+    expect(l).toMatchObject({ requestId: 'mk-1', id: 'a', more: 0, items: [{ name: 'ledge-x.html', source: 'project', kind: 'html', shots: [{ name: 'ledge-x-s1.png' }] }] });
+    const url = l.items[0]!.url!;
+    expect(url.startsWith(`http://127.0.0.1:${srv.port}/mockup/`)).toBe(true);
+    const page = await fetch(url);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toBe('<p>x</p>');
+    expect((await fetch(`http://127.0.0.1:${srv.port}/`)).status).toBe(401);
+    c.send({ type: 'mockups.list', requestId: 'mk-2', id: 'nobody' });
+    expect(await c.next('mockups.listing')).toMatchObject({ requestId: 'mk-2', items: [], more: 0, error: 'unknown session' });
+    c.close();
+  });
+
   it('a hook from an archived hook_only session brings it back', async () => {
     store.upsert(mk('h', { source: 'hook_only', tmuxSession: null, archivedAt: T0 }));
     const c = await connect({ port: srv.port }); await c.next('snapshot');
@@ -2651,7 +2672,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, openrigSpecs: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, mockups: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, openrigSpecs: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);

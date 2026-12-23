@@ -14,6 +14,8 @@ export type AgentLink = { state: 'attached' | 'reconnecting' | 'off'; attempt: n
 export const agentTabId = (sessionId: string): string => `${sessionId}#agent`;
 /** The right panel's first tab, « ± Modifications »: fixed, never closed, and where the panel opens while it has no shell. */
 export const changesTabId = (sessionId: string): string => `${sessionId}#changes`;
+/** The right panel's « ▣ Maquettes » tab (ouvrir les maquettes, card 2), fixed after « ± Modifications » when the session has mockups. */
+export const mockupsTabId = (sessionId: string): string => `${sessionId}#mockups`;
 /** A shell of the bottom panel: it belongs to no session. */
 /** 32 hexadecimal characters from the system's random source. */
 const newNonce = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -95,7 +97,7 @@ export class TermStore {
   select(sessionId: string, tabId: string): void {
     const e = this.entry(sessionId);
     const tab = e.tabs.find(t => t.id === tabId);
-    if (!tab && tabId !== changesTabId(sessionId)) return;
+    if (!tab && tabId !== changesTabId(sessionId) && tabId !== mockupsTabId(sessionId)) return;
     e.active = tabId;
     if (tab?.status === 'idle') this.start(sessionId, tab);
     this.emit();

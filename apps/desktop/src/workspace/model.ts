@@ -12,9 +12,9 @@
  * Every function returns a new state, or the same object when nothing changed.
  */
 
-export type TabKind = 'session' | 'seat' | 'changes' | 'terminal' | 'pr' | 'rig' | 'openrig' | 'atelier' | 'settings' | 'routine';
+export type TabKind = 'session' | 'seat' | 'changes' | 'terminal' | 'pr' | 'rig' | 'openrig' | 'atelier' | 'settings' | 'routine' | 'mockup' | 'mockups';
 /** Every tab kind, as the Ledge guide (docs/guides/ledge-guide.md) describes the screens: a Record, so a new kind fails to compile until it is listed. */
-const TAB_KIND: Record<TabKind, true> = { session: true, seat: true, changes: true, terminal: true, pr: true, rig: true, openrig: true, atelier: true, settings: true, routine: true };
+const TAB_KIND: Record<TabKind, true> = { session: true, seat: true, changes: true, terminal: true, pr: true, rig: true, openrig: true, atelier: true, settings: true, routine: true, mockup: true, mockups: true };
 export const TAB_KINDS = Object.keys(TAB_KIND) as TabKind[];
 export type View = 'thread' | 'terminal' | 'role';
 export interface Tab { kind: TabKind; ref: string; /** session and seat tabs: the view in front. */ view?: View }
@@ -40,11 +40,13 @@ const isAgent = (t: Tab | undefined): boolean => !!t && (t.kind === 'session' ||
 /** The session a tab is about: an agent tab, its changes, its attached terminal (`terminal:agent:<id>`). */
 export function sessionOf(t: Tab | undefined): string | null {
   if (!t) return null;
-  if (isAgent(t) || t.kind === 'changes') return t.ref;
+  if (isAgent(t) || t.kind === 'changes' || t.kind === 'mockups') return t.ref;
   if (t.kind === 'terminal' && t.ref.startsWith('agent:')) return t.ref.slice(6);
   return null;
 }
 export const changesTab = (session: string): Tab => ({ kind: 'changes', ref: session });
+/** A session's « ▣ Maquettes » list in the IDE (ouvrir les maquettes, design-ux 19:42Z): beside it, in a linked group, as its Changes. */
+export const mockupsTab = (session: string): Tab => ({ kind: 'mockups', ref: session });
 export const agentTerminalTab = (session: string): Tab => ({ kind: 'terminal', ref: `agent:${session}` });
 
 export function empty(): Workspace {
@@ -226,11 +228,11 @@ export function closeOthers(w: Workspace, key: string): Workspace {
 
 /** The colour of the linked group whose front tab is the Changes of the session `key` names, null when there is none:
  *  what lights the « +N −N » of a session tab. */
-export function changesBeside(w: Workspace, key: string): Link | null {
+export function changesBeside(w: Workspace, key: string, kind: 'changes' | 'mockups' = 'changes'): Link | null {
   const hit = find(w, key);
   const session = sessionOf(hit?.group.tabs[hit.index]);
   if (!session) return null;
-  const want = keyOf(changesTab(session));
+  const want = keyOf(kind === 'mockups' ? mockupsTab(session) : changesTab(session));
   const peer = w.groups.find(g => g.link && g.tabs[g.active] && keyOf(g.tabs[g.active]!) === want);
   return peer?.link ?? null;
 }
@@ -492,7 +494,7 @@ export function setLink(w: Workspace, groupId: string, link: Link | null): Works
 
 /** « +N −N » of a session tab: its Changes (or its attached terminal) beside it, in a group of the same colour. The
  *  group is linked first if it was not (the colour no other group uses, violet when both are taken). */
-export function beside(w: Workspace, groupId: string, kind: 'changes' | 'terminal', session: string, opts: OpenOptions = {}): Workspace {
+export function beside(w: Workspace, groupId: string, kind: 'changes' | 'terminal' | 'mockups', session: string, opts: OpenOptions = {}): Workspace {
   let g = groupById(w, groupId);
   if (!g) return w;
   let out = w;
@@ -501,7 +503,7 @@ export function beside(w: Workspace, groupId: string, kind: 'changes' | 'termina
     g = { ...g, link: LINKS.find(l => !used.has(l)) ?? 'violet' };
     out = replaceGroup(out, g);
   }
-  const want = kind === 'changes' ? changesTab(session) : agentTerminalTab(session);
+  const want = kind === 'changes' ? changesTab(session) : kind === 'mockups' ? mockupsTab(session) : agentTerminalTab(session);
   const hit = find(out, keyOf(want));
   if (hit && hit.group.link === g.link) return { ...activate(out, hit.group.id, hit.index), focus: g.id };
   if (hit) out = close(out, keyOf(want));

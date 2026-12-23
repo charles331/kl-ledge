@@ -2371,6 +2371,7 @@ export const fr = {
         nobody: 'personne n’y travaille', waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
         acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite', waiting: 'en attente', silent: 'sans activité', ended: 'terminé' },
         details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
+        mockups: (n: number) => `${n} ${n > 1 ? 'maquettes' : 'maquette'}`, mockupsTitle: 'Maquettes',
         drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
         tabs: { activity: 'Activité', deliverables: 'Livrables', request: 'Demande' }, tabsLabel: 'Détails',
         lead: (who: string) => `Responsable · ${who}`, looseBy: (who: string) => `Sans mission · créée par ${who}`,
@@ -2771,5 +2772,34 @@ export const fr = {
     },
     // A failed run's reason built from its `field` (mockup T.failNoDir, T.failNoTool), so it reads in the screen's language.
     why: { cwd: (dir: string) => `dossier introuvable : ${dir}`, tool: (tool: string) => `outil absent : ${tool}`, timeout: 'pas tapée en 30 min (session occupée)' },
+  },
+  /** « Ouvrir les maquettes » (docs/mockups/ledge-ouvrir-maquettes.html, A everywhere; card 7, and design-ux's answers of 19:33Z for the
+   *  preview's « Page | Captures » and its « Introuvable »). No personal turn: the same words in a session and in Missions. */
+  mockups: {
+    tab: 'Maquettes',
+    listTitle: (session: string) => `▣ Maquettes · ${session}`, pill: (n: number) => `Maquettes : ${n} · à côté, dans un groupe lié`,
+    fromSession: 'De cette session', fromProject: 'Du projet · docs/mockups/', recent: 'les plus récentes', seeAll: 'Voir toutes',
+    source: { session: 'écrite dans cette session', project: 'du projet', evidence: (seat: string) => `preuve de ${seat}` },
+    kind: { html: 'HTML', png: 'PNG', canvas: 'TOILE' },
+    browser: 'Navigateur', copy: 'Copier le chemin', openBrowser: 'Ouvrir dans le navigateur',
+    copied: (p: string) => `Chemin copié : ${p}`,
+    shots: (n: number) => (n === 1 ? '1 capture' : `${n} captures`),
+    page: 'Page', shotsTab: (n: number) => `Captures · ${n}`, shotOf: (i: number, n: number) => `${i} / ${n}`,
+    prevMockup: 'Maquette précédente', nextMockup: 'Maquette suivante', prevShot: 'Capture précédente', nextShot: 'Capture suivante',
+    notAlone: 'ne s’ouvre pas seule',
+    canvasTitle: 'Cette toile ne s’ouvre pas seule',
+    canvasBody: 'Elle a besoin de son lecteur, support.js, qui n’est pas dans le dépôt. Ledge ne peut pas l’afficher.',
+    canvasShots: (n: number) => (n === 1 ? '1 capture à côté d’elle :' : `${n} captures à côté d’elle :`),
+    seeShots: 'Voir les captures', openFolder: 'Ouvrir le dossier', openExport: 'Ouvrir l’export', exportNext: 'Un export HTML est à côté d’elle.',
+    folderFailed: (reason: string) => `Le dossier n’a pas pu s’ouvrir : ${reason}`,
+    missing: 'Introuvable', missingWhy: 'déplacée ou supprimée',
+    on: (machine: string) => `sur ${machine}`, elsewhere: (machine: string) => `Elle est sur ${machine} : Ledge ne peut pas l’afficher ici.`,
+    goneTitle: 'Introuvable', goneBody: 'Cette maquette a été déplacée ou supprimée.',
+    browserFailed: (reason: string) => `Le navigateur n’a pas pu s’ouvrir : ${reason}`,
+    windowsSilent: 'Windows ne répond pas.',
+    when: {
+      now: 'à l’instant', minutes: (n: number) => `il y a ${n} min`,
+      today: (time: string) => `aujourd’hui, ${time}`, yesterday: (time: string) => `hier, ${time}`, day: (day: string, time: string) => `${day}, ${time}`
+    }
   }
 };

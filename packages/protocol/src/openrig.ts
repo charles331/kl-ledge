@@ -1,3 +1,4 @@
+import { MockupSchema, MOCKUPS_MAX } from './mockups.js';
 import { z } from 'zod';
 import { EffortSchema, ModelIdSchema } from './models.js';
 
@@ -750,7 +751,9 @@ export const BoardCardSchema = z.object({
   denied: BoardDeniedSchema.optional(),
   /** The card's latest piece of news the person has not seen: one that came after they last opened the card (`openrig.card`). Absent
    *  when every one was seen, and from an older daemon. `id` is the news row's. */
-  news: z.object({ id: z.string(), by: z.string(), title: z.string().max(300), at: z.string() }).optional().catch(undefined)
+  news: z.object({ id: z.string(), by: z.string(), title: z.string().max(300), at: z.string() }).optional().catch(undefined),
+  /** « ▣ n » (ouvrir les maquettes, 2A): the distinct mockup paths the card's rows give as evidence, missing ones too. Absent at 0. */
+  mockups: z.number().int().positive().optional().catch(undefined)
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 
@@ -869,6 +872,8 @@ export const OpenRigCardDetailSchema = z.object({
   /** The person's « Vu » on the card's news (`openrig.newsSeen`, or the phone's), read from OpenRig's journals: one entry per gesture, with
    *  the news it closed, oldest first. Absent from an older daemon and when there is none. */
   seen: z.array(z.object({ at: z.string(), ids: z.array(z.string()) })).optional(),
+  /** The mockups the card's rows give as evidence (2A, first in Deliverables), in their order; their proofs stay in `proofs`. Absent when none. */
+  mockups: z.array(MockupSchema).max(MOCKUPS_MAX).optional().catch(undefined),
   error: z.string().optional()
 });
 

@@ -2199,3 +2199,75 @@ describe('suivi des demandes on the cards (docs/mockups/ledge-suivi-demandes.htm
     expect(within(its).getByRole('button', { name: 'Réveiller pilot-lead' })).toBeTruthy();
   });
 });
+
+describe('Missions › the mission card’s mockups (ouvrir les maquettes, card 3 · A)', () => {
+  const caps = { version: '0.90.0', install: 'npm', systemd: true, openrigBoard: true, openrigTasks: true, mockups: true };
+  const HTML = { path: '/w/ledge/docs/mockups/ledge-export-historique.html', name: 'ledge-export-historique.html', kind: 'html', source: 'evidence', seat: 'design-ux@ledge-dev', ref: 'docs/mockups/ledge-export-historique.html', url: 'http://127.0.0.1:47831/mockup/k/ledge-export-historique.html', at: ago(12) };
+  const GONE = { path: 'docs/mockups/vieille.html', name: 'vieille.html', kind: 'html', source: 'evidence', seat: 'design-ux@ledge-dev', ref: 'docs/mockups/vieille.html', missing: true };
+  const C = card('mk', { title: 'Exporter l’historique', mockups: 2 });
+  function show(o: { daemon?: object; openMockup?: ReturnType<typeof vi.fn> } = {}) {
+    const f = fake(), openMockup = o.openMockup ?? vi.fn();
+    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine({ daemon: o.daemon ?? caps })]} machine="local" section="missions"
+      sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} answer={vi.fn() as never} openMockup={openMockup as never} /></LangProvider>);
+    f.board([C]);
+    const detail = (d: Record<string, unknown>) => f.emit({ type: 'openrig.cardDetail', requestId: f.last('openrig.card')!.requestId, machineId: 'local', id: 'mk', thread: [], history: [], proofs: [], ...d } as ServerMessage);
+    return { f, openMockup, detail };
+  }
+  const panel = () => screen.getByRole('complementary');
+  const PROOFS = [{ kind: 'branch', label: 'docs/export-historique', ref: 'branch:docs/export-historique' }, { kind: 'evidence', label: HTML.ref, ref: HTML.ref }, { kind: 'evidence', label: GONE.ref, ref: GONE.ref }, { kind: 'evidence', label: 'docs/rapport.md', ref: 'docs/rapport.md' }];
+
+  it('« ▣ 2 » on the card opens its panel on Livrables, where the mockups come first and leave « Preuve »', async () => {
+    const m = show();
+    const badge = within(cardOf('Exporter l’historique')).getByRole('button', { name: '2 maquettes' });
+    expect(badge).toHaveTextContent('▣ 2');
+    await userEvent.click(badge);
+    m.detail({ proofs: PROOFS, mockups: [HTML, GONE] });
+    expect(within(panel()).getByRole('tab', { name: 'Livrables' })).toHaveAttribute('aria-selected', 'true');
+    const page = within(panel()).getByRole('tabpanel');
+    expect(within(page).getAllByRole('heading').map(h => h.textContent)).toEqual(['Maquettes', 'Branche', 'Preuve']);
+    const mk = within(page).getByRole('region', { name: 'Maquettes' });
+    expect(mk).toHaveTextContent('ledge-export-historique.html');
+    expect(mk).toHaveTextContent('vieille.html');
+    expect([...page.querySelectorAll('.orb-out')].map(e => e.textContent)).toEqual(['docs/export-historique', 'docs/rapport.md']);
+  });
+  it('a click on a mockup opens it in its preview, with the card’s list for ‹ ›', async () => {
+    const m = show();
+    await userEvent.click(hitOf('Exporter l’historique'));
+    m.detail({ proofs: PROOFS, mockups: [HTML, GONE] });
+    await userEvent.click(within(panel()).getByRole('tab', { name: 'Livrables' }));
+    await userEvent.click(within(within(panel()).getByRole('region', { name: 'Maquettes' })).getAllByRole('button', { name: /ledge-export-historique\.html/ })[0]!);
+    expect(m.openMockup).toHaveBeenCalledWith('mk', expect.objectContaining({ name: 'ledge-export-historique.html' }), [expect.objectContaining({ name: 'ledge-export-historique.html' }), expect.objectContaining({ name: 'vieille.html' })]);
+  });
+  it('a daemon without `mockups`: no « ▣ », and Livrables as before', async () => {
+    const m = show({ daemon: { ...caps, mockups: undefined } });
+    expect(within(cardOf('Exporter l’historique')).queryByRole('button', { name: /maquette/ })).toBeNull();
+    await userEvent.click(hitOf('Exporter l’historique'));
+    m.detail({ proofs: PROOFS, mockups: [HTML] });
+    await userEvent.click(within(panel()).getByRole('tab', { name: 'Livrables' }));
+    const page = within(panel()).getByRole('tabpanel');
+    expect(within(page).getAllByRole('heading').map(h => h.textContent)).toEqual(['Branche', 'Preuve']);
+    expect(page.querySelectorAll('.orb-out')).toHaveLength(4);
+  });
+  it('a card of another machine: its mockups say « sur {machine} » and open nothing (design-ux, 20:02Z)', async () => {
+    const f = fake(), openMockup = vi.fn();
+    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine({ id: 'pc', label: 'PC du bureau', daemon: caps })]} machine="pc" section="missions"
+      sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} answer={vi.fn() as never} openMockup={openMockup as never} /></LangProvider>);
+    f.emit({ type: 'openrig.boardChanged', requestId: f.last('openrig.board')!.requestId, machineId: 'pc', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: new Date().toISOString() },
+      coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 0 }, missions: [], cards: [C] } as ServerMessage);
+    await userEvent.click(hitOf('Exporter l’historique'));
+    const { url: _u, ...far } = HTML;
+    f.emit({ type: 'openrig.cardDetail', requestId: f.last('openrig.card')!.requestId, machineId: 'pc', id: 'mk', thread: [], history: [], proofs: [], mockups: [far] } as ServerMessage);
+    await userEvent.click(within(panel()).getByRole('tab', { name: 'Livrables' }));
+    const mk = within(panel()).getByRole('region', { name: 'Maquettes' });
+    expect(mk).toHaveTextContent('sur PC du bureau');
+    for (const b of within(mk).queryAllByRole('button', { name: /ledge-export-historique\.html/ })) await userEvent.click(b);
+    expect(openMockup).not.toHaveBeenCalled();
+  });
+  it('a card with no mockups has no « ▣ »', () => {
+    const f = fake();
+    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine({ daemon: caps })]} machine="local" section="missions"
+      sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} answer={vi.fn() as never} /></LangProvider>);
+    f.board([card('n0', { title: 'Sans maquette' })]);
+    expect(cardOf('Sans maquette').querySelector('.kc-mk')).toBeNull();
+  });
+});

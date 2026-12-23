@@ -123,6 +123,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   peer?: { name: string; hostname: string; machines?: PeerStatus[] };
   /** #162: the Missions board `openrig.board` answers (give `daemon.openrigBoard` too, or the fleet answers « outdated »), each card's
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
+  /** Ouvrir les maquettes: what `mockups.list` answers for a session (give `daemon.mockups` too); undefined, nothing answers. */
+  mockups?: (ask: { id: string; all?: true }) => { items: unknown[]; more: number };
   board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; /** A gesture that takes this long. */ delayMs?: number; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup' | 'attach', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
@@ -161,6 +163,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
       let msg: ClientMessage;
       try { msg = JSON.parse(String(m)); } catch { return; }
       received.push(msg);
+      if (msg.type === 'mockups.list' && extras.mockups) ws.send(JSON.stringify({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, ...extras.mockups(msg) }));
       if (msg.type === 'agents.status' && extras.agents) ws.send(JSON.stringify({ type: 'agents.listing', requestId: msg.requestId, agents: extras.agents.status }));
       if (msg.type === 'agents.install' && extras.agents) {
         const end = extras.agents.install?.(msg.tool) ?? { ok: true, code: 0 };

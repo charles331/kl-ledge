@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { labelledName, type Session } from '@ledge/protocol';
 import type { Messages } from '../i18n/messages';
+import { parseMockupRef } from '../mockups/model';
 import { parseRigRef, sessionOf, type Tab } from '../workspace/model';
 
 /** What a tab's content is: given by Shell (SessionPlace with tabNav, Atelier, SettingsPlace, OpenRigView). */
@@ -16,6 +17,7 @@ export function tabTitle(t: Tab, ctx: { session(id: string): Session | undefined
     case 'openrig': return ctx.t.ide.openrigTitle(ctx.machine?.(t.ref) ?? t.ref);
     case 'rig': { const r = parseRigRef(t.ref); return r ? ctx.t.ide.rigTab.title(r.rig, r.machine === 'local' ? undefined : ctx.machine?.(r.machine) ?? r.machine) : t.ref; }
     case 'changes': return ctx.t.ide.changesTitle(ctx.session(t.ref)?.name ?? t.ref);
+    case 'mockups': return ctx.t.mockups.listTitle(ctx.session(t.ref)?.name ?? t.ref);
     case 'terminal': {
       // A bottom-panel shell's: « >_ WSL 1 » (the store's title, its id once closed).
       if (t.ref.startsWith('shell:')) return ctx.t.ide.panel.shellTitle(ctx.shell?.(t.ref) ?? t.ref);
@@ -24,6 +26,8 @@ export function tabTitle(t: Tab, ctx: { session(id: string): Session | undefined
     }
     case 'pr': return ctx.pr?.(t.ref) ?? t.ref;
     case 'routine': return t.ref === 'new' ? ctx.t.routines.newTitle : ctx.routine?.(t.ref) ?? t.ref;
+    // « ▣ ledge-export-historique.html » (card 4): the mockup's file name.
+    case 'mockup': { const p = parseMockupRef(t.ref)?.path; return p ? `▣ ${p.slice(p.lastIndexOf('/') + 1)}` : t.ref; }
     default: return t.ref;
   }
 }

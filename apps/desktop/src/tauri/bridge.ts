@@ -213,6 +213,29 @@ export function openUrl(url: string): void {
   window.open(url, '_blank', 'noopener');
 }
 
+/** `openUrl` that says how it went (ouvrir les maquettes, card 6's toast): null once the browser was asked, else Windows' reason.
+ *  Out of Tauri (tests, `vite dev`), `window.__ledgeOpenUrl` answers when a test set it. */
+export async function openUrlChecked(url: string): Promise<string | null> {
+  if (!/^https?:\/\//i.test(url)) return 'not a web url';
+  if (!isTauri()) {
+    const fake = (window as unknown as { __ledgeOpenUrl?: (url: string) => string | null }).__ledgeOpenUrl;
+    if (fake) return fake(url);
+    window.open(url, '_blank', 'noopener');
+    return null;
+  }
+  return invoke('open_url', { url }).then(() => null, (e: unknown) => (typeof e === 'string' && e ? e : 'failed'));
+}
+
+/** Opens a WSL folder in the Windows Explorer (« Ouvrir le dossier », card 5): null once it started, else `path`, `distro` or
+ *  `spawn`. Out of Tauri, `window.__ledgeOpenFolder` answers when a test set it, else `spawn`. */
+export async function openFolder(path: string): Promise<string | null> {
+  if (!isTauri()) {
+    const fake = (window as unknown as { __ledgeOpenFolder?: (path: string) => string | null }).__ledgeOpenFolder;
+    return fake ? fake(path) : 'spawn';
+  }
+  return invoke('open_folder', { path }).then(() => null, (e: unknown) => (typeof e === 'string' && e ? e : 'spawn'));
+}
+
 /** Whether Ledge launches at Windows login. `null` when it is not offered (browser, `tauri dev`). */
 export async function getAutostart(): Promise<boolean | null> {
   if (!isTauri()) return null;

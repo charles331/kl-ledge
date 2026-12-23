@@ -9,7 +9,7 @@ import { machineOf } from '../nav/agents';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
 import { tildeHome } from '../term/home';
-import { changesTabId, type Tab, type TermStore } from '../term/store';
+import { changesTabId, mockupsTabId, type Tab, type TermStore } from '../term/store';
 import { useTerms } from '../term/useTerms';
 import { Banner } from './AgentView';
 import { useTabPlace } from '../workspace/tabPlace';
@@ -18,6 +18,8 @@ export type RightPanelProps = {
   client: DaemonClient; session: Session;
   /** The « ± Modifications » tab's content (Changes, in its narrow layout) and its count (null: the thread is not there yet). */
   changes: ReactNode; count: number | null;
+  /** The « ▣ Maquettes » tab's list and its count (ouvrir les maquettes, card 2): absent when the session has none, so no tab. */
+  mockups?: { list: ReactNode; count: number };
   maxed: boolean; onMax(): void; onClose(): void;
 };
 
@@ -107,7 +109,8 @@ export function RightPanel(p: RightPanelProps): JSX.Element {
     : shell?.status === 'ended'
       ? <Banner action={<Button variant="outline" size="sm" onClick={() => starting(shell.id, () => store.reopen(sid, shell.id))}>{tt.reopen}</Button>}>{shell.end?.lost ? tt.shellLost : shell.end?.code == null ? tt.shellEndedNoCode : tt.shellEnded(shell.end.code)}</Banner>
       : null;
-  const changesOn = active === changesTabId(sid) || !shell;
+  const mockupsOn = !!p.mockups && active === mockupsTabId(sid);
+  const changesOn = !mockupsOn && (active === changesTabId(sid) || !shell);
 
   return (
     <section className="right-panel" role="region" aria-label={tp.label}>
@@ -118,6 +121,13 @@ export function RightPanel(p: RightPanelProps): JSX.Element {
               <Icon d={SHELL_ICONS.diff} size={12} /><span>{t.session.views.changes}</span>{p.count !== null && <span className="tab-count mono">{p.count}</span>}
             </button>
           </div>
+          {p.mockups && (
+            <div className={cls('term-tab', mockupsOn && 'current')}>
+              <button type="button" role="tab" aria-selected={mockupsOn} onClick={() => store.select(sid, mockupsTabId(sid))}>
+                <span aria-hidden="true">▣</span><span>{t.mockups.tab}</span><span className="tab-count mono">{p.mockups.count}</span>
+              </button>
+            </div>
+          )}
           {tabs.map(x => (
             <div key={x.id} className={cls('term-tab', x.id === active && 'current')}>
               <button type="button" role="tab" aria-selected={x.id === active} onClick={() => select(x.id)}>
@@ -129,13 +139,13 @@ export function RightPanel(p: RightPanelProps): JSX.Element {
           <button type="button" className="term-add" aria-label={tt.addShell} title={tt.addShell} onClick={addShell}><Icon d={ICONS.plus.d} size={13} /></button>
         </div>
         <span className="spacer" />
-        {!changesOn && <span className="term-chip mono">{shell.remote ? tt.remote(host) : tt.local}</span>}
+        {!changesOn && !mockupsOn && shell && <span className="term-chip mono">{shell.remote ? tt.remote(host) : tt.local}</span>}
         <Button variant="ghost" size="icon" className="term-icon" onClick={p.onMax} aria-label={p.maxed ? tp.unmax : tp.max} title={p.maxed ? tp.unmax : tp.max}>
           <Icon d={p.maxed ? SHELL_ICONS.collapse : ICONS.expand.d} size={14} />
         </Button>
         <Button variant="ghost" size="icon" className="term-icon" onClick={p.onClose} aria-label={t.top.panelHide} title={t.top.panelHideTitle}><Icon d={ICONS.close.d} size={14} /></Button>
       </div>
-      {changesOn ? <div className="panel-changes">{p.changes}</div> : (
+      {mockupsOn ? <div className="panel-changes">{p.mockups!.list}</div> : changesOn || !shell ? <div className="panel-changes">{p.changes}</div> : (
         <>
           {banner}
           {/* Keyed: leaving the screen drops its div, and the xterm moved into it with it (the store keeps the xterm). */}

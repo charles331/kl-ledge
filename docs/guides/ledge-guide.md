@@ -240,6 +240,18 @@ Les fichiers modifiés par une session, avec un diff par fichier. On l'ouvre par
 
 Y renvoyer l'utilisateur pour lire ce qu'un agent a modifié.
 
+#### Maquettes (`mockups`)
+
+Les maquettes d'une session : d'abord les fichiers `.html` et `.png` qu'elle a écrits sous un `docs/mockups/`, puis les plus récentes du dossier `docs/mockups/` de son projet (« Voir toutes »). Les captures d'une maquette sont regroupées sous elle. On l'ouvre par le `▣ n` de la barre du bas de la session, qui n'apparaît que s'il y a des maquettes ; il s'ouvre à côté, dans un groupe lié. Hors de l'IDE, la même liste est l'onglet « ▣ Maquettes » du panneau de droite.
+
+Y renvoyer l'utilisateur pour retrouver une maquette sans la chercher.
+
+#### Aperçu d'une maquette (`mockup`)
+
+Une maquette en page vivante, servie par le daemon sur 127.0.0.1 : ‹ › passe à la maquette suivante de la liste, « Page | Captures » montre ses captures, « Ouvrir dans le navigateur » l'ouvre dans le navigateur de Windows. Une toile `.dc.html` ne s'ouvre pas seule (son lecteur `support.js` n'est dans aucun dépôt) : l'aperçu le dit et propose son export, ses captures ou son dossier. On l'ouvre d'un clic sur une maquette, dans une session ou dans les Livrables d'une carte de mission.
+
+Y renvoyer l'utilisateur pour consulter une maquette sans demander à un agent de l'ouvrir dans Chrome.
+
 #### Terminal (`terminal`)
 
 Un terminal en onglet : celui d'un agent (attaché, on peut y taper), la capture d'un siège (lecture seule) ou un shell. Le « + ▾ » du panneau du bas ouvre un shell : WSL, PowerShell, l'invite de commandes, Git Bash, Ledge (les CLI `ledge` et `rig`) ou SSH vers une machine. Un terminal se glisse du panneau du bas vers un groupe, ou hors de la fenêtre, et revient en le déposant sur le panneau du bas.

@@ -4,7 +4,7 @@ import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, q
 import type { TokenSource } from './token';
 import type { FleetFollowedSession, FleetForgeStatus, FleetPullRequest } from './forge';
 import { applyRoutineChange, fleetRoutines, type RoutineAsk, type RoutineFailure } from './routines';
-import { qualifyRemote, seenClones, unqualifyRemote, withFoundClones } from '@ledge/protocol';
+import { qualifyRemote, seenClones, unqualifyRemote, withFoundClones, withoutUrls } from '@ledge/protocol';
 import type { RemoteProjects } from './machines';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
@@ -109,6 +109,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   const modelLists = new Map<string, { machine: string; tool: Tool }>();
   /** `session.commands` requestId -> the machine asked and the session's qualified id, so only its listing answers it (a drop or a refusal answers « offline » or « outdated »). */
   const commandLists = new Map<string, { machine: string; id: string }>();
+  /** `mockups.list` requestId -> the machine asked and the session's qualified id, as `commandLists`. */
+  const mockupLists = new Map<string, { machine: string; id: string }>();
   type RigKind = 'status' | 'act' | 'specs' | 'launch' | 'seats' | 'roles' | 'role' | 'roleFile' | 'roleDuplicate' | 'roleWrite' | 'asks' | 'answer' | 'goals' | 'goalSend' | 'goalReply' | 'missions' | 'row' | 'graph' | 'snapshots' | 'permissions' | 'queue' | 'ping'
     | 'board' | 'card' | 'newsSeen' | 'resultSeen' | 'personClass' | 'request' | 'unblock' | 'note' | 'attach' | 'gateSetup' | 'archive' | 'archiveAfter' | 'infra' | 'log' | 'specList' | 'specDetail' | 'specValidate' | 'specSearch' | 'specDuplicate' | 'specRemove' | 'seat' | 'seatRead' | 'map' | 'update' | 'updateAct';
   type RigAsk = { machine: string; kind: RigKind; cardId?: string; roleId?: string; path?: string; qitemId?: string; goalId?: string; replyId?: string; qitem?: string; rig?: string };
@@ -226,6 +228,10 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   /** Each pending session.commands of `machine` is answered empty with `error`: 'offline' when it dropped, 'outdated' when its daemon does not know session.commands. */
   const answerFailedCommands = (machine: string, error: 'offline' | 'outdated') => {
     for (const [requestId, l] of commandLists) if (l.machine === machine) { commandLists.delete(requestId); emit({ type: 'session.commands.listing', requestId, id: l.id, commands: [], error }); }
+  };
+  /** Each pending mockups.list of `machine` is answered empty with `error`, as `answerFailedCommands`. */
+  const answerFailedMockups = (machine: string, error: 'offline' | 'outdated') => {
+    for (const [requestId, l] of mockupLists) if (l.machine === machine) { mockupLists.delete(requestId); emit({ type: 'mockups.listing', requestId, id: l.id, items: [], more: 0, error }); }
   };
   let source: 'daemon' | 'local' = 'local';
   /** The local daemon's projects (build spec §5); the last ones stay while it is down. */
@@ -531,6 +537,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       || m.type === 'openrig.seatAnswer' || m.type === 'openrig.mapState' || m.type === 'openrig.updateState') {
       // An answer goes out once, from the machine asked; a state that follows an action goes out from any machine.
       if (m.requestId !== undefined) { if (rigAsks.get(m.requestId)?.machine !== machine) return; rigAsks.delete(m.requestId); }
+      // A card's mockups from another machine keep their paths, not their URLs.
+      if (m.type === 'openrig.cardDetail' && m.mockups && machine !== LOCAL_MACHINE.id) { emit({ ...m, mockups: m.mockups.map(withoutUrls), machineId: machine }); return; }
       emit({ ...m, machineId: machine }); return;
     }
     if (m.type === 'openrig.updateChanged') { emit({ ...m, machineId: machine }); return; }
@@ -600,6 +608,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       return;
     }
     if (m.type === 'models.listing') { if (modelLists.get(m.requestId)?.machine === machine) { modelLists.delete(m.requestId); emit(m); } return; }
+    // Another machine's 127.0.0.1 is not this one's: its mockups keep their paths, not their URLs.
+    if (m.type === 'mockups.listing') { const l = mockupLists.get(m.requestId); if (l?.machine === machine) { mockupLists.delete(m.requestId); emit({ ...m, id: l.id, items: machine === LOCAL_MACHINE.id ? m.items : m.items.map(withoutUrls) }); } return; }
     if (m.type === 'session.commands.listing') { const l = commandLists.get(m.requestId); if (l?.machine === machine) { commandLists.delete(m.requestId); emit({ ...m, id: l.id }); } return; }
     if (m.type === 'error') {
       // An `error` names no rid: it answers this machine's oldest broadcast still waiting (an older daemon does not know the message).
@@ -623,6 +633,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (m.request === 'models.list') { answerFailedModels(machine, 'outdated'); return; }
       // A daemon that drives OpenRig but predates its roles refuses only those: its other pending OpenRig asks stay.
       if (m.request === 'session.commands') { answerFailedCommands(machine, 'outdated'); return; }
+      if (m.request === 'mockups.list') { answerFailedMockups(machine, 'outdated'); return; }
       if (m.request === 'openrig.roles' || m.request === 'openrig.role' || m.request === 'openrig.roleFile') { answerFailedRigs(machine, 'outdated', ['roles', 'role', 'roleFile']); return; }
       if (m.request === 'openrig.role.duplicate') { answerFailedRigs(machine, 'outdated', ['roleDuplicate']); return; }
       if (m.request === 'openrig.role.write') { answerFailedRigs(machine, 'outdated', ['roleWrite']); return; }
@@ -761,7 +772,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         for (const [requestId, owner] of attachmentAsks) if (owner === c.id) { attachmentAsks.delete(requestId); emit({ type: 'attachment.error', requestId, reason: 'offline' }); }
         for (const b of [...broadcasts.values()]) if (b.waiting.has(c.id)) { b.refused.push(machineRefusal(c.id, 'hors ligne')); settleBroadcast(b, c.id); }
         if (c.id === 'local') for (const [requestId, tool] of agentInstalls) { agentInstalls.delete(requestId); emit({ type: 'agents.installed', requestId, tool, ok: false, code: null, output: 'The local Ledge daemon dropped during the install: its outcome is unknown.', error: 'failed' }); }
-        answerUnfoundInspections(c.id); answerUnfoundListings(c.id, 'offline'); answerFailedScans(c.id, 'offline'); answerFailedModels(c.id, 'offline'); answerFailedCommands(c.id, 'offline'); answerFailedRigs(c.id, 'offline'); answerFailedForge(c.id, 'offline'); dropForge(c.id); answerFailedRoutines(c.id, 'offline');
+        answerUnfoundInspections(c.id); answerUnfoundListings(c.id, 'offline'); answerFailedScans(c.id, 'offline'); answerFailedModels(c.id, 'offline'); answerFailedCommands(c.id, 'offline'); answerFailedMockups(c.id, 'offline'); answerFailedRigs(c.id, 'offline'); answerFailedForge(c.id, 'offline'); dropForge(c.id); answerFailedRoutines(c.id, 'offline');
         for (const [requestId, owner] of documents) if (owner === c.id) { documents.delete(requestId); emit({ type: 'document.error', requestId, path: '', code: 'read_failed' }); }
       }
       // A fallen peer retrying (connecting, unreachable, again) changes nothing the overlay shows: a snapshot would drop the
@@ -817,6 +828,11 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         const origin = splitId(msg.id);
         if (!origin || !available(peers.get(origin.machine))) { emit({ type: 'session.commands.listing', requestId: msg.requestId, id: msg.id, commands: [], error: 'offline' }); return; }
         commandLists.set(msg.requestId, { machine: origin.machine, id: msg.id });
+      }
+      if (msg.type === 'mockups.list') {
+        const origin = splitId(msg.id);
+        if (!origin || !available(peers.get(origin.machine))) { emit({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, items: [], more: 0, error: 'offline' }); return; }
+        mockupLists.set(msg.requestId, { machine: origin.machine, id: msg.id });
       }
       // #162: a board card's id, a request's and a spec's (#164) are not a session's: routed by `machineId` below.
       if ('id' in msg && msg.id !== undefined && msg.type !== 'openrig.card' && msg.type !== 'openrig.request' && msg.type !== 'openrig.specDetail' && msg.type !== 'openrig.specValidate' && msg.type !== 'openrig.specDuplicate' && msg.type !== 'openrig.specRemove') { const origin = splitId(msg.id); if (!origin) { if (msg.type === 'attachment.put' || msg.type === 'attachment.get') emit({ type: 'attachment.error', requestId: msg.requestId, reason: 'offline' }); else emit({ type: 'error', id: msg.id, message: 'Unknown machine', request: msg.type }); return; } machine = origin.machine; outgoing = { ...msg, id: origin.id }; }

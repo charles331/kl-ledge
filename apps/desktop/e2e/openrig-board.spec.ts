@@ -27,13 +27,14 @@ const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter(
 
 async function boot(page: Page, o: { theme?: 'light' | 'dark'; lang?: 'fr' | 'en'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string;
   /** #217: fields changed on the board's cards, sessions beside the two of every test, how the gestures end, an older daemon. */
-  cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; reports?: CardReport[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; delayMs?: number; asks?: HumanAsk[]; old?: boolean } = {}) {
+  cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; reports?: CardReport[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; delayMs?: number; asks?: HumanAsk[]; old?: boolean;
+  /** Ouvrir les maquettes: a daemon that lists mockups, and card details beside the fixtures'. */ mockups?: boolean; details?: Record<string, object> } = {}) {
   await seedAtelier(page);
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [o.theme ?? 'dark', o.lang ?? 'fr']);
   const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } }), ...o.sessions ?? []], {
-    projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : DAEMON,
+    projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : o.mockups ? { ...DAEMON, mockups: true } : DAEMON,
     asks: { ...(o.answered ? { answered: o.answered as never } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: o.asks ?? BOARD_ASKS },
-    board: { ...(o.delayMs ? { delayMs: o.delayMs } : {}), board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS, ...(o.reports ? { h1: { ...BOARD_DETAILS.h1!, reports: o.reports } } : {}) }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
+    board: { ...(o.delayMs ? { delayMs: o.delayMs } : {}), board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS, ...o.details, ...(o.reports ? { h1: { ...BOARD_DETAILS.h1!, reports: o.reports } } : {}) }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, now: ARCHIVE_NOW, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
@@ -905,5 +906,26 @@ for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] 
     await cardOf(page, 'Captures du site').getByRole('button', { name: /^(Détails|Details)/ }).click();
     await expect(drawer(page).locator('.orb-need.stall')).toBeVisible();
     await shot(page, drawer(page), `suivi-late-${lang}-${theme}`);
+  });
+}
+
+// Ouvrir les maquettes, card 3 · A (docs/mockups/ledge-ouvrir-maquettes.html): « ▣ 2 » on a card opens it on Livrables, the mockups first.
+const MK = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const MOCKUPS = [
+  { path: '/home/me/ledge/docs/mockups/ledge-export-historique.html', name: 'ledge-export-historique.html', kind: 'html', source: 'evidence', seat: 'dev@ledge-dev', ref: 'docs/mockups/ledge-export-historique.html', url: 'http://127.0.0.1:47831/mockup/k/ledge-export-historique.html', at: MK(12) },
+  { path: '/home/me/ledge/docs/mockups/ledge-export-historique-s2-dark-fr.png', name: 'ledge-export-historique-s2-dark-fr.png', kind: 'png', source: 'evidence', seat: 'dev@ledge-dev', ref: 'docs/mockups/ledge-export-historique-s2-dark-fr.png', url: 'http://127.0.0.1:47831/mockup/k/ledge-export-historique-s2-dark-fr.png', at: MK(9) }
+];
+const MK_DETAIL = { l2: { thread: [], history: [], mockups: MOCKUPS, proofs: [{ kind: 'branch', label: 'docs/export-historique', ref: 'branch:docs/export-historique' }, ...MOCKUPS.map(m => ({ kind: 'evidence', label: m.ref, ref: m.ref }))] } };
+for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
+  test(`mockups on a mission card: « ▣ 2 » opens Livrables, ${lang}, ${theme}`, async ({ page }) => {
+    await boot(page, { theme, lang, mockups: true, cards: { l2: { mockups: 2 } }, details: MK_DETAIL });
+    const c = cardOf(page, 'Bloc de code qui dépasse à 1280 px');
+    const badge = c.locator('.kc-mk');
+    await expect(badge).toHaveText('▣ 2');
+    await shot(page, c, `mk-card-${lang}-${theme}`);
+    await badge.click();
+    await expect(drawer(page).getByRole('tab', { selected: true })).toHaveText(lang === 'fr' ? 'Livrables' : /Deliverables/);
+    await expect(drawer(page).getByRole('region', { name: lang === 'fr' ? 'Maquettes' : 'Mockups' })).toBeVisible();
+    await shot(page, drawer(page), `mk-livrables-${lang}-${theme}`);
   });
 }

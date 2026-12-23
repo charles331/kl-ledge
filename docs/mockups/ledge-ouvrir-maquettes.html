@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledge · Ouvrir les maquettes</title>
+<meta name="claude:search" content="Mockup of Ledge Desktop: opening design mockups from a session (a Mockups tab next to Changes) and from a mission card (Deliverables), preview in a Ledge tab or the browser, .dc.html canvases that do not open alone, not-found and empty states. Two options per point, FR/EN, dark and light. Every session, mission and file is made up.">
+<style>
+/* Atelier « Établi » tokens. Dark: base #221f1b, coral #f27a63. Light: base #fbf7f1, coral #d6543d. */
+:root {
+  --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+  --at-pane: oklch(from var(--at-base) l min(c, .04) h);
+  --at-side: oklch(from var(--at-pane) calc(l - .018) c h);
+  --at-well: oklch(from var(--at-pane) calc(l - .04) c h);
+  --at-bench: oklch(from var(--at-pane) calc(l - .068) calc(c * .9) h);
+  --at-card: oklch(from var(--at-pane) calc(l + .04) c h);
+  --at-raise: oklch(from var(--at-pane) calc(l + .075) c h);
+  --at-ink: oklch(from var(--at-pane) .95 calc(c * .9 + .004) h);
+  --at-ink2: oklch(from var(--at-pane) .69 calc(c + .004) h);
+  --at-line: oklch(from var(--at-ink) l c h / .09);
+  --at-line2: oklch(from var(--at-ink) l c h / .17);
+  --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --destructive: #f87171; --danger-text: #f87171;
+  --muted-foreground: var(--at-ink2);
+  --page: #0d0c0b; --note: #2a2620;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --at-base: #fbf7f1; --at-coral: #d6543d; --at-coral-ink: #fff;
+  --at-pane: #fbf7f1; --at-side: #f3eee6; --at-well: #ece6dc; --at-bench: #e6dfd4; --at-card: #ffffff; --at-raise: #ebe4da;
+  --at-ink: #2b251f; --at-ink2: #6e6458; --at-line: #2b251f17; --at-line2: #2b251f2e;
+  --success: #0a7a55; --warning: #9a5b00; --info: #2563c9; --destructive: #c2352b; --danger-text: #c2352b;
+  --page: #e9e3d9; --note: #fff6df;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--at-ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 80px; }
+button { font: inherit; color: inherit; }
+.mono { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; }
+header.pg { max-width: 1340px; margin: 0 auto 8px; display: flex; align-items: flex-start; gap: 16px; }
+header.pg h1 { font-size: 21px; line-height: 27px; margin: 0 0 6px; }
+header.pg p { margin: 0; color: var(--at-ink2); max-width: 900px; }
+.tg { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.tg a { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--at-line2); color: var(--at-ink2); text-decoration: none; font-size: 12px; }
+.tg a.on { background: var(--at-raise); color: var(--at-ink); }
+
+article.card { max-width: 1340px; margin: 26px auto 0; background: var(--at-bench); border: 1px solid var(--at-line); border-radius: 16px; padding: 20px 22px 22px; }
+article.card > h2 { margin: 0 0 4px; font-size: 16px; line-height: 22px; display: flex; align-items: baseline; gap: 10px; }
+article.card > h2 .n { font: 600 11px 'Geist Mono', monospace; color: var(--at-ink2); }
+article.card > h2 .rec { font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--at-coral); border: 1px solid color-mix(in srgb, var(--at-coral) 50%, transparent); border-radius: 999px; padding: 1px 7px; }
+article.card > p.cap { margin: 0 0 14px; color: var(--at-ink2); max-width: 1000px; }
+article.card > p.cap b { color: var(--at-ink); font-weight: 550; }
+.why { align-self: start; margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--note); border: 1px solid var(--at-line); max-width: 1000px; line-height: 1.55; }
+.why b { font-weight: 600; }
+.why ul { margin: 4px 0 0; padding-left: 18px; }
+.prob { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.prob div { padding: 10px 12px; border-radius: 10px; background: var(--at-pane); border: 1px solid var(--at-line); line-height: 1.5; }
+.prob b { display: block; margin-bottom: 3px; font-weight: 600; }
+.prob .k { font: 600 10.5px 'Geist Mono', monospace; color: var(--warning); }
+
+/* The window frame around a board and its drawer. */
+.shot { position: relative; display: grid; grid-template-columns: 1fr 470px; gap: 10px; padding: 12px; background: var(--at-pane); border: 1px solid var(--at-line); border-radius: 12px; }
+.shot.solo { grid-template-columns: 1fr; }
+.shot.two { grid-template-columns: 1fr 1fr; background: none; border: 0; padding: 0; gap: 16px; }
+.opt-h { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 600; }
+.opt-h .tag { font: 600 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--at-line2); color: var(--at-ink2); }
+.opt-h .tag.rec { color: var(--at-coral); border-color: color-mix(in srgb, var(--at-coral) 50%, transparent); }
+.opt-p { margin: 0 0 10px; color: var(--at-ink2); line-height: 1.5; }
+.col-box { display: flex; flex-direction: column; min-width: 0; }
+.col-box > .frame { flex: 1; padding: 12px; background: var(--at-pane); border: 1px solid var(--at-line); border-radius: 12px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ===== openrig-board.css (kl/main), copied with the tokens above ===== */
+.orb {
+  --b-pane: var(--at-pane); --b-side: var(--at-side); --b-well: var(--at-well);
+  --b-card: var(--at-card); --b-raise: var(--at-raise); --b-ink: var(--at-ink); --b-ink2: var(--at-ink2);
+  --b-line: var(--at-line); --b-line2: var(--at-line2); --b-coral: var(--at-coral); --b-coral-ink: var(--at-coral-ink);
+  position: relative; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--b-ink); min-width: 0;
+}
+.orb-mut { color: var(--b-ink2); }
+.orb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: nowrap; }
+.orb-coord { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 13px; background: var(--b-pane); border: 1px solid var(--b-line); font-size: 12px; }
+.orb-coord b { font-weight: 500; }
+.orb-fill { flex: 1; }
+.orb .orb-chip { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--b-line2); background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; }
+.orb .orb-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--b-coral); background: var(--b-coral); color: var(--b-coral-ink); font: 500 12px 'Geist', sans-serif; }
+.orb-grid { display: grid; grid-template: auto 1fr / repeat(4, minmax(170px, 1fr)); column-gap: 8px; }
+.orb-grid.c3 { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
+.orb-heads, .orb-cells { display: contents; }
+.orb-bh { --tone: var(--b-ink2); background: var(--b-side); padding: 11px 12px 9px; font-weight: 600; font-size: 12.5px; display: flex; gap: 8px; align-items: center;
+  border: 1px solid var(--b-line); border-bottom: 0; border-radius: 12px 12px 0 0; }
+.orb-bh::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.orb-bh.c-mine { --tone: var(--b-coral); } .orb-bh.c-running { --tone: var(--success); }
+.orb-n { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); margin-left: auto; }
+.orb-cell { padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; min-width: 0; background: var(--b-side); border: 1px solid var(--b-line); border-top: 0; border-radius: 0 0 12px 12px; }
+.orb .kc { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; padding: 10px 11px 11px 12px; text-align: left; color: var(--b-ink); overflow-wrap: anywhere;
+  background: var(--b-card); border: 1px solid var(--b-line); border-left: 4px solid var(--b-line2); border-radius: 10px; }
+.orb .kc.sel { box-shadow: 0 0 0 1.5px var(--b-ink2); }
+.orb .kc.blocked { border-left-color: var(--warning); }
+.orb .kc.held, .orb .kc.unclaimed { border-left-color: var(--b-ink2); }
+.orb .kc.stalled { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
+.orb .kc.working { border-left-color: var(--success); }
+.orb .kc.col-mine { border-color: color-mix(in srgb, var(--b-coral) 55%, var(--b-line)); border-left-color: var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, var(--b-card)); }
+.orb .kc.col-delivered { border-left-color: transparent; background: none; padding: 7px 10px; gap: 7px; }
+.kc-sl { display: flex; align-items: baseline; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+.kc-state { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kc-state > span:first-child { white-space: nowrap; }
+.kc-sl time { margin-left: auto; font-weight: 400; color: var(--b-ink2); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.kc.col-mine .kc-sl { color: var(--b-coral); } .kc:is(.blocked, .stalled) .kc-sl { color: var(--warning); } .kc.working .kc-sl { color: var(--success); }
+.kc:is(.held, .unclaimed, .col-delivered) .kc-sl { color: var(--b-ink2); }
+.kc-upd { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
+.kc-t { font-size: 13.5px; font-weight: 600; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kc.col-delivered .kc-t { font-weight: 500; }
+.kc-w { font-size: 12.5px; line-height: 17px; color: var(--b-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kc:is(.working, .blocked, .held, .stalled, .unclaimed, .col-delivered) .kc-w { color: var(--b-ink2); }
+.kc-w b { font-weight: 600; color: var(--b-ink); }
+.kc-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--b-ink2); margin-top: 2px; min-width: 0; }
+.kc-who b, .orb-what b { color: var(--b-ink); font-weight: 500; }
+.kc-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-av { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--b-raise); color: var(--b-ink); }
+.kc-act { flex: none; width: 7px; height: 7px; display: inline-block; }
+.act-w { border-radius: 50%; background: var(--success); }
+.act-i { border-radius: 50%; border: 1.5px solid var(--b-ink2); }
+.act-n { border-radius: 2px; background: var(--b-coral); }
+.orb-drawer { position: relative; background: var(--b-pane); border: 1px solid var(--b-line2); border-radius: 12px; box-shadow: -20px 0 50px rgb(0 0 0 / .25); display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.orb .orb-x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; border: 0; background: var(--b-raise); width: 26px; height: 26px; border-radius: 7px; }
+.orb-task-h { padding: 18px; border-bottom: 1px solid var(--b-line); }
+.orb-sum { margin: 12px 0 0; line-height: 19px; }
+.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 4px; align-items: center; padding-right: 36px; }
+.orb-task-h h3 { margin: 6px 0 6px; font-size: 17px; line-height: 23px; font-weight: 600; padding-right: 30px; }
+.orb-live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--b-ink2); min-width: 0; }
+.orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
+.orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
+.orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
+.orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
+.orb-page { padding: 14px 20px 18px; line-height: 1.55; overflow-wrap: anywhere; }
+.orb-page p { margin: 0; }
+.orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); display: flex; align-items: center; gap: 8px; }
+.orb-page > h4:first-child { margin-top: 0; }
+.orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
+.orb-doing b { font-weight: 550; }
+.orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }
+.orb-event > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-event > span { min-width: 0; padding-left: 10px; border-left: 2px solid var(--b-line2); }
+.orb-need { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; border-left: 3px solid var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, transparent); }
+.orb-need.stall { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.orb-need > b { font-weight: 600; }
+.orb-note { display: block; margin-top: 5px; font-size: 12px; line-height: 17px; color: var(--b-ink2); }
+.orb-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.orb .orb-do button { padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: 8px; background: none; font: 12.5px/18px 'Geist', sans-serif; }
+.orb .orb-do button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
+.orb-write { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--b-line); background: var(--b-side); margin-top: auto; }
+.orb-write span.in { flex: 1; padding: 6px 9px; border: 1px solid var(--b-line2); border-radius: 8px; background: var(--b-card); color: var(--b-ink2); }
+.orb-write button { padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: 8px; background: none; font-size: 12.5px; }
+.orb-tasks-all { padding: 10px 0 0; margin-top: 12px; border-top: 1px solid var(--b-line); color: var(--b-ink); }
+.orb-tasks-all::before { content: ''; display: inline-block; margin-right: 6px; border: 4.5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+
+/* ===== New in this mockup (proposed) ===== */
+/* A word of news on a card: the coordinator's name, then its words. */
+.kc-w.news::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--info); margin-right: 6px; vertical-align: 1px; }
+.kc-w.news.seen::before { background: none; border: 1.5px solid var(--b-ink2); width: 6px; height: 6px; }
+.kc-team { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); }
+.kc-plus { font: 500 10.5px 'Geist Mono', monospace; color: var(--b-ink2); padding: 0 5px; border: 1px solid var(--b-line2); border-radius: 999px; }
+.kc.late { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
+.kc.late .kc-sl { color: var(--warning); }
+.kc.given { border-left-color: var(--b-ink2); }
+.kc.given .kc-sl { color: var(--b-ink2); }
+.kc-w .ok { color: var(--success); font-weight: 600; }
+/* « Nouvelles » on top of the panel's Activity, and its unread mark. */
+.nw { display: grid; grid-template-columns: 12px 42px 1fr; gap: 0 8px; padding: 7px 0; line-height: 18px; align-items: baseline; }
+.nw > i { width: 7px; height: 7px; border-radius: 50%; background: var(--info); align-self: center; }
+.nw.seen > i { background: none; border: 1.5px solid var(--b-ink2); width: 6px; height: 6px; }
+.nw > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.nw b { font-weight: 600; }
+.nw.seen { color: var(--b-ink2); }
+.nw.seen b { color: var(--b-ink); font-weight: 500; }
+.n-count { font: 600 10px/16px 'Geist Mono', monospace; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); text-align: center; letter-spacing: 0; text-transform: none; }
+.n-hint { margin-left: auto; font: 400 11px 'Geist', sans-serif; letter-spacing: 0; text-transform: none; color: var(--b-ink2); }
+.res { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; border-left: 3px solid var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); }
+.res > b { font-weight: 600; }
+.res a { color: inherit; text-underline-offset: 3px; }
+.team { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11.5px; color: var(--b-ink2); flex-wrap: wrap; }
+.team b { color: var(--b-ink); font-weight: 500; }
+.team .chipseat { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--b-side); border: 1px solid var(--b-line); color: var(--b-ink); }
+.hl { outline: 2px dashed color-mix(in srgb, var(--at-coral) 70%, transparent); outline-offset: 3px; border-radius: 6px; }
+
+/* ===== The island (apps/overlay island.css), simplified ===== */
+.islands { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+.isl-wrap { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.isl-wrap > small { color: var(--at-ink2); font-size: 11.5px; }
+.desk { width: 470px; padding: 0 0 18px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--at-bench) 60%, #3a4a5a), var(--at-bench)); display: flex; justify-content: center; }
+:root[data-theme="light"] .desk { background: linear-gradient(180deg, #c9d6e2, #efe9e0); }
+.di { margin-top: 8px; width: 420px; background: var(--at-card); color: var(--at-ink); border-radius: 18px; box-shadow: 0 0 0 1px var(--di-rim, var(--at-line2)), 0 14px 34px -12px rgba(0,0,0,.6); padding: 13px 14px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 20px; }
+.di.info { --di-rim: color-mix(in srgb, var(--info) 45%, var(--at-line2)); }
+.di.done { --di-rim: color-mix(in srgb, var(--success) 45%, var(--at-line2)); }
+.di.pill { width: 210px; padding: 7px 12px; border-radius: 18px; flex-direction: row; align-items: center; gap: 9px; font-size: 12.5px; }
+.di-head { display: flex; align-items: flex-start; gap: 10px; }
+.di-logo { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--at-raise); box-shadow: inset 0 0 0 1px var(--at-line); color: var(--at-coral); font-weight: 700; font-size: 13px; }
+.di.pill .di-logo { width: 22px; height: 22px; border-radius: 7px; font-size: 11px; }
+.di-id { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.di-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.di-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 17%, transparent); }
+.di-badge.info { --tone: var(--info); } .di-badge.done { --tone: var(--success); } .di-badge.ask { --tone: var(--warning); }
+.di-sentence { font-weight: 500; }
+.di-sentence b { font-weight: 600; }
+.di-meta { font: 12px/16px 'Geist Mono', ui-monospace, monospace; color: var(--at-ink2); }
+.di-actions { display: flex; align-items: center; gap: 8px; }
+.di-actions .b { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--at-line2); background: none; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.di-actions .b.p { background: var(--at-coral); border-color: transparent; color: var(--at-coral-ink); }
+.kbd { font: 500 10.5px 'Geist Mono', monospace; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.di-foot { margin-left: auto; font-size: 12px; color: var(--at-ink2); }
+.di-count { margin-left: auto; font: 600 10px/16px 'Geist Mono', monospace; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--at-pane); text-align: center; }
+.none { width: 470px; padding: 22px 18px; border: 1px dashed var(--at-line2); border-radius: 12px; color: var(--at-ink2); text-align: center; line-height: 1.5; }
+
+table.tx { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+table.tx th, table.tx td { text-align: left; vertical-align: top; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--at-line2); }
+table.tx th { font-weight: 500; color: var(--at-ink2); }
+table.tx td:first-child { color: var(--at-ink2); white-space: nowrap; }
+.q { padding: 12px 14px; border-radius: 10px; background: var(--at-pane); border: 1px solid var(--at-line); margin-top: 10px; line-height: 1.55; }
+.q > b { font-weight: 600; }
+.q ul { margin: 6px 0 0; padding-left: 18px; }
+.q .r { color: var(--at-coral); font-weight: 600; }
+</style>
+<body>
+<div id="app"></div>
+<script>
+const qs = new URLSearchParams(location.search);
+const lang = qs.get('lang') === 'en' ? 'en' : 'fr';
+const theme = qs.get('theme') === 'light' ? 'light' : 'dark';
+document.documentElement.dataset.theme = theme;
+document.documentElement.lang = lang;
+const tr = (fr, en) => (lang === 'fr' ? fr : en);
+const q = s => (lang === 'fr' ? `« ${s} »` : `“${s}”`);
+document.head.insertAdjacentHTML('beforeend', `<style>
+  .tagx { font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--at-line2); color: var(--at-ink2); }
+  .tagx.new { color: var(--at-coral); border-color: color-mix(in srgb, var(--at-coral) 50%, transparent); }
+  .rep { margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--b-side); border: 1px solid var(--b-line); line-height: 1.5; }
+  .rep h5 { margin: 6px 0 2px; font-size: 13px; }
+  .rep ul { margin: 2px 0 0; padding-left: 18px; }
+  .nw-body { grid-column: 3; margin-top: 4px; padding: 7px 10px; border-radius: 8px; background: var(--b-side); border: 1px solid var(--b-line); color: var(--b-ink); }
+  .nw-body ul { margin: 2px 0 0; padding-left: 18px; }
+  .seenline { font-size: 11.5px; color: var(--b-ink2); margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; }
+  .nb { margin: 0; color: var(--at-ink2); font-size: 12px; line-height: 1.5; }
+</style>`);
+
+/* ---------- Made-up requests ---------- */
+const R = {
+  follow: tr('Mieux suivre mes demandes dans Ledge', 'Follow my requests better in Ledge'),
+  export: tr('Exporter l’historique d’une session en Markdown', 'Export a session’s history as Markdown'),
+  island: tr('L’île ne s’ouvre plus sur le deuxième écran', 'The island no longer opens on the second screen'),
+  help: tr('Mettre à jour la page d’aide des routines', 'Update the routines help page'),
+  perm: tr('Nettoyer les branches fusionnées', 'Clean up merged branches'),
+};
+const NEWS1 = tr('Confiée à ledge-dev, la maquette arrive demain matin', 'Given to ledge-dev, the mockup comes tomorrow morning');
+const NEWS2 = tr('Bien reçue, je regarde qui peut la prendre', 'Received, I am looking at who can take it');
+const BODY1 = tr(
+  'J’ai confié ta demande à ledge-dev.<ul><li>design-ux dessine l’export (bouton, fichier produit) ;</li><li>la maquette arrive demain matin, pour ton accord.</li></ul>',
+  'I gave your request to ledge-dev.<ul><li>design-ux draws the export (button, file produced);</li><li>the mockup comes tomorrow morning, for your go.</li></ul>');
+
+/* ---------- Pieces ---------- */
+const card = c => `
+  <div class="kc ${c.cls || ''}${c.sel ? ' sel' : ''}${c.hl ? ' hl' : ''}">
+    <span class="kc-sl"><span class="kc-state"><span>${c.label}</span>${c.upd ? `<span class="kc-upd">${c.upd}</span>` : ''}</span><time>${c.age}</time></span>
+    <span class="kc-t">${c.title}</span>
+    ${c.fact ? `<span class="kc-w ${c.factCls || ''}">${c.fact}</span>` : ''}
+    ${c.who ? `<span class="kc-who"><span class="kc-av">${c.who.charAt(0).toUpperCase()}</span><span class="kc-act act-${c.act || 'i'}"></span><span class="kc-what"><b>${c.who}</b>${c.rig ? ` <span class="kc-team${c.rigHl ? ' hl' : ''}">${c.rig}</span>` : ''}${c.doing ? ` · ${c.doing}` : ''}</span></span>` : ''}
+  </div>`;
+const COLS = { mine: tr('À toi', 'Yours'), waiting: tr('En attente', 'Waiting'), running: tr('En cours', 'Running'), delivered: tr('Livré', 'Delivered') };
+const board = (cols, opts = {}) => {
+  const keys = opts.keys || ['mine', 'waiting', 'running', 'delivered'];
+  return `<div class="orb">
+    <div class="orb-bar">
+      <span class="orb-coord"><span class="kc-av">L</span><span class="kc-act act-w"></span><b>Ledge</b><span class="orb-mut">${tr('coordinateur', 'coordinator')} · ${tr('répartit 3 demandes', 'handles 3 requests')}</span></span>
+      <span class="orb-fill"></span>
+      <button class="orb-chip">${tr('Écrire à Ledge', 'Write to Ledge')}</button>
+      <button class="orb-btn">${tr('+ Nouvelle demande', '+ New request')}</button>
+    </div>
+    <div class="orb-grid${keys.length === 3 ? ' c3' : ''}">
+      <div class="orb-heads">${keys.map(k => `<div class="orb-bh c-${k}">${COLS[k]}<span class="orb-n">${(cols[k] || []).length}</span></div>`).join('')}</div>
+      <div class="orb-cells">${keys.map(k => `<div class="orb-cell c-${k}">${(cols[k] || []).map(card).join('')}</div>`).join('')}</div>
+    </div>
+  </div>`;
+};
+const TABS = (on = 0) => [[tr('Activité', 'Activity'), on === 0], [tr('Livrables', 'Deliverables'), on === 1], [tr('Demande', 'Request'), on === 2]];
+const drawer = d => `<aside class="orb orb-drawer">
+    <button class="orb-x">✕</button>
+    <div class="orb-task-h">
+      <div class="orb-crumb">Missions<span>›</span>${d.crumb}</div>
+      <h3>${d.title}</h3>
+      ${d.live || ''}
+      ${d.sum ? `<p class="orb-sum">${d.sum}</p>` : ''}
+      ${d.need || ''}
+    </div>
+    <div class="orb-dtabs">${(d.tabs || TABS()).map(([t, on]) => `<button class="${on ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div class="orb-page">${d.page}</div>
+    <div class="orb-write"><span class="in">${tr('Écrire à l’agent…', 'Write to the agent…')}</span><button>${tr('Envoyer', 'Send')}</button></div>
+  </aside>`;
+const lead = who => `<div class="orb-live">${tr('Responsable', 'Lead')} · ${who}</div>`;
+const ev = (t, s) => `<div class="orb-event"><time>${t}</time><span>${s}</span></div>`;
+const nw = (t, who, s, seen, body) => `<div class="nw${seen ? ' seen' : ''}"><i></i><time>${t}</time><span><b>${who}</b> · ${s}</span>${body ? `<div class="nw-body">${body}</div>` : ''}</div>`;
+const doing = (seat, what) => `<div class="orb-doing"><i class="kc-act act-w"></i><div><b>${seat}</b><br>${what}</div></div>`;
+const island = i => `<div class="isl-wrap"><div class="desk">
+  <div class="di ${i.tone || ''}">
+    <div class="di-head"><span class="di-logo">L</span><div class="di-id">
+      <div class="di-line"><span class="di-badge ${i.tone || ''}">${i.badge}</span><span class="di-sentence">${i.sentence}</span></div>
+      <div class="di-meta">${i.meta}</div></div></div>
+    <div class="di-actions">${i.actions}</div>
+  </div></div>${i.cap ? `<small>${i.cap}</small>` : ''}</div>`;
+const btn = (t, p, k) => `<span class="b${p ? ' p' : ''}">${t}${k ? `<span class="kbd">${k}</span>` : ''}</span>`;
+const later = `<span class="di-foot">${tr('Plus tard', 'Later')}</span>`;
+const optH = (tag, rec, title) => `<div class="opt-h"><span class="tag${rec ? ' rec' : ''}">${tag}${rec ? ` · ${tr('recommandée', 'recommended')}` : ''}</span>${title}</div>`;
+const today = t => `<div class="opt-h"><span class="tagx">${tr('aujourd’hui', 'today')}</span>${t}</div>`;
+const isNew = t => `<div class="opt-h"><span class="tagx new">${tr('change', 'changes')}</span>${t}</div>`;
+
+const delivered = { cls: 'delivered col-delivered', label: tr('Livré', 'Delivered'), age: '2 h', title: R.help, fact: tr('Page d’aide à jour, captures refaites.', 'Help page updated, screenshots redone.') };
+const perm = { cls: 'permission col-mine', label: tr('Autorisation', 'Permission'), age: '1 min', title: R.perm, fact: 'git branch -d feat/old-notch', who: 'dev-back', act: 'n', doing: tr('t’attend', 'waits on you') };
+const exportRun = { cls: 'working', label: tr('En cours', 'Running'), age: '12 min', title: R.export, who: 'design-ux', act: 'w', doing: tr('travaille', 'working') };
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+  .ses { border: 1px solid var(--at-line2); border-radius: 10px; overflow: hidden; background: var(--at-pane); display: flex; flex-direction: column; min-height: 330px; }
+  .ses-tabs { display: flex; gap: 2px; padding: 0 8px; background: var(--at-bench); border-bottom: 1px solid var(--at-line); font-size: 12px; }
+  .ses-tabs span { padding: 7px 12px; color: var(--at-ink2); border-right: 1px solid var(--at-line); display: inline-flex; gap: 6px; align-items: center; }
+  .ses-tabs span.on { background: var(--at-pane); color: var(--at-ink); }
+  .ses-tabs i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; }
+  .ses-tabs .x { color: var(--at-ink2); font-style: normal; margin-left: 4px; }
+  .ses-body { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  .ses-body.full { grid-template-columns: 1fr; }
+  .thr { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .thr .ln { height: 9px; border-radius: 5px; background: var(--at-line2); }
+  .thr .msg { padding: 8px 10px; border-radius: 8px; background: var(--at-card); border: 1px solid var(--at-line); font-size: 12px; line-height: 1.5; }
+  .thr .msg b { font-weight: 600; }
+  .rp { background: var(--at-side); border-left: 1px solid var(--at-line); display: flex; flex-direction: column; min-width: 0; }
+  .rp-tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--at-line); font-size: 12px; }
+  .rp-tabs span { padding: 5px 10px; border-radius: 7px 7px 0 0; color: var(--at-ink2); display: inline-flex; gap: 6px; align-items: center; }
+  .rp-tabs span.on { background: var(--at-pane); color: var(--at-ink); box-shadow: inset 0 -2px 0 var(--at-coral); }
+  .rp-tabs .c { font: 500 10.5px 'Geist Mono', monospace; color: var(--at-ink2); }
+  .rp-in { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  .rp-h { font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--at-ink2); padding: 8px 6px 4px; }
+  .fr { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; font-size: 12px; }
+  .fr .l { font: 600 10.5px 'Geist Mono', monospace; color: var(--warning); }
+  .fr .l.a { color: var(--success); }
+  .fr .p { font-family: 'Geist Mono', monospace; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fr .p em { font-style: normal; color: var(--at-ink2); }
+  .fr .badge { font: 600 10px 'Geist Mono', monospace; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--at-coral) 16%, transparent); color: var(--at-coral); }
+  .fr .ob { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--at-line2); }
+  .mr { display: grid; grid-template-columns: 30px 1fr auto; gap: 9px; align-items: center; padding: 6px 7px; border-radius: 7px; font-size: 12.5px; }
+  .mr.hov { background: var(--at-raise); }
+  .mr.gone { opacity: .62; }
+  .mr.gone .nm { text-decoration: line-through; }
+  .mr .ic { width: 30px; height: 24px; border-radius: 5px; border: 1px solid var(--at-line2); display: grid; place-items: center; font: 600 8.5px 'Geist Mono', monospace; color: var(--at-ink2); background: var(--at-card); }
+  .mr .ic.png { background: linear-gradient(135deg, color-mix(in srgb, var(--info) 35%, var(--at-card)), var(--at-card)); }
+  .mr .ic.dc { border-style: dashed; }
+  .mr .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mr .mt { color: var(--at-ink2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mr .mt .warn { color: var(--warning); }
+  .mr .mt .bad { color: var(--danger-text); }
+  .mr .acts { display: flex; gap: 4px; }
+  .mr .acts:not(:empty) { grid-column: 2 / -1; margin-top: 2px; }
+  .mr .acts span { font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--at-line2); background: var(--at-pane); white-space: nowrap; }
+  .pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--at-line); background: var(--at-side); font-size: 12px; }
+  .pv-bar .nm { font-weight: 600; }
+  .pv-bar .mt { color: var(--at-ink2); }
+  .pv-bar .fill { flex: 1; }
+  .pv-bar .bt { padding: 3px 9px; border-radius: 7px; border: 1px solid var(--at-line2); background: var(--at-pane); white-space: nowrap; }
+  .pv-bar .bt.p { background: var(--at-coral); color: var(--at-coral-ink); border-color: transparent; }
+  .pv-bar .nav { color: var(--at-ink2); letter-spacing: 2px; white-space: nowrap; }
+  .pv-bar .nm, .pv-bar .mt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .pv-view { flex: 1; overflow: hidden; background: var(--at-well); padding: 12px; display: grid; place-items: start center; max-height: 330px; }
+  .pv-view img { width: 100%; max-width: 760px; border-radius: 6px; box-shadow: 0 2px 12px #0005; }
+  .pv-empty { margin: 30px auto; max-width: 470px; padding: 16px 18px; border-radius: 10px; border: 1px dashed var(--at-line2); background: var(--at-pane); line-height: 1.55; }
+  .pv-empty h4 { margin: 0 0 6px; font-size: 13.5px; }
+  .pv-empty p { margin: 0 0 10px; color: var(--at-ink2); }
+  .pv-empty .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pv-empty .row span { padding: 3px 9px; border-radius: 7px; border: 1px solid var(--at-line2); font-size: 12px; }
+  .pv-empty .row span.p { background: var(--at-coral); color: var(--at-coral-ink); border-color: transparent; }
+  .thumbs { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .thumbs i { width: 74px; height: 48px; border-radius: 5px; border: 1px solid var(--at-line2); background: linear-gradient(135deg, color-mix(in srgb, var(--info) 30%, var(--at-card)), var(--at-card)); }
+  .toast { align-self: flex-end; margin: 10px; padding: 9px 12px; border-radius: 9px; background: var(--at-raise); border: 1px solid var(--at-line2); font-size: 12px; max-width: 360px; box-shadow: 0 4px 16px #0004; }
+  .kc-mk { font: 600 10.5px 'Geist Mono', monospace; color: var(--at-ink2); border: 1px solid var(--at-line2); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
+  .outs { display: flex; flex-direction: column; gap: 2px; }
+  .outs .o { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 5px 2px; font-size: 12.5px; border-bottom: 1px solid var(--b-line); }
+  .outs .o span:first-child { color: var(--b-ink2); }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+</style>`);
+
+/* ---------- Made-up mockups ---------- */
+const M = {
+  html: { k: 'HTML', cls: '', nm: 'ledge-export-historique.html', when: tr('il y a 12 min', '12 min ago'), src: tr('écrite dans cette session', 'written in this session') },
+  png: { k: 'PNG', cls: 'png', nm: 'ledge-export-historique-s2-dark-fr.png', when: tr('il y a 9 min', '9 min ago'), src: tr('écrite dans cette session', 'written in this session') },
+  dc: { k: 'TOILE', cls: 'dc', nm: 'Resultats.dc.html', when: tr('hier, 17:40', 'yesterday, 17:40'), src: tr('du projet', 'from the project') },
+  cited: { k: 'HTML', cls: '', nm: 'ledge-suivi-demandes.html', when: tr('aujourd’hui, 09:28', 'today, 09:28'), src: tr('du projet', 'from the project') },
+};
+const mrow = (m, o = {}) => `<div class="mr${o.hov ? ' hov' : ''}${o.gone ? ' gone' : ''}">
+  <span class="ic ${m.cls}">${m.k}</span>
+  <span style="min-width:0"><div class="nm">${m.nm}</div><div class="mt">${o.meta || `${m.when} · ${m.src}`}</div></span>
+  <span class="acts">${o.hov ? `<span>${tr('Navigateur', 'Browser')}</span><span>${tr('Copier le chemin', 'Copy path')}</span>` : ''}${o.acts || ''}</span>
+</div>`;
+const sesTabs = (extra = '') => `<div class="ses-tabs"><span class="on"><i></i>design-ux <span class="orb-mut">ledge-dev</span></span><span><i></i>dev-front</span><span><i style="background:var(--warning)"></i>pilot-lead</span>${extra}</div>`;
+const thread = `<div class="thr">
+  <div class="msg"><b>design-ux</b> · ${tr('La maquette de l’export est prête : <span class="mono">docs/mockups/ledge-export-historique.html</span>, 7 cartes, captures à côté.', 'The export mockup is ready: <span class="mono">docs/mockups/ledge-export-historique.html</span>, 7 cards, screenshots alongside.')}</div>
+  <div class="ln" style="width:82%"></div><div class="ln" style="width:64%"></div><div class="ln" style="width:74%"></div>
+  <div class="msg"><b>design-ux</b> · ${tr('Captures refaites en clair et en sombre.', 'Screenshots redone in light and dark.')}</div>
+  <div class="ln" style="width:58%"></div>
+</div>`;
+const rp = (tabs, inner) => `<div class="rp"><div class="rp-tabs">${tabs}</div><div class="rp-in">${inner}</div></div>`;
+const tabMod = (on, n = 4) => `<span class="${on ? 'on' : ''}">± ${tr('Modifications', 'Changes')} <span class="c">${n}</span></span>`;
+const tabMk = (on, n = 3) => `<span class="${on ? 'on' : ''}">▣ ${tr('Maquettes', 'Mockups')} <span class="c">${n}</span></span>`;
+const tabSh = `<span>fish</span>`;
+const fileRow = (l, p, extra = '') => `<div class="fr"><span class="l${l === 'A' ? ' a' : ''}">${l}</span><span class="p">${p}</span>${extra}</div>`;
+const modList = (mark) => [
+  fileRow('A', `<em>docs/mockups/</em>ledge-export-historique.html`, mark ? `<span style="display:flex;gap:4px"><span class="badge">${tr('Maquette', 'Mockup')}</span><span class="ob">${tr('Ouvrir', 'Open')}</span></span>` : ''),
+  fileRow('A', `<em>docs/mockups/</em>ledge-export-historique-s2-dark-fr.png`, mark ? `<span class="badge">${tr('Maquette', 'Mockup')}</span>` : ''),
+  fileRow('A', `<em>docs/mockups/export/</em>shots.mjs`),
+  fileRow('M', `<em>docs/mockups/</em>README.md`),
+].join('');
+const mkList = (o = {}) => `
+  <div class="rp-h">${tr('De cette session', 'From this session')}</div>
+  ${mrow(M.html, { hov: o.hov })}${mrow(M.png)}
+  <div class="rp-h">${tr('Du projet · docs/mockups/', 'From the project · docs/mockups/')} <span style="text-transform:none;letter-spacing:0;font-weight:400">· ${tr('les plus récentes', 'most recent')}</span></div>
+  ${o.gone ? mrow(M.cited, { gone: true, meta: `<span class="bad">${tr('Introuvable', 'Not found')}</span> · ${tr('déplacée ou supprimée', 'moved or deleted')}`, acts: `<span>${tr('Copier le chemin', 'Copy path')}</span>` }) : mrow(M.dc, { meta: `${M.dc.when} · ${M.dc.src} · <span class="warn">${tr('ne s’ouvre pas seule', 'does not open alone')}</span>` })}`;
+const pvBar = (m, extra = '', noBrowser = false) => `<div class="pv-bar"><span class="nav">‹ ›</span><span class="nm">${m.nm}</span><span class="mt">${m.when} · ${m.src}</span><span class="fill"></span>${extra}<span class="bt">${tr('Copier le chemin', 'Copy path')}</span>${noBrowser ? '' : `<span class="bt p">${tr('Ouvrir dans le navigateur', 'Open in the browser')}</span>`}</div>`;
+
+const sections = [];
+
+/* s1. Today */
+sections.push(`<article class="card" id="s1">
+  <h2><span class="n">1</span>${tr('Aujourd’hui sur kl/main', 'Today on kl/main')}</h2>
+  <p class="cap">${tr(
+    'Une maquette n’a pas de place à elle. Écrite dans une session, elle n’est qu’une ligne parmi les fichiers de « ± Modifications », et un clic montre son diff, pas la page. Citée dans une ligne de mission, elle n’est qu’un chemin dans un texte. Pour la voir, il faut la chercher ou demander à l’agent de l’ouvrir dans Chrome.',
+    'A mockup has no place of its own. Written in a session, it is only one row among the files of “± Changes”, and a click shows its diff, not the page. Cited in a mission row, it is only a path in a text. To see it, one has to look for it or ask the agent to open it in Chrome.')}</p>
+  <div class="shot two">
+    <div class="col-box">${today(tr('Session · panneau de droite', 'Session · right panel'))}
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs()}<div class="ses-body">${thread}${rp(tabMod(true) + tabSh, `<div class="rp-h">${tr('Fichiers modifiés', 'Changed files')}</div>${modList(false)}`)}</div></div></div>
+    </div>
+    <div class="col-box">${today(tr('Carte de mission · Livrables', 'Mission card · Deliverables'))}
+      <div class="frame">${drawer({ crumb: R.export, title: R.export, live: lead('design-ux'), tabs: TABS(1), page: `<div class="outs">
+        <div class="o"><span>${tr('Branche', 'Branch')}</span><span class="mono">docs/export-historique</span></div>
+        <div class="o"><span>${tr('Preuve', 'Evidence')}</span><span class="mono">docs/mockups/ledge-export-historique.html</span></div>
+        <div class="o"><span>${tr('Compte rendu', 'Report')}</span><span>${tr('Maquette prête, 5 questions A/B…', 'Mockup ready, 5 A/B questions…')}</span></div></div>` })}</div>
+    </div>
+  </div>
+</article>`);
+
+/* s2. Session */
+sections.push(`<article class="card" id="s2">
+  <h2><span class="n">2</span>${tr('Point 1 · Dans une session : voir qu’il y a des maquettes, et leur liste', 'Point 1 · In a session: seeing there are mockups, and their list')}</h2>
+  <p class="cap">${tr(
+    'Une maquette, c’est un fichier .html ou .png de <span class="mono">docs/mockups/</span> : ceux que la session a écrits, puis les plus récents du dossier de son projet (« Voir toutes » au bout). Les .mjs, .md et autres fichiers n’en sont pas.',
+    'A mockup is an .html or .png file of <span class="mono">docs/mockups/</span>: the ones the session wrote, then the most recent of its project’s folder (“See all” at the end). .mjs, .md and other files are not.')}</p>
+  <div class="shot two">
+    <div class="col-box">${optH('A', true, tr('Un onglet « ▣ Maquettes » à côté de « ± Modifications »', 'A “▣ Mockups” tab next to “± Changes”'))}
+      <p class="opt-p">${tr(
+        'L’onglet n’apparaît que s’il y a au moins une maquette, avec leur nombre. La liste : nom, date, d’où elle vient (cette session, ou le dossier du projet). Au survol : « Navigateur » et « Copier le chemin ». Un clic ouvre l’aperçu (point 3).',
+        'The tab shows only when there is at least one mockup, with their count. The list: name, date, where it comes from (this session, or the project’s folder). On hover: “Browser” and “Copy path”. A click opens the preview (point 3).')}</p>
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs()}<div class="ses-body">${thread}<div class="hl" style="display:flex;border-radius:0">${rp(tabMod(false) + tabMk(true) + tabSh, mkList({ hov: true }))}</div></div></div></div>
+    </div>
+    <div class="col-box">${optH('B', false, tr('Dans « ± Modifications », une marque sur les maquettes', 'In “± Changes”, a mark on mockups'))}
+      <p class="opt-p">${tr(
+        'Pas de nouvel onglet : les maquettes restent parmi les fichiers modifiés, avec la marque « Maquette » et un bouton « Ouvrir ». Celles qu’un autre siège a écrites (design-ux, en général) n’y sont pas.',
+        'No new tab: mockups stay among the changed files, with the “Mockup” mark and an “Open” button. Those another seat wrote (design-ux, usually) are not there.')}</p>
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs()}<div class="ses-body">${thread}${rp(tabMod(true) + tabSh, `<div class="rp-h">${tr('Fichiers modifiés', 'Changed files')}</div>${modList(true)}`)}</div></div></div>
+      <div class="why">${tr(
+        '<b>Pourquoi A.</b> Tu ne cherches pas : l’onglet n’existe que s’il y a quelque chose à voir, et il réunit ce que la session a fait et les maquettes récentes du projet. B cache les maquettes entre les scripts et oublie celles des autres sièges.',
+        '<b>Why A.</b> You do not search: the tab exists only when there is something to see, and it gathers what the session made and the project’s recent mockups. B hides mockups among scripts and forgets other seats’ ones.')}</div>
+    </div>
+  </div>
+</article>`);
+
+/* s3. Mission card */
+const mkCard = { cls: 'working', label: tr('En cours', 'Running'), age: '40 min', title: R.export, who: 'design-ux', rig: 'ledge-dev', act: 'w', doing: tr('travaille', 'working') };
+const mkGroup = `<div class="rp-h" style="padding-left:0">${tr('Maquettes', 'Mockups')}</div>${mrow(M.html, { hov: true })}${mrow(M.png)}${mrow(M.dc, { meta: `${M.dc.when} · ${M.dc.src} · <span class="warn">${tr('ne s’ouvre pas seule', 'does not open alone')}</span>` })}
+  <div class="rp-h" style="padding-left:0">${tr('Autres livrables', 'Other deliverables')}</div>
+  <div class="outs"><div class="o"><span>${tr('Branche', 'Branch')}</span><span class="mono">docs/export-historique</span></div></div>`;
+sections.push(`<article class="card" id="s3">
+  <h2><span class="n">3</span>${tr('Point 2 · Sur une carte de mission', 'Point 2 · On a mission card')}</h2>
+  <p class="cap">${tr(
+    'Les maquettes d’une mission : les chemins .html et .png que ses lignes donnent comme preuve. Aujourd’hui la preuve s’affiche comme un texte inerte ; elle devient une ligne de la liste, comme en session. Les sièges doivent y mettre le chemin (voir carte 8). Dans les deux options, « Livrables » les met en tête.',
+    'A mission’s mockups: the .html and .png paths its rows give as evidence. Today evidence shows as inert text; it becomes a list row, as in a session. Seats must put the path there (see card 8). In both options, “Deliverables” puts them first.')}</p>
+  <div class="shot two">
+    <div class="col-box">${optH('A', true, tr('« ▣ 3 » sur la carte, et en tête de Livrables', '“▣ 3” on the card, and first in Deliverables'))}
+      <p class="opt-p">${tr('La carte dit qu’il y a des maquettes ; un clic sur « ▣ 3 » ouvre le panneau sur Livrables.', 'The card says there are mockups; a click on “▣ 3” opens the panel on Deliverables.')}</p>
+      <div class="frame"><div class="pair">
+        <div class="orb" style="padding:10px"><div class="orb-cell c-running">${card({ ...mkCard, upd: '▣ 3', sel: true })}</div></div>
+        ${drawer({ crumb: R.export, title: R.export, live: lead('design-ux'), tabs: TABS(1), page: mkGroup })}
+      </div></div>
+    </div>
+    <div class="col-box">${optH('B', false, tr('En tête de Livrables seulement', 'First in Deliverables only'))}
+      <p class="opt-p">${tr('La carte ne change pas ; on ouvre la carte puis « Livrables ».', 'The card does not change; one opens the card, then “Deliverables”.')}</p>
+      <div class="frame"><div class="pair">
+        <div class="orb" style="padding:10px"><div class="orb-cell c-running">${card(mkCard)}</div></div>
+        ${drawer({ crumb: R.export, title: R.export, live: lead('design-ux'), tabs: TABS(1), page: mkGroup })}
+      </div></div>
+      <div class="why">${tr('<b>Pourquoi A.</b> Depuis le tableau, on voit quelles demandes ont une maquette à regarder, sans ouvrir chaque carte.', '<b>Why A.</b> From the board, one sees which requests have a mockup to look at, without opening each card.')}</div>
+    </div>
+  </div>
+</article>`);
+
+/* s4. Open */
+sections.push(`<article class="card" id="s4">
+  <h2><span class="n">4</span>${tr('Point 3 · Ouvrir : aperçu dans Ledge, ou navigateur', 'Point 3 · Opening: preview in Ledge, or browser')}</h2>
+  <p class="cap">${tr(
+    'Le navigateur reste toujours possible (bouton au survol, et dans l’aperçu). La question porte sur le clic simple. Les deux sont faisables d’après dev-front : le daemon sert la maquette en local, le navigateur l’ouvre ; l’aperçu demande en plus d’ouvrir la CSP de Desktop à ce serveur.',
+    'The browser always stays possible (hover button, and in the preview). The question is about the plain click. Both are feasible per dev-front: the daemon serves the mockup locally, the browser opens it; the preview also needs Desktop’s CSP opened to that server.')}</p>
+  <div class="shot two">
+    <div class="col-box">${optH('A', true, tr('Le clic ouvre un aperçu dans un onglet de Ledge', 'The click opens a preview in a Ledge tab'))}
+      <p class="opt-p">${tr(
+        'L’aperçu s’ouvre à côté de la session, comme « Modifications · … » aujourd’hui. La page est vivante : ses boutons Sombre/Clair et FR/EN marchent. ‹ › passe à la maquette suivante de la liste.',
+        'The preview opens beside the session, as “Changes · …” does today. The page is live: its Dark/Light and FR/EN buttons work. ‹ › goes to the list’s next mockup.')}</p>
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs(`<span class="on">▣ ${M.html.nm}<i class="x" style="background:none;width:auto;height:auto">✕</i></span>`).replace('<span class="on"><i></i>design-ux', '<span><i></i>design-ux')}
+        <div class="ses-body full"><div style="display:flex;flex-direction:column">${pvBar(M.html)}<div class="pv-view"><img src="ledge-ide-open-in-dark-fr.png" alt=""></div></div></div></div></div>
+    </div>
+    <div class="col-box">${optH('B', false, tr('Le clic ouvre le navigateur de Windows', 'The click opens the Windows browser'))}
+      <p class="opt-p">${tr(
+        'Rien ne s’affiche dans Ledge : la maquette s’ouvre dans le navigateur par défaut de Windows (Chrome chez toi). Un échec se dit par un toast, comme « Ouvrir dans… ».',
+        'Nothing shows in Ledge: the mockup opens in Windows’ default browser (Chrome for you). A failure is said by a toast, as “Open in…” does.')}</p>
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs()}<div class="ses-body">${thread}${rp(tabMod(false) + tabMk(true) + tabSh, mkList({ hov: true }))}</div></div></div>
+      <div class="why">${tr(
+        '<b>Pourquoi A.</b> « Consulter sans chercher » : un clic, la page est là, dans Ledge. B dépend d’une fenêtre à part, qu’il faut retrouver et fermer. Si l’aperçu s’avère impossible côté Desktop, A retombe sur B sans autre changement.',
+        '<b>Why A.</b> “View without searching”: one click, the page is there, in Ledge. B relies on a separate window to find and close. If the preview proves impossible in Desktop, A falls back to B with no other change.')}</div>
+    </div>
+  </div>
+</article>`);
+
+/* s5. Canvas .dc.html */
+const dcEmpty = (b) => `<div class="pv-empty">
+  <h4>${tr('Cette toile ne s’ouvre pas seule', 'This canvas does not open alone')}</h4>
+  <p>${tr('Elle a besoin de son lecteur, <span class="mono">support.js</span>, qui n’est pas dans le dépôt. Ledge ne peut pas l’afficher.', 'It needs its reader, <span class="mono">support.js</span>, which is not in the repository. Ledge cannot show it.')}</p>
+  ${b ? `<p style="margin:0 0 4px">${tr('3 captures à côté d’elle :', '3 screenshots next to it:')}</p><div class="thumbs"><i></i><i></i><i></i></div>` : ''}
+  <div class="row">${b ? `<span class="p">${tr('Voir les captures', 'See the screenshots')}</span>` : ''}<span>${tr('Ouvrir le dossier', 'Open the folder')}</span><span>${tr('Copier le chemin', 'Copy path')}</span></div></div>`;
+sections.push(`<article class="card" id="s5">
+  <h2><span class="n">5</span>${tr('Point 4 · Une toile .dc.html qui ne s’affiche pas seule', 'Point 4 · A .dc.html canvas that does not show alone')}</h2>
+  <p class="cap">${tr(
+    'Les toiles chargent <span class="mono">./support.js</span>, leur lecteur. dev-front ne l’a trouvé nulle part (dépôts, ~/.claude, plugins) : même servies par le daemon, elles restent blanches. Le repli : leurs captures PNG ou un export HTML posé à côté. Si le lecteur est retrouvé un jour, elles s’ouvriront comme les autres.',
+    'Canvases load <span class="mono">./support.js</span>, their reader. dev-front found it nowhere (repositories, ~/.claude, plugins): even served by the daemon, they stay blank. The fallback: their PNG screenshots or an HTML export placed next to them. If the reader is found one day, they will open like the others.')}</p>
+  <div class="shot two">
+    <div class="col-box">${optH('A', true, tr('Listée, marquée « ne s’ouvre pas seule », et ses captures proposées', 'Listed, marked “does not open alone”, its screenshots offered'))}
+      <p class="opt-p">${tr('L’aperçu dit pourquoi, au lieu d’une page blanche, et propose ce qui se regarde à côté : les PNG du même dossier qui partagent son nom, ou un export .html.', 'The preview says why, instead of a blank page, and offers what can be looked at next to it: PNGs from the same folder sharing its name, or an .html export.')}</p>
+      <div class="frame" style="padding:0"><div class="ses"><div class="ses-body full"><div style="display:flex;flex-direction:column">${pvBar(M.dc, '', true)}<div class="pv-view" style="place-items:center">${dcEmpty(true)}</div></div></div></div></div>
+    </div>
+    <div class="col-box">${optH('B', false, tr('Pas listée', 'Not listed'))}
+      <p class="opt-p">${tr('Ledge ne montre que ce qu’il sait afficher ; la toile reste un chemin dans la ligne.', 'Ledge shows only what it can display; the canvas stays a path in the row.')}</p>
+      <div class="frame" style="padding:0"><div class="ses">${sesTabs()}<div class="ses-body">${thread}${rp(tabMod(false) + tabMk(true, 2) + tabSh, `<div class="rp-h">${tr('De cette session', 'From this session')}</div>${mrow(M.html)}${mrow(M.png)}`)}</div></div></div>
+      <div class="why">${tr('<b>Pourquoi A.</b> Une toile citée qui disparaît de la liste laisse croire qu’il n’y a rien ; A dit ce qu’il en est et donne ce qui se regarde (ses captures).', '<b>Why A.</b> A cited canvas vanishing from the list suggests there is nothing; A says how it stands and gives what can be looked at (its screenshots).')}</div>
+    </div>
+  </div>
+</article>`);
+
+/* s6. States */
+sections.push(`<article class="card" id="s6">
+  <h2><span class="n">6</span>${tr('Les états : aucune maquette, fichier introuvable', 'States: no mockup, file not found')}</h2>
+  <p class="cap">${tr('Une seule forme chacun, sans question.', 'One form each, no question.')}</p>
+  <div class="shot two">
+    <div class="col-box">${isNew(tr('Fichier introuvable', 'File not found'))}
+      <p class="opt-p">${tr('La ligne reste, barrée, avec « Introuvable · déplacée ou supprimée » et seulement « Copier le chemin ». Pas d’aperçu ni de navigateur. Le cas d’une branche pas encore fusionnée compte aussi : le fichier n’est pas dans le dossier de la session.', 'The row stays, struck through, with “Not found · moved or deleted” and only “Copy path”. No preview or browser. A branch not yet merged counts too: the file is not in the session’s folder.')}</p>
+      <div class="frame" style="padding:0"><div class="ses"><div class="ses-body full">${rp(tabMod(false) + tabMk(true) + tabSh, mkList({ gone: true }))}</div></div></div>
+    </div>
+    <div class="col-box">${isNew(tr('Aucune maquette', 'No mockup'))}
+      <p class="opt-p">${tr('Rien ne s’ajoute : pas d’onglet « ▣ Maquettes » dans la session, pas de « ▣ » sur la carte, pas de groupe « Maquettes » dans Livrables (qui garde « Aucun livrable pour l’instant. »).', 'Nothing is added: no “▣ Mockups” tab in the session, no “▣” on the card, no “Mockups” group in Deliverables (which keeps “No deliverable yet.”).')}</p>
+      <div class="frame" style="padding:0"><div class="ses"><div class="ses-body full">${rp(tabMod(true) + tabSh, `<div class="rp-h">${tr('Fichiers modifiés', 'Changed files')}</div>${fileRow('M', '<em>apps/desktop/src/</em>App.tsx')}${fileRow('M', '<em>apps/desktop/src/i18n/</em>fr.ts')}`)}</div></div></div>
+      <div class="toast" style="margin-top:12px">${tr('Le navigateur n’a pas pu s’ouvrir : Windows ne répond pas.', 'The browser couldn’t open: Windows isn’t answering.')}</div>
+      <p class="nb" style="margin-top:6px">${tr('Échec du navigateur : un toast de 6 s, comme « Ouvrir dans… ».', 'Browser failure: a 6 s toast, as “Open in…”.')}</p>
+    </div>
+  </div>
+</article>`);
+
+/* s7. Texts */
+const rows = [
+  [tr('Onglet de session', 'Session tab'), '▣ Maquettes {n}', '▣ Mockups {n}'],
+  [tr('Groupes de la liste', 'List groups'), 'De cette session · Du projet · docs/mockups/ · les plus récentes · Voir toutes', 'From this session · From the project · docs/mockups/ · most recent · See all'],
+  [tr('Origine', 'Source'), 'écrite dans cette session · du projet · preuve de {siège}', 'written in this session · from the project · evidence from {seat}'],
+  [tr('Captures d’une maquette (regroupées)', 'A mockup’s screenshots (grouped)'), '{date} · {origine} · {n} captures · aperçu : Captures · {n} / Page', '{date} · {source} · {n} screenshots · preview: Screenshots · {n} / Page'],
+  [tr('Types', 'Kinds'), 'HTML · PNG · TOILE', 'HTML · PNG · CANVAS'],
+  [tr('Au survol', 'On hover'), 'Navigateur · Copier le chemin', 'Browser · Copy path'],
+  [tr('Aperçu', 'Preview'), 'Ouvrir dans le navigateur · Copier le chemin', 'Open in the browser · Copy path'],
+  [tr('Carte de mission', 'Mission card'), '▣ {n} · Livrables › Maquettes · Autres livrables', '▣ {n} · Deliverables › Mockups · Other deliverables'],
+  [tr('Toile', 'Canvas'), 'ne s’ouvre pas seule · Cette toile ne s’ouvre pas seule · Elle a besoin de son lecteur, support.js, qui n’est pas dans le dépôt. Ledge ne peut pas l’afficher. · {n} captures à côté d’elle : · Voir les captures · Ouvrir le dossier', 'does not open alone · This canvas does not open alone · It needs its reader, support.js, which is not in the repository. Ledge cannot show it. · {n} screenshots next to it: · See the screenshots · Open the folder'],
+  [tr('Introuvable', 'Not found'), 'Introuvable · déplacée ou supprimée', 'Not found · moved or deleted'],
+  [tr('Échec du navigateur', 'Browser failure'), 'Le navigateur n’a pas pu s’ouvrir : {raison}', 'The browser couldn’t open: {reason}'],
+];
+sections.push(`<article class="card" id="s7">
+  <h2><span class="n">7</span>${tr('Les textes (options recommandées)', 'The texts (recommended options)')}</h2>
+  <p class="cap">${tr('La session (Desktop) vouvoie ; Missions tutoie, comme aujourd’hui. Ces textes n’ont pas de tournure personnelle.', 'The session (Desktop) is formal; Missions is informal, as today. These texts have no personal turn.')}</p>
+  <table class="tx"><tr><th>${tr('Où', 'Where')}</th><th>FR</th><th>EN</th></tr>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+</article>`);
+
+/* s8. Questions */
+const Q = (n, title, a, b, rec) => `<div class="q"><b>${n}. ${title}</b><ul><li><span class="r">A</span> ${a}</li><li>B ${b}</li></ul>${tr('Recommandé', 'Recommended')} : <b>${rec}</b>.</div>`;
+sections.push(`<article class="card" id="s8">
+  <h2><span class="n">8</span>${tr('Questions', 'Questions')}</h2>
+  ${Q(1, tr('Dans une session', 'In a session'), tr('un onglet « ▣ Maquettes » à côté de « ± Modifications », seulement s’il y en a (carte 2) ;', 'a “▣ Mockups” tab next to “± Changes”, only when there are some (card 2);'), tr('une marque « Maquette » dans « ± Modifications ».', 'a “Mockup” mark in “± Changes”.'), 'A')}
+  ${Q(2, tr('Sur une carte de mission', 'On a mission card'), tr('« ▣ n » sur la carte, et les maquettes en tête de Livrables (carte 3) ;', '“▣ n” on the card, and mockups first in Deliverables (card 3);'), tr('en tête de Livrables seulement.', 'first in Deliverables only.'), 'A')}
+  ${Q(3, tr('Le clic sur une maquette', 'Clicking a mockup'), tr('un aperçu dans un onglet de Ledge, le navigateur en second (carte 4) ;', 'a preview in a Ledge tab, the browser second (card 4);'), tr('le navigateur de Windows directement.', 'the Windows browser directly.'), 'A')}
+  ${Q(4, tr('Une toile .dc.html', 'A .dc.html canvas'), tr('listée, marquée, avec ses captures proposées (carte 5) ;', 'listed, marked, with its screenshots offered (card 5);'), tr('pas listée.', 'not listed.'), 'A')}
+  <p class="cap" style="margin-top:10px">${tr('Sans question pour toi : ce qui compte comme maquette (.html et .png de docs/mockups/), les états de la carte 6. À trancher par l’équipe pour la carte de mission : les sièges mettent le chemin de la maquette en preuve de leur ligne (règle d’équipe, rien à deviner), plutôt que Ledge cherche des chemins dans le texte des lignes.', 'No question for you: what counts as a mockup (.html and .png of docs/mockups/), the states of card 6. For the team to settle, for the mission card: seats put the mockup path as their row’s evidence (team rule, nothing to guess), rather than Ledge looking for paths in row texts.')}</p>
+</article>`);
+
+/* s9. In an IDE tab: no right panel */
+document.head.insertAdjacentHTML('beforeend', `<style>
+  .ide-bot { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-top: 1px solid var(--at-line); background: var(--at-side); font-size: 11.5px; }
+  .ide-bot .fill { flex: 1; }
+  .ide-bot .ch { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--at-line2); color: var(--at-ink2); font-family: 'Geist Mono', monospace; }
+  .ide-bot .ch .a { color: var(--success); } .ide-bot .ch .d { color: var(--danger-text); }
+  .ide-bot .ch.on { border-color: color-mix(in srgb, var(--at-coral) 55%, transparent); color: var(--at-ink); }
+  .ide-grp { display: grid; grid-template-columns: 1fr 1fr; min-height: 320px; }
+  .ide-grp > div { display: flex; flex-direction: column; min-width: 0; }
+  .ide-grp > div + div { border-left: 2px solid color-mix(in srgb, var(--at-coral) 40%, transparent); }
+</style>`);
+const ideBot = `<div class="ide-bot"><span class="orb-mut">claude · opus</span><span class="ch">docs/export-historique</span><span class="fill"></span><span class="ch"><span class="a">+412</span> <span class="d">−8</span></span><span class="ch on hl">▣ 3</span></div>`;
+sections.push(`<article class="card" id="s9">
+  <h2><span class="n">9</span>${tr('Complément · Une session dans un onglet de l’IDE', 'Addendum · A session in an IDE tab')}</h2>
+  <p class="cap">${tr(
+    'Dans l’IDE, une session n’a pas de panneau droit : « ± Modifications » s’ouvre à côté, dans un groupe lié, par la pastille « +N −N » de sa barre. Les maquettes suivent le même chemin : une pastille « ▣ n » juste après, seulement s’il y en a ; elle ouvre l’onglet « ▣ Maquettes · {session} » à côté, avec la liste de la carte 2. Hors IDE, rien ne change. Proposé avec dev-front, à valider par la personne (recommandé ; sinon : rien dans l’IDE).',
+    'In the IDE, a session has no right panel: “± Changes” opens beside, in a linked group, from the “+N −N” chip of its bar. Mockups follow the same path: a “▣ n” chip right after, only when there are some; it opens the “▣ Mockups · {session}” tab beside, with card 2’s list. Outside the IDE, nothing changes. Proposed with dev-front, for the person to validate (recommended; otherwise: nothing in the IDE).')}</p>
+  <div class="frame" style="padding:0"><div class="ses">
+    <div class="ses-tabs"><span class="on"><i></i>design-ux <span class="orb-mut">ledge-dev</span></span><span>dev-front</span><span class="on" style="margin-left:auto">▣ ${tr('Maquettes', 'Mockups')} · design-ux<i class="x" style="background:none;width:auto;height:auto">✕</i></span></div>
+    <div class="ide-grp"><div>${thread}<span style="flex:1"></span>${ideBot}</div><div class="rp" style="border-left:0"><div class="rp-in">${mkList({ hov: true })}</div></div></div>
+  </div></div>
+  <p class="nb" style="margin-top:8px">${tr('Infobulle de la pastille : « Maquettes : 3 · à côté, dans un groupe lié ». Elle porte la marque de lien quand l’onglet est ouvert, comme « +N −N ».', 'Chip tooltip: “Mockups: 3 · beside, in a linked group”. It carries the link mark when the tab is open, as “+N −N” does.')}</p>
+</article>`);
+
+const link = (t, l, label) => `<a class="${t === theme && l === lang ? 'on' : ''}" href="?theme=${t}&lang=${l}">${label}</a>`;
+document.getElementById('app').innerHTML = `
+  <header class="pg"><div>
+    <h1>${tr('Ledge · Ouvrir les maquettes', 'Ledge · Opening mockups')}</h1>
+    <p>${tr(
+      'Consulter une maquette sans la chercher ni demander à l’agent de l’ouvrir dans Chrome : depuis une session et depuis une carte de mission. L’existant est montré en carte 1 ; seul ce qui est marqué change. Les sessions, missions et fichiers des exemples sont inventés.',
+      'View a mockup without looking for it or asking the agent to open it in Chrome: from a session and from a mission card. What exists is shown in card 1; only what is marked changes. The example sessions, missions and files are made up.')}</p>
+  </div><div class="tg">${link('dark', 'fr', 'Sombre FR')}${link('light', 'fr', 'Clair FR')}${link('dark', 'en', 'Dark EN')}${link('light', 'en', 'Light EN')}</div></header>
+  ${sections.join('')}`;
+</script>
+</body>
+</html>
