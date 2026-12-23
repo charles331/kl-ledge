@@ -35,7 +35,7 @@ function fake() {
   };
   const launched = answer('openrig.launch', 'openrig.launched');
   return {
-    client, all, listeners, set,
+    client, sent, all, listeners, set,
     list: answer('openrig.specList', 'openrig.specListed'), detail: answer('openrig.specDetail', 'openrig.specDetailed'), validated: answer('openrig.specValidate', 'openrig.specValidated'),
     perms: answer('openrig.permissions', 'openrig.permissionList'),
     planned: (o: Partial<OpenRigLaunched>, machineId = 'local', asked?: Ask) => launched({ ok: true, plan: true, commands: [], ...o }, machineId, asked)
@@ -66,10 +66,10 @@ const PERMS = [perm('pilot.lead', 'standard'), perm('dev.front', 'auto'), perm('
 const VALID: SpecCheck = { kind: 'validate', at: 2000, ok: true, stages: [], errors: [], warnings: [] };
 const SESSIONS = [['Dev back', 'dev-back'], ['Relecteur', 'review-codex']].map(([name, s]) => fakeSession(s!, { name: name!, machineId: 'local', rig: { seat: `${s}@ledge-dev`, name: 'ledge-dev' } }));
 
-type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots; show?: { id?: string; n: number }; team?: { rig: string; id?: string } };
+type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; daemon?: object; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots; show?: { id?: string; n: number }; team?: { rig: string; id?: string } };
 function mount(o: Opts = {}) {
   const f = fake(), doing = vi.fn(), onLinked = vi.fn();
-  const machines = [{ id: 'local', label: 'Laptop', ready: true }, { id: 'pc', label: 'PC du bureau', ready: true }] as unknown as MachineState[];
+  const machines = [{ id: 'local', label: 'Laptop', ready: true, ...(o.daemon ? { daemon: o.daemon } : {}) }, { id: 'pc', label: 'PC du bureau', ready: true }] as unknown as MachineState[];
   const tree = (p: Opts) => {
     const view = { state: p.state === undefined ? state() : p.state, pending: null, last: null, act: doing, refresh: vi.fn() } as unknown as OpenRigView;
     return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
@@ -200,6 +200,14 @@ describe('the list', () => {
     expect(screen.getByText('Le Ledge de Laptop est trop ancien')).toBeInTheDocument();
     await wait(SPEC_POLL_MS * 3);
     expect(x.f.all('openrig.specDetail')).toEqual([]);
+  });
+  it('a Windows machine has no OpenRig: said so, never as an old Ledge, with nothing asked and nothing to install', async () => {
+    const x = mount({ daemon: { platform: 'win32' } });
+    expect(screen.getByText('OpenRig n’est pas installé sur Laptop')).toBeInTheDocument();
+    expect(screen.queryByText(/trop ancien/)).toBeNull();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    await wait(SPEC_POLL_MS * 3);
+    expect(x.f.sent).toEqual([]);
   });
   it('a read that failed offers another', async () => {
     const x = mount();

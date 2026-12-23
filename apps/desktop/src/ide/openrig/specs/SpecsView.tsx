@@ -9,6 +9,7 @@ import { tilde } from '../../../openrig/roles/model';
 import { forgetRoleFiles } from '../../../openrig/roles/bits';
 import type { RoleDirt, RolePart } from '../../../openrig/roles/RoleDetailView';
 import { RolesView } from '../../../openrig/roles/RolesView';
+import { onWindows } from '../../../native/agents';
 import type { NavAction, TeamRef } from '../../../nav/state';
 import { openUrl } from '../../../tauri/bridge';
 import { cls } from '../../../shell/cls';
@@ -58,12 +59,14 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.specs;
   const shown = machines.find(m => m.id === machine), label = shown?.label ?? machine;
+  // Native Windows has no OpenRig: nothing is asked of it.
+  const windows = onWindows(shown?.daemon);
   const root = useRef<HTMLElement>(null);
   const onScreen = useOnScreen(root);
 
   const daemon = view.state?.daemon.state;
   const running = daemon === undefined ? null : daemon === 'running';
-  const { list, error, reload } = useSpecList(client, shown ? machine : null, onScreen, running);
+  const { list, error, reload } = useSpecList(client, shown && !windows ? machine : null, onScreen, running);
   const offline = error === 'offline' || view.error === 'offline';
   // What a machine that no longer answers was running is not what it runs.
   const state = offline ? null : view.state;
@@ -172,6 +175,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const frame = (body: ReactNode) => <section ref={root} className="ide-orp-body s-specs" role="region" aria-label={c.title}>{body}</section>;
 
   if (!shown) return frame(<p className="ide-orp-note" role="status">{page.unknownMachine}</p>);
+  if (windows) return frame(empty(page.infra.absentTitle(label), page.infra.absentText));
   // The roles alone, as the former page showed them: what there is to show when the specs cannot be.
   const oldRoles = library && <div className="spc-old or-page ide-orp-roles"><OldRoles key={machine} client={client} machine={machine} label={label} roles={library} refreshed={refreshed} {...(link ? { link } : {})} {...(onLinked ? { onLinked } : {})} {...(dispatch ? { dispatch } : {})} /></div>;
   if (error === 'outdated') return frame(<><div className="inf-bar" role="status"><span><b>{page.infra.outdatedTitle(label)}</b> {c.outdatedText}</span></div>{oldRoles}</>);

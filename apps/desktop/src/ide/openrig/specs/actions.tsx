@@ -3,6 +3,7 @@ import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import { KERNEL_RIG, RigNameSchema, type Projects, type RoleSummary, type Session, type SpecDetail, type SpecEntry } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
+import { onWindows } from '../../../native/agents';
 import { isNative } from '../../../native/state';
 import { coordinationOf, coordinatorRig, isRunning, operatorOf } from '../../../openrig/model';
 import { Menu, MenuItem } from '../../../shell/Menu';
@@ -78,7 +79,8 @@ export function useSpecActions({ client, machines, machine, view, sessions, proj
     name, open: path => { void openInEditor(chosen, path, machine === 'local' ? undefined : ssh).then(r => { const n = noticeFor(r, chosen, t.ide.openIn); if (n) notify(n.text, n.settings); }); }
   } : null;
 
-  if (shown?.daemon?.openrigSpecs !== true) return { slots: {}, dialog: null };
+  // Native Windows has no OpenRig, whatever its Ledge says.
+  if (shown?.daemon?.openrigSpecs !== true || onWindows(shown.daemon)) return { slots: {}, dialog: null };
 
   const open = (what: What, doc: Document) => setOpened({ ...what, machine, doc });
   const receives = up && coordinationOf(state!).mode === 'coordinator' && (state!.coordinator?.state === 'ready' || isRunning(coordinatorRig(state!)));

@@ -8,6 +8,10 @@ import { basename, dirname, join } from 'node:path';
 import { SpecDetailSchema, SpecListSchema, type Project } from '@ledge/protocol';
 import { createOpenRig, type RigRun } from '../src/daemon/openrig.js';
 import { createSpecs, mountPoints, realIo, type SpecIo } from '../src/daemon/openrigSpecs.js';
+import { linuxOnlySuite } from './platform.js';
+
+/** What the specs do where OpenRig runs; on Windows every ask is refused, which has its own suite. */
+const hidden = linuxOnlySuite('hidden-in-native');
 
 let root: string, home: string;
 beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'ledge-specs-'))); home = join(root, 'home'); mkdirSync(home); });
@@ -53,7 +57,20 @@ function worktree(main: string, name: string): string {
   return dir;
 }
 
-describe('the list', () => {
+describe('on Windows, where there is no OpenRig', () => {
+  it('every ask is refused, with nothing read, run or written', async () => {
+    const app = join(root, 'app'); put(join(app, 'openrig', 'rig.yaml')); put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'));
+    const settingsFile = join(home, '.ledge', 'openrig', 'specs.json'), run = vi.fn(), projects = vi.fn(() => [project('App', app)]);
+    const io = Object.fromEntries(Object.keys(realIo).map(k => [k, vi.fn()])) as unknown as SpecIo;
+    const s = createSpecs({ run, projects, home, openrigHome: join(home, '.openrig'), settingsFile, io, platform: 'win32' }), id = idOf(join(app, 'openrig', 'rig.yaml'));
+    for (const ask of [s.list(), s.detail(id), s.resolve(id), s.validate(id), s.setSearch(false)]) await expect(ask).rejects.toThrow('not_installed');
+    expect([await s.duplicate(id, 'copy'), await s.remove(id)]).toEqual([{ ok: false, error: 'not_installed' }, { ok: false, error: 'not_installed' }]);
+    for (const f of [run, projects, ...Object.values(io)]) expect(f).not.toHaveBeenCalled();
+    expect([existsSync(settingsFile), readdirSync(join(home, '.openrig', 'specs'))]).toEqual([false, ['mine']]);
+  });
+});
+
+hidden('the list', () => {
   it('puts each file in its group, under an id made of its real path', async () => {
     const repo = put(join(root, 'app', 'openrig', 'rig.yaml'), rigYaml('ledge-dev'));
     const user = put(join(home, '.openrig', 'specs', 'bugfix', 'rig.yaml'), rigYaml('bugfix'));
@@ -245,7 +262,7 @@ describe('the mount points', () => {
   });
 });
 
-describe('a folder that never answers', () => {
+hidden('a folder that never answers', () => {
   it('the others are listed, detailed and resolved, and it is not entered again', async () => {
     const dead = join(root, 'dead'); mkdirSync(dead);
     const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
@@ -366,7 +383,7 @@ describe('a folder that never answers', () => {
   });
 });
 
-describe('what an ask costs', () => {
+hidden('what an ask costs', () => {
   /** Every file opened, and every text read. */
   function counting() {
     const opened: string[] = [], texts: string[] = [];
@@ -418,7 +435,7 @@ describe('what an ask costs', () => {
   });
 });
 
-describe('one spec', () => {
+hidden('one spec', () => {
   it('gives its text, its seats and the folders they start in', async () => {
     const app = join(root, 'app'), file = put(join(app, 'openrig', 'rig.yaml'), rigYaml('team'));
     const detail = await make({ projects: [project('A', app)] }).specs.detail(idOf(file));
@@ -473,7 +490,7 @@ describe('one spec', () => {
   });
 });
 
-describe('rig spec validate', () => {
+hidden('rig spec validate', () => {
   const file = () => put(join(root, 'app', 'openrig', 'rig.yaml'));
   const projects = () => [project('A', join(root, 'app'))];
   it('checks that very file, dated from before it was asked, with no stage OpenRig did not report', async () => {
@@ -545,7 +562,7 @@ pods:
         runtime: codex
 `;
 
-describe('duplicate', () => {
+hidden('duplicate', () => {
   function team(): { app: string; file: string } {
     const app = join(root, 'app'), file = put(join(app, 'openrig', 'rig.yaml'), TEAM);
     put(join(app, 'openrig', 'CULTURE.md'), 'Be kind: local:../shared/x\n'); put(join(app, 'shared', 'lead', 'agent.yaml'), 'name: lead\n');
@@ -704,7 +721,7 @@ describe('duplicate', () => {
   });
 });
 
-describe('remove', () => {
+hidden('remove', () => {
   it('takes one of the owner\'s own out of the library, and its files stay', async () => {
     const l = library(), dir = join(l.specsDir, 'mine'), file = put(join(dir, 'rig.yaml'), TEAM), role = put(join(dir, 'agents', 'dev', 'agent.yaml'), 'name: dev\n');
     expect((await l.specs.list()).specs.map(x => x.name)).toEqual(['team']);

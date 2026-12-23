@@ -423,13 +423,21 @@ function folderOf(cwd: string, dir: string, home: string): string {
   return cwd === '~' ? home : /^~[/\\]/.test(cwd) ? join(home, cwd.slice(2)) : resolve(dir, cwd);
 }
 
+/** Native Windows has no OpenRig (`findRig`): every ask is refused, before a repository, a folder of OpenRig's or the setting is looked at. */
+const NO_SPECS: OpenRigSpecs = (() => {
+  const refuse = async (): Promise<never> => { throw new Error('not_installed'); }, no = async () => ({ ok: false as const, error: 'not_installed' });
+  return { list: refuse, detail: refuse, resolve: refuse, validate: refuse, setSearch: refuse, duplicate: no, remove: no };
+})();
+
 export function createSpecs(deps: {
+  /** The daemon's platform: nothing is offered on `win32`. */ platform?: NodeJS.Platform;
   run: RigRun; /** The projects as they are now. */ projects(): readonly Project[];
   /** Where the choice of `setSearch` is kept. */ settingsFile: string;
   /** Tests: the files, and how long a folder is waited for. */ io?: Partial<SpecIo>; ms?: number;
   home?: string; openrigHome?: string; /** Where Ledge writes its own rigs' specs. */ rigsDir?: string; now?: () => number;
   /** Runs `work` while nothing else acts on OpenRig (`OpenRig.exclusive`); null, and nothing run, when something does. */ exclusive?<T>(work: () => Promise<T>): Promise<T | null>;
 }): OpenRigSpecs {
+  if ((deps.platform ?? process.platform) === 'win32') return NO_SPECS;
   const { run, settingsFile } = deps, now = deps.now ?? Date.now, home = deps.home ?? homedir();
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const rigsDir = deps.rigsDir ?? join(home, '.ledge', 'rigs');

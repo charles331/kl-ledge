@@ -125,6 +125,10 @@ describe('the buttons', () => {
     mount({ daemon: {}, gaps: [MODEL] });
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
+  it('a Windows machine is offered nothing, whatever its Ledge says it has', () => {
+    mount({ daemon: { openrigSpecs: true, openrigRig: true, platform: 'win32' }, gaps: [MODEL] });
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
   it('« Ouvrir dans … » opens the spec’s folder, and only where the editor can go', async () => {
     const open = vi.fn(() => ({ kind: 'missing' }));
     (window as unknown as Win).__ledgeOpenInEditor = open;
@@ -240,10 +244,6 @@ describe('aligner', () => {
     expect(x.of('openrig.seats')).toEqual([]);
     expect(within(dlg()).getByRole('alert')).toHaveTextContent('L’équipe a changé entre-temps.');
   });
-  const LEAD2: Gap = { kind: 'missing', member: 'pilot.lead-2' }, BACK2: Gap = { kind: 'missing', member: 'dev.back-2' };
-  it('a seat is never added twice: after a failure that may have come half way, the window sends nothing more', async () => {
-    for (const end of ['edge add failed', null]) {
-      const x = mount({ gaps: [BACK2, LEAD2] });
   it('says to the machine which seats it showed leaving and coming: any other change is refused, and the differences read again', async () => {
     for (const error of ['changed', 'remove_unconfirmed']) {
       const x = mount({ gaps: [BACK2], state: state([rig()]) });
@@ -264,6 +264,10 @@ describe('aligner', () => {
     expect(x.of('openrig.seats')[0]).toMatchObject({ seats: { 'dev.back': 1 }, remove: ['dev.back-2'], add: [] });
     expect(x.of('openrig.seats')[0]).not.toHaveProperty('noRemove');
   });
+  const LEAD2: Gap = { kind: 'missing', member: 'pilot.lead-2' }, BACK2: Gap = { kind: 'missing', member: 'dev.back-2' };
+  it('a seat is never added twice: after a failure that may have come half way, the window sends nothing more', async () => {
+    for (const end of ['edge add failed', null]) {
+      const x = mount({ gaps: [BACK2, LEAD2] });
       await press('Aligner…');
       fireEvent.click(box(/^back-2 rejoint/));
       fireEvent.click(box(/^lead-2 rejoint/));
@@ -450,10 +454,6 @@ describe('lancer', () => {
     expect(x.onTab).toHaveBeenCalledWith({ kind: 'rig', ref: 'local:ledge-dev' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-  it('a running namesake: open it, or launch a copy under another name', async () => {
-    const x = mount();
-    await press('Lancer…');
-    expect(dlg()).toHaveTextContent('ledge-dev tourne déjà sur Laptop.');
   it('Ledge’s own name and the kernel’s are reserved', async () => {
     const x = mount({ state: state([]) });
     await press('Lancer…');
@@ -467,6 +467,10 @@ describe('lancer', () => {
     await x.launched({ ok: false, error: 'reserved_name' });
     expect(within(dlg()).getByRole('alert')).toHaveTextContent('Ce nom est réservé.');
   });
+  it('a running namesake: open it, or launch a copy under another name', async () => {
+    const x = mount();
+    await press('Lancer…');
+    expect(dlg()).toHaveTextContent('ledge-dev tourne déjà sur Laptop.');
     expect(within(dlg()).getByLabelText('Lancer une copie sous le nom')).toHaveValue('ledge-dev-2');
     expect(dlg()).toHaveTextContent('--name ledge-dev-2');
     type('Lancer une copie sous le nom', 'ledge-dev');

@@ -36,8 +36,8 @@ function open(port: number): Promise<{ ws: WebSocket; got: ServerMessage[]; send
 const close: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 afterEach(stopAll);
-async function serve(specs = fake(), rig = openrig) {
-  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig: rig, specs, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
+async function serve(specs = fake(), rig = openrig, platform?: NodeJS.Platform) {
+  const srv = await startServer({ store: new Store(), tmux, port: 0, ...(platform ? { platform } : {}), openrig: rig, specs, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
   close.push(() => srv.close());
   const front = async () => {
     const c = await open(srv.port);
@@ -85,9 +85,11 @@ describe('#164 the daemon answers for OpenRig › Spécifications', () => {
     ]));
   });
 
-  it('the snapshot says openrigSpecs', async () => {
-    const snapshot = (await serve()).asker.got.find(m => m.type === 'snapshot');
-    expect(snapshot?.type === 'snapshot' && snapshot.daemon?.openrigSpecs).toBe(true);
+  it('the snapshot says openrigSpecs, never on Windows, where there is no OpenRig', async () => {
+    for (const [platform, said] of [['linux', true], ['win32', undefined]] as const) {
+      const snapshot = (await serve(fake(), openrig, platform)).asker.got.find(m => m.type === 'snapshot');
+      expect(snapshot?.type === 'snapshot' && snapshot.daemon?.openrigSpecs).toBe(said);
+    }
   });
 
   it('the phone\'s gateway refuses all their messages', async () => {

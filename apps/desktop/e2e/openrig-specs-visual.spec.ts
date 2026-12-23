@@ -362,6 +362,13 @@ for (const theme of ['dark', 'light'] as const) {
     await shooter(page, info, theme)('ancien');
   });
 
+  test(`a Windows machine, which has no OpenRig, ${theme}`, async ({ page }, info) => {
+    await open(page, theme, { pc: { daemon: { platform: 'win32' } } });
+    await expect(orp(page).locator('.s-specs')).toContainText('OpenRig n’est pas installé sur PC du bureau');
+    await expect(orp(page).locator('.s-specs').getByRole('button')).toHaveCount(0);
+    await shooter(page, info, theme)('windows');
+  });
+
   test(`a failed list, an empty one, a loading one, ${theme}`, async ({ page }, info) => {
     const { extras } = await open(page, theme, { specs: { list: { error: 'failed' } } });
     const shot = shooter(page, info, theme);

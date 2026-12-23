@@ -6,7 +6,10 @@ import { dirname, join } from 'node:path';
 import { parse } from 'yaml';
 import { COORDINATOR_ID, COORDINATOR_SEAT, type RigLaunch, type SpecEntry } from '@ledge/protocol';
 import { createOpenRig, execRun, SLOW_LAUNCH_MS, type RigRun } from '../src/daemon/openrig.js';
-import { linuxOnly } from './platform.js';
+import { linuxOnly, linuxOnlySuite } from './platform.js';
+
+/** Native Windows launches no team; refusals and changes of seats, all on a fake `rig`, run there too. */
+const launches = linuxOnlySuite('hidden-in-native');
 
 let root: string, rigsDir: string, tmp: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'ledge-launch-')); rigsDir = join(root, 'home', '.ledge', 'rigs'); tmp = join(root, 'tmp'); mkdirSync(tmp); mkdirSync(join(root, 'work')); });
@@ -51,7 +54,7 @@ function bench(o: { unread?: boolean; specs?: Record<string, Partial<SpecEntry> 
 const launch = (l: Partial<RigLaunch> = {}): RigLaunch => ({ spec: 'team', name: 'team', cwd: join(root, 'work'), ...l });
 const marker = (rig: string) => JSON.parse(readFileSync(join(rigsDir, rig, 'source.json'), 'utf8')) as { path: string };
 
-describe('a launch by spec id', () => {
+launches('a launch by spec id', () => {
   it('launches that file by its path, never by a name two specs may bear', async () => {
     const mine = put(join(root, 'repo', 'openrig', 'rig.yaml'), yamlOf('team')), other = put(join(root, 'lib', 'rig.yaml'), yamlOf('team'));
     const b = bench({ specs: { a: { name: 'team', path: mine }, b: { name: 'team', path: other } }, library: [{ name: 'team', path: other }] });
@@ -105,7 +108,7 @@ describe('a launch by spec id', () => {
   });
 });
 
-describe('a check', () => {
+launches('a check', () => {
   it('writes nothing in Ledge\'s own folder, even with a changed composition under a running team\'s name', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), own = put(join(rigsDir, 'team', 'rig.yaml'), 'the running team\'s own');
     put(join(root, 'repo', 'CULTURE.md'), 'culture');
@@ -125,7 +128,7 @@ describe('a check', () => {
   });
 });
 
-describe('what a check concluded', () => {
+launches('what a check concluded', () => {
   // As `rig up --plan --json` prints it: one line, the status before the stages, whose detail repeats each error and each warning.
   const plan = (status: string, errors: string[], warnings: string[]) => JSON.stringify({ runId: '01M', status, stages: [
     { stage: 'resolve_spec', status: 'ok', detail: { specName: 'team', specVersion: '0.2' } }, { stage: 'preflight', status: errors.length ? 'blocked' : 'ok', detail: { errors, warnings } }], errors, warnings });
@@ -158,7 +161,7 @@ describe('what a check concluded', () => {
   });
 });
 
-describe('a team of that name', () => {
+launches('a team of that name', () => {
   it('is refused by the daemon, running or stopped, checked before or not, and before anything is written', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
     const cases: [Rig, string][] = [[{ name: 'team' }, 'rig_exists_running'], [{ name: 'team', status: 'partial', running: 1 }, 'rig_exists_running'], [{ name: 'team', status: 'stopped', running: 0 }, 'rig_exists_stopped']];
@@ -182,7 +185,7 @@ describe('a team of that name', () => {
   });
 });
 
-describe('a launch longer than its limit', () => {
+launches('a launch longer than its limit', () => {
   const STILL = 'The CLI timed out waiting for the daemon, but the operation may STILL BE IN PROGRESS.\nVerify the actual state with: rig ps\n(underlying: Request timed out after 290000ms)\n';
   it('answers launch_slow, whether OpenRig says it or Ledge stopped waiting', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
@@ -210,7 +213,7 @@ it('rig.resumeTeam brings the stopped team back by its name, with the time a lau
   expect(b.ups()).toEqual([['up', 'team', '--existing', '--yes', '--timeout', '290', '--json']]);
 });
 
-describe('which file a team is compared to', () => {
+launches('which file a team is compared to', () => {
   const seats = [{ rig: 'team', id: 'dev.build' }], policy = { kind: 'rig.policy' as const, rig: 'team', policy: 'spec' as const, seats: ['dev-build@team'] };
   const applied = (r: { commands: string[] }) => r.commands.filter(c => c.startsWith('rig policy apply')).map(c => c.split(' ')[3]);
   it('its own, not a namesake\'s, for the policy shown and the one applied', async () => {
@@ -269,9 +272,6 @@ describe('removing a seat', () => {
     expect(removed(b)).toEqual([['remove', 'id-team', 'dev.build-2', '--fallback', 'dev-qa@team', '--json']]);
     for (const fallback of ['dev-build-2@team', 'nobody@team']) expect(await bench({ rigs, nodes: team }).rig.reseat('team', { 'dev.build': 1 }, 'pairs', { fallback })).toMatchObject({ ok: false, error: 'no_fallback', removed: [] });
   });
-  it('is refused, before anything runs, when no seat lives to take them', async () => {
-    const b = bench({ rigs, nodes: team.map(n => ({ ...n, status: n.id === 'dev.build-2' ? 'running' : 'detached' })) });
-    expect(await b.rig.reseat('team', { 'dev.build': 1, 'dev.qa': 2 })).toEqual({ ok: false, commands: [], added: [], removed: [], error: 'no_fallback' });
   it('is refused, before anything runs, when it would remove or add other seats than the ones shown', async () => {
     const b = bench({ rigs, nodes: team }), changed = { ok: false, commands: [], added: [], removed: [], error: 'changed' };
     const reseat = (seats: Record<string, number>, opts: { remove?: string[]; add?: string[]; noRemove?: boolean }) => b.rig.reseat('team', seats, 'pairs', opts);
@@ -284,6 +284,9 @@ describe('removing a seat', () => {
     expect(b.calls.some(c => ['add', 'remove', 'edge', 'snapshot', 'send'].includes(c[0]!))).toBe(false);
     expect(await reseat({ 'dev.build': 1 }, { remove: ['dev.build-2'], add: [] })).toMatchObject({ ok: true, removed: ['dev.build-2'] });
   });
+  it('is refused, before anything runs, when no seat lives to take them', async () => {
+    const b = bench({ rigs, nodes: team.map(n => ({ ...n, status: n.id === 'dev.build-2' ? 'running' : 'detached' })) });
+    expect(await b.rig.reseat('team', { 'dev.build': 1, 'dev.qa': 2 })).toEqual({ ok: false, commands: [], added: [], removed: [], error: 'no_fallback' });
     expect(b.calls.some(c => ['add', 'remove', 'snapshot'].includes(c[0]!) && c[1] !== '--help')).toBe(false);
   });
   it('chooses for each removed seat, nearest to it', async () => {
@@ -315,7 +318,7 @@ describe('removing a seat', () => {
   });
 });
 
-describe('a launch that did not make a team', () => {
+launches('a launch that did not make a team', () => {
   const nodes = [{ rig: 'team', id: 'dev.build' }], policy = { kind: 'rig.policy' as const, rig: 'team', policy: 'spec' as const, seats: ['dev-build@team'] };
   const applied = (r: { commands: string[] }) => r.commands.filter(c => c.startsWith('rig policy apply')).map(c => c.split(' ')[3]);
   const two = () => ({ a: put(join(root, 'repo', 'rig.yaml'), yamlOf('team', 'builtin:yolo')), b: put(join(root, 'lib', 'rig.yaml'), yamlOf('team', 'builtin:locked')) });
@@ -373,7 +376,7 @@ describe('a launch that did not make a team', () => {
   });
 });
 
-describe('the spec a team was composed from', () => {
+launches('the spec a team was composed from', () => {
   const MADE: Said = { code: 0, stdout: JSON.stringify({ status: 'completed', rigId: 'R1' }) };
   const ran = async (l: Partial<RigLaunch>, up = MADE) => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team', 'builtin:locked')), b = bench({ specs: { a: { name: 'team', path } }, nodes: [{ rig: 'team', id: 'dev.build' }], up });
@@ -422,7 +425,7 @@ describe('the spec a team was composed from', () => {
   });
 });
 
-describe('after launch_slow', () => {
+launches('after launch_slow', () => {
   const SLOW: Said = { code: 1, stderr: 'the operation may STILL BE IN PROGRESS' };
   it('the same answer to a launch or a resume of that name, before anything is written, until a seat runs or the time is up', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), b = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
@@ -514,7 +517,7 @@ describe('after launch_slow', () => {
   });
 });
 
-it('a file newer than the one shown, or changed while the launch is prepared, is refused', async () => {
+linuxOnly('hidden-in-native')('a file newer than the one shown, or changed while the launch is prepared, is refused', async () => {
   const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), b = bench({ specs: { a: { name: 'team', path, mtime: 7 } } });
   for (const plan of [false, true]) expect(await b.rig.launch(launch({ specId: 'a', mtime: 6, plan }))).toMatchObject({ ok: false, error: 'spec_changed' });
   b.at.hook = a => { if (a[0] === 'ps') writeFileSync(path, yamlOf('team', 'builtin:yolo')); };
@@ -525,7 +528,7 @@ it('a file newer than the one shown, or changed while the launch is prepared, is
   expect((await b.rig.launch(launch({ specId: 'a', mtime: 7 }))).ok).toBe(true);
 });
 
-it('a spec whose folder was not read in time is a failure, never a spec that is gone', async () => {
+linuxOnly('hidden-in-native')('a spec whose folder was not read in time is a failure, never a spec that is gone', async () => {
   const b = bench({ unread: true });
   for (const plan of [false, true]) expect(await b.rig.launch(launch({ specId: 'a', plan }))).toMatchObject({ ok: false, error: 'failed', commands: [] });
   expect(b.ups()).toEqual([]);
