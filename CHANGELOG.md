@@ -4,6 +4,29 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.86.0 - 2026-12-23
+
+### Nouveautés
+
+- **OpenRig › Missions : une demande, une seule carte.** Toutes ses tâches y sont, même quand plusieurs agents travaillent en même temps. La carte passe dans « À toi » dès que l'un d'eux t'attend.
+- **Réponds sans quitter le tableau.** Ce dont la mission a besoin s'affiche en haut du panneau : une question avec ses choix, une autorisation avec sa commande exacte (« Autoriser une fois » ou « Refuser »), un agent à réveiller. Si Ledge ne connaît pas la commande entière, il ne te propose pas de l'autoriser.
+- **Trois onglets : « Activité », « Livrables », « Demande ».** Qui travaille et l'historique ; le compte rendu en entier, la pull request et les vérifications ; ta demande et tes réponses.
+- **« Sans mission » se règle depuis la carte.** Rattache la tâche à une mission en cours ou à une nouvelle. C'est définitif : OpenRig ne permet pas de la retirer.
+- **Écris à l'agent de ton choix** en bas du panneau. Le menu ⋯ d'une tâche permet de la réassigner ou de l'annuler.
+
+### Améliorations
+
+- **Ce que tu as autorisé ou refusé depuis Missions reste écrit** dans « Historique » et « Demande », avec la commande.
+- Une carte en cours ou livrée dit où en est le travail, avec la dernière note de l'agent ou la tâche en cours.
+- Après ta réponse, la carte reste dans « En attente » jusqu'à ce que l'agent reprenne vraiment.
+- Dans Topologie, un clic sur la mission d'une tâche ouvre sa carte.
+- Un agent qui ne donne plus signe est « Sans activité » partout : Topologie et le téléphone disaient « Lâché ».
+- Les missions que les équipes lancent d'elles-mêmes ne te notifient pas ; celles que tu demandes, si.
+
+### Corrections
+
+- **OpenRig arrêté : Missions le dit**, au lieu de « OpenRig ne répond pas ».
+
 ## 0.85.0 - 2026-12-23
 
 ### Nouveautés
