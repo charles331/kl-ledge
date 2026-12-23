@@ -83,6 +83,8 @@ export interface BoardService {
   /** Whether the last read could not read a list, a row or a journal of the queue, so it may not know whose a row is. */ missed(): boolean;
   /** The card of the last read a row belongs to, which a gesture naming it must name: the open card whose own chain or open
    *  delegation holds it, before an ended card that only lists it. */ cardOf(qitemId: string): string | undefined;
+  /** The card of the last read that shows a row, for a front to open it: `cardOf`, or the card a question or a permission is asked on, which
+   *  is no row a gesture may name. */ cardShowing(qitemId: string): string | undefined;
   /** The card a piece of news or an update about a row is counted on: one of its chains' rows, or news that answers one (`replyTo`). */ newsCardOf(qitemId: string): string | undefined;
   /** The archive (docs/mockups/ledge-openrig-board-archive.md): the chains that ended before the delay, as « Livré » shows them, newest
    *  first, `limit` (50) at a time after `before` (the previous page's `next`). Reads only; never changes a row. */
@@ -247,7 +249,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   let missed = false;
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
-  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
+  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), askCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
   /** The missions of the last read with an open row, which the archive leaves out whole. */
   let liveMissions = new Set<string>();
   /** Each card's mission and its chains' root rows, from the last read and the archive's pages: what its detail reads. */
@@ -473,6 +475,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** What the gestures, the notices, the archive and a card's detail ask of the last read. */
   const keepIndex = (groups: readonly MissionCard[], chainOfRow: Map<string, string>, cards: ReadonlyMap<string, { roots?: string[]; path?: string[]; own?: ReadonlySet<string>; given?: boolean }>, from: string): void => {
     rowCards = chainOfRow;
+    askCards = new Map(groups.flatMap(g => g.card.asks.map(a => [a, g.card.id] as const)));
     // Each rule overrides the one before: any listing, an open chain's listing, its own rows, then a chain's root.
     holders = new Map(chainOfRow);
     const open = groups.flatMap(g => g.members.filter(m => m.open).map(m => [g.card.id, m] as const));
@@ -886,5 +889,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing: r => holders.get(r) ?? askCards.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

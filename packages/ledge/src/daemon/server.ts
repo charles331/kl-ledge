@@ -469,8 +469,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   let archiveAfterMs = readArchiveAfter(archivePath);
   /** What Ledge's own sessions say of a seat, for the board and the map alike. */
   const resting = (seat: string) => restingWithWork(store.all(), seat), deniedAt = (seat: string) => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat);
-  /** The Missions card of a task, from the board's last read. */
-  const cardOf = (rowId: string): string | undefined => board.cardOf(rowId);
+  /** The Missions card that shows a task, or a question to the person, from the board's last read. */
+  const cardOf = (rowId: string): string | undefined => board.cardShowing(rowId);
   const map: MapService = opts.map ?? createMap({ state: () => openrig.state(), http: fetchHttpIn(3000), path: join(openrigDir, 'last-map.json'), cardOf, background: resting, denied: deniedAt, acts: () => board.standing(), ...(opts.home ? { home: opts.home } : {}) });
   const board: BoardService = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, workedAt: seat => map.workedAt(seat), denied: deniedAt, proofState: (ref, seat) => knownRequest(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id), ownRow: id => board.ownRow(id), refresh: () => board.read(), missed: () => board.missed() });

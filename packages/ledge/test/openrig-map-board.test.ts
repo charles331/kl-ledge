@@ -35,7 +35,7 @@ function world(rows: Row[], asks: HumanAsk[] = []) {
   const state = async (): Promise<OpenRigState> => ({ ...RUNNING, receiver: COORD, coordinator: { state: 'ready' }, rigs: [rig('ledge', [n('coord.agent', COORD)]), rig('ledge-dev', [n('pilot.lead', LEAD), n('dev.back', BACK), n('review.qa', QA)])] });
   const f = fakeRig({ rows: w.rows }), denied = (seat: string) => w.denied[seat];
   const map: MapService = createMap({ state, http: async (m, url, body) => (url.endsWith('/graph') ? { status: 200, json: { nodes: [], edges: [] } } : f.http(m, url, body)), path: join(dir, 'last-map.json'), now: () => w.now,
-    cardOf: id => board.cardOf(id), denied, acts: () => board.standing() });
+    cardOf: id => board.cardShowing(id), denied, acts: () => board.standing() });
   const board: BoardService = createBoard({ state: async () => map.saw(await state()), http: f.http, now: () => w.now, asks: async () => w.asks, journal: async () => [], seen: () => undefined, denied, workedAt: seat => map.workedAt(seat) });
   const taskOnMap = async (id: string) => { const r = await map.read(); if (!('map' in r)) throw new Error(r.error); return r.map.tasks.find(x => x.id === id)!; };
   return {
@@ -99,5 +99,29 @@ describe('#217 #164 a task is in the same state on the map and on the board', ()
     x.w.activity = { [BACK]: 'running' }; await x.board.read();
     x.w.activity = {}; x.to('20:10');
     expect(await x.both()).toMatchObject({ board: 'working', map: undefined });
+  });
+});
+
+describe('#217 #164 the card the map names for a task', () => {
+  const cardsOn = async (x: ReturnType<typeof world>) => { await x.board.read(); const r = await x.map.read(); return 'map' in r ? Object.fromEntries(r.map.tasks.map(k => [k.id, k.card])) : r; };
+
+  it('is its mission\'s, whichever of its rows it is: not only the first nor the one that decides', async () => {
+    const rows = [...delegated().map(r => (r.qitemId === 'back' ? { ...r, state: 'blocked', blockedOn: 'part' } : r)),
+      row('part', BACK, QA, 'in-progress', '19:35', { ...M1, claimedAt: t('19:36') }), row('aside', LEAD, QA, 'pending', '19:20', M1)];
+    const x = world(rows);
+    expect(parseBoardCards((await x.board.read()).cards).map(c => [c.id, c.row])).toEqual([['req', 'part']]);
+    expect(await cardsOn(x)).toEqual({ lead: 'req', back: 'req', part: 'req', aside: 'req' });
+  });
+
+  it('for a question or a permission to the person, the card that asks it; a gesture still cannot name it as a task', async () => {
+    const q = question('ask', BACK, { permission: true });
+    const x = world([...delegated(), { ...q.row, tags: ['runner-permission'] }], [q.ask]);
+    expect((await cardsOn(x)) as object).toMatchObject({ back: 'req', ask: 'req' });
+    expect(x.board.cardOf('ask')).toBeUndefined();
+  });
+
+  it('a task without a mission has a card of its own; the queue\'s own rows have none', async () => {
+    const x = world([row('apart', LEAD, BACK, 'pending', '19:20'), row('qitem-recovery-1', LEAD, BACK, 'in-progress', '19:00')]);
+    expect(await cardsOn(x)).toEqual({ apart: 'apart', 'qitem-recovery-1': undefined });
   });
 });
