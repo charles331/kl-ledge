@@ -3,7 +3,7 @@ import { CARD_REPORT_MAX, CARD_REPORTS_MAX, OpenRigBoardChangedSchema, parseBoar
 import { CHAIN_MAX, createBoard, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
-import { REPORTS_BYTES } from '../src/daemon/openrigTasks.js';
+import { DETAIL_BYTES } from '../src/daemon/openrigTasks.js';
 import { createRequests, missionLine } from '../src/daemon/openrigRequests.js';
 import { CANCELED, LIFTED, REASSIGNED } from '../src/daemon/openrigWords.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
@@ -1837,6 +1837,28 @@ describe('#217 board: a mission\'s detail', () => {
     expect((await boardOf({ rows: team }).board.detail('mission:old')).request).toBeUndefined();
   });
 
+  it('everything together stays far under a frame: the newest first, the request and the tasks whole, and the answer says it is partial', async () => {
+    const at = (i: number) => `2026-11-27T18:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`;
+    const notes = (n: number) => ({ back: Array.from({ length: n }, (_, i) => ({ ...step('in-progress', '18:00', BACK, `${i} ${'é\n'.repeat(4000)}`), ts: at(i) })) });
+    const more = Array.from({ length: 60 }, (_, i) => ({ ...row(`more${i}`, PERSON, BACK, 'done', '17:30', { tags: M1, body: 'x'.repeat(20_000), closureReason: 'no-follow-on' }), tsCreated: at(i * 10) }));
+    const size = (d: unknown) => Buffer.byteLength(JSON.stringify(d));
+    const d = await boardOf({ rows: [...mission(), ...more], steps: notes(600), state: busy }).board.detail('req');
+    expect(size(d)).toBeGreaterThan(DETAIL_BYTES / 2);
+    expect(size(d)).toBeLessThan(DETAIL_BYTES + 64 * 1024);
+    expect(d.error).toBe('partial');
+    expect(d.request!.text).toBe('Corriger le tiroir\nIl se ferme seul.');
+    expect(d.tasks!.map(x => x.id)).toEqual(expect.arrayContaining(['back', 'lead', 'qa', 'more0', 'more59']));
+    expect(d.history[0]).toMatchObject({ from: PERSON, title: 'Corriger le tiroir' });
+    // No hole: what is kept is the latest of each list, in its order.
+    const said = d.thread.filter(e => e.kind === 'note').map(e => e.at);
+    expect(said).toEqual(Array.from({ length: said.length }, (_, i) => at(600 - said.length + i)));
+    expect(d.request!.followups.map(f => f.at)).toEqual(more.map(r => r.tsCreated).slice(-d.request!.followups.length));
+    // The same mission with less to say is given whole.
+    const few = await boardOf({ rows: mission(), steps: notes(3), state: busy }).board.detail('req');
+    expect(few.error).toBeUndefined();
+    expect(few.thread.filter(e => e.kind === 'note')).toHaveLength(3);
+  });
+
   it('a long text is cut to what the message takes', async () => {
     const rows = mission().map(r => (r.qitemId === 'req' ? { ...r, body: 'x'.repeat(20_000) } : r.qitemId === 'qa' ? { ...r, resolution: 'y'.repeat(900) } : r));
     const d = await boardOf({ rows, state: busy }).board.detail('req');
@@ -2160,8 +2182,8 @@ describe('#217 board: the result of a request, sent to the person', () => {
       const body = c.repeat(CARD_REPORT_MAX / c.length);
       const d = await detail([req(), ...Array.from({ length: CARD_REPORTS_MAX }, (_, i) => news(`n${i}`, `17:${59 - i}`, { tags, body }))]);
       const reports = d.reports!;
-      expect(Buffer.byteLength(JSON.stringify(reports))).toBeLessThan(REPORTS_BYTES + 20_000);
-      expect(REPORTS_BYTES * 4).toBeLessThan(4 * 1024 * 1024);
+      expect(Buffer.byteLength(JSON.stringify(reports))).toBeLessThan(DETAIL_BYTES + 20_000);
+      expect(DETAIL_BYTES * 4).toBeLessThan(4 * 1024 * 1024);
       expect(reports).toHaveLength(CARD_REPORTS_MAX);
       const whole = reports.findIndex(r => r.cut);
       expect(whole).toBeGreaterThan(0);

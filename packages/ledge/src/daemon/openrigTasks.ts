@@ -1,4 +1,4 @@
-import { CARD_LINE_MAX, CARD_REPORT_MAX, CARD_REPORTS_MAX, CARD_TEXT_MAX, type CardReport, type CardRequest, type CardTask, type HumanAsk } from '@ledge/protocol';
+import { CARD_LINE_MAX, CARD_REPORT_MAX, CARD_REPORTS_MAX, CARD_TEXT_MAX, type CardReport, type CardRequest, type CardTask, type HumanAsk, type OpenRigCardDetail } from '@ledge/protocol';
 import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
@@ -138,9 +138,9 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
   } };
 }
 
-/** The most bytes the texts of a detail's reports take together on the wire, far under the 4 MiB of a frame: a frame over it closes the
- *  connection, and one character may take six bytes once in JSON. */
-export const REPORTS_BYTES = 512 * 1024;
+/** The most bytes a card's detail takes on the wire, far under the 4 MiB of a frame: a frame over it closes the connection, and one
+ *  character may take six bytes once in JSON. */
+export const DETAIL_BYTES = 512 * 1024;
 /** What a text takes in a JSON frame, its quotes left out. */
 const wireBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text)) - 2;
 /** The first `max` units of a text, never half of a character written in two (an emoji). */
@@ -155,18 +155,48 @@ function fitting(text: string, bytes: number): string {
   return headOf(text, low);
 }
 
-/** What the agents reported to the person, from the news rows of a card, newest first and within `REPORTS_BYTES`: past it, a report is cut,
- *  then has only its title, as a row OpenRig gave without its body. The caller says when there are more than `CARD_REPORTS_MAX`. */
+/** What the agents reported to the person, from the news rows of a card, newest first; one that OpenRig gave without its body has only its
+ *  title. The caller says when there are more than `CARD_REPORTS_MAX`. */
 export function reportsOf(news: Iterable<Json>): CardReport[] {
-  const reports = [...news].map((r): CardReport => {
+  return [...news].map((r): CardReport => {
     const title = cutTo(titleOf(r), CARD_LINE_MAX), body = str(r.body);
     const cut = body ? body.length > CARD_REPORT_MAX : Array.isArray(r.fieldsElided) && r.fieldsElided.includes('body');
     return { id: idOf(r), at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', title, text: headOf(body ?? title, CARD_REPORT_MAX), ...(cut ? { cut: true as const } : {}) };
   }).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0, CARD_REPORTS_MAX);
-  let left = REPORTS_BYTES;
-  return reports.map(r => {
+}
+
+/**
+ * A detail within `DETAIL_BYTES`, whatever its lists hold: first what the panel starts from (the first request, the first row, the tasks,
+ * the deliverables), then what was said, given, answered and reported, the newest first. Past the budget, a report is cut, then has only
+ * its title, and says so itself; anything older is left out, and `cut` says it.
+ */
+export function withinBudget<T extends Omit<OpenRigCardDetail, 'type' | 'requestId'>>(d: T): { detail: T; cut: boolean } {
+  let left = DETAIL_BYTES, cut = false;
+  const fits = (x: unknown): boolean => {
+    const size = Buffer.byteLength(JSON.stringify(x));
+    if (size <= left) { left -= size; return true; }
+    // Nothing older goes in after it: a list has no hole.
+    left = 0; cut = true;
+    return false;
+  };
+  const { request } = d, first = d.history[0], thread = d.thread.map(e => ({ ...e, text: whole(e.text) }));
+  if (request) fits({ at: request.at, text: request.text });
+  if (first) fits(first);
+  const tasks = d.tasks?.filter(fits), proofs = d.proofs.filter(fits), attached = d.attached?.filter(fits);
+  const kept = new Set<object>(first ? [first] : []), reports = new Map<object, CardReport>();
+  const report = (r: CardReport): void => {
     const size = wireBytes(r.text), text = size <= left ? r.text : fitting(r.text, left);
     left -= Math.min(size, left);
-    return text === r.text ? r : { ...r, text: text || r.title, cut: true as const };
-  });
+    reports.set(r, text === r.text ? r : { ...r, text: text || r.title, cut: true as const });
+  };
+  // The lines of a moment go before the report they tell of.
+  const said = [...thread, ...d.history.slice(1), ...(request ? [...request.followups, ...request.answers] : [])];
+  const dated = [...said.map(x => ({ at: x.at, x, report: undefined })), ...(d.reports ?? []).map(r => ({ at: r.at, x: r, report: r }))];
+  for (const e of dated.sort((a, b) => b.at.localeCompare(a.at))) { if (e.report) report(e.report); else if (fits(e.x)) kept.add(e.x); }
+  const has = (x: object): boolean => kept.has(x);
+  return { cut, detail: {
+    ...d, thread: thread.filter(has), history: d.history.filter(has), proofs, ...(tasks ? { tasks } : {}), ...(attached ? { attached } : {}),
+    ...(d.reports ? { reports: d.reports.map(r => reports.get(r)!) } : {}),
+    ...(request ? { request: { ...request, followups: request.followups.filter(has), answers: request.answers.filter(has) } } : {})
+  } };
 }

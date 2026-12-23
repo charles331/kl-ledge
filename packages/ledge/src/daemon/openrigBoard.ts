@@ -8,7 +8,7 @@ import { proofsOf, type ProofStateOf } from './openrigProofs.js';
 import { askText, awaitingSeat, blockedOnOf, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, refusalsOn, STALLED_MS, tagsOf, workBySeat, type AskOn, type PlaceContext } from './openrigRowState.js';
 import { actsByRow, createSent, rowOfAct, type AskPlace, type SentWhat, type StandingAct } from './openrigSent.js';
 import { attachedTo, permissionsOf } from './openrigSettled.js';
-import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
+import { answerText, reportsOf, requestOf as requestDetail, tasksOf, withinBudget } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
   CHAIN_MAX, CHANGED_MS, delegates, ENDS, holderNotes, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
@@ -894,7 +894,8 @@ export function createBoard(deps: BoardDeps): BoardService {
     // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
     if (tasksPartial || requestPartial || settledPartial || q.missed()) partial = true;
     if (news.size > CARD_REPORTS_MAX) partial = true;
-    return { id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
+    const { detail, cut } = withinBudget({ id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}) });
+    return { ...detail, ...(partial || cut ? { error: 'partial' } : {}) };
   };
 
   const missionOfRow: BoardService['missionOfRow'] = async id => {
