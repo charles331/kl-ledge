@@ -1,4 +1,4 @@
-import type { OpenRigBoardChanged, OpenRigInfra, OpenRigState, OpenRigUpdateRun, OpenRigUpdateView } from '@ledge/protocol';
+import type { OpenRigBoardChanged, OpenRigInfra, OpenRigMap, OpenRigState, OpenRigUpdateRun, OpenRigUpdateView } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, twoProjects, type FakeInfra } from './daemon';
 import { realFonts } from './fonts';
@@ -20,6 +20,9 @@ const RIGS = [
   rig('web-dev', [node('orch-lead@web-dev'), node('dev-build@web-dev', 'running'), node('dev-review@web-dev'), node('design-ux@web-dev')]),
   rig('docs', [node('orch-lead@docs'), node('write-guide@docs', 'running'), node('write-site@docs'), node('write-review@docs')])
 ];
+/** The same teams on « Topologie », where the film starts. */
+const MAP = { at: NOW, tasks: [], teams: RIGS.map(r => ({ rig: r.name, status: 'running', links: r.nodes.slice(1).map(n => ({ from: r.nodes[0]!.session, to: n.session, kind: 'delegates_to' })),
+  seats: r.nodes.map(n => ({ seat: n.session, name: n.logicalId, runtime: n.runtime, model: 'claude-opus-5-5', status: 'running', activity: n.activity, stopped: false })) })) } as unknown as OpenRigMap;
 /** OpenRig read at `ms`, in this version; its process is another one after the restart. */
 const running = (version: string, ms: number) => ({
   installed: true, version, daemon: { state: 'running', port: 7433, pid: version === '0.8.1' ? 4242 : 5151, startedAt: new Date(version === '0.8.1' ? at('22T12:28') : ms).toISOString() }, kernel: { state: 'stopped' },
@@ -53,8 +56,8 @@ test('what\'s up: openrig-update', async ({ page }) => {
   await realFonts(page);
   await installCursor(page, { x: 600, y: 450 });
   const extras: NonNullable<Parameters<typeof fakeDaemon>[2]> & FakeInfra = {
-    projects: twoProjects, machines: [{ id: 'local', label: 'Laptop' }], openrig: running('0.8.1', NOW), infra: { infra: infra(4242, NOW) }, board: { board: BOARD }, update: NEWER,
-    daemon: { version: LEDGE_VERSION, install: 'npm', systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigInfra: true, openrigUpdate: true, openrigRig: true, ping: true },
+    projects: twoProjects, machines: [{ id: 'local', label: 'Laptop' }], openrig: running('0.8.1', NOW), infra: { infra: infra(4242, NOW) }, board: { board: BOARD }, map: { map: MAP }, update: NEWER,
+    daemon: { version: LEDGE_VERSION, install: 'npm', systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigInfra: true, openrigMap: true, openrigSpecs: true, openrigUpdate: true, openrigRig: true, ping: true },
     updateAct: ask => { if (ask.kind !== 'start') return { result: 'refused' }; extras.update = during(0); return { result: 'started' }; }
   };
   const daemon = await fakeDaemon(page, [], extras);
@@ -73,7 +76,9 @@ test('what\'s up: openrig-update', async ({ page }) => {
   await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
   await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
   const menu = page.getByRole('navigation', { name: 'Sections d’OpenRig' });
-  await menu.getByRole('button', { name: /^Rigs/ }).click();
+  await expect(menu.getByRole('button')).toHaveText([/^Missions/, /^Topologie/, /^Spécifications/, /^Infrastructure/]);
+  await menu.getByRole('button', { name: /^Topologie/ }).click();
+  await expect(page.locator('.topo-canvas').getByRole('button', { name: /^lead/i }).first()).toBeVisible();
   const entry = menu.getByRole('button', { name: /^Infrastructure/ }), dot = menu.locator('.ide-orp-nd');
   await expect(dot).toHaveClass(/warn/);
   await page.evaluate(() => document.fonts.ready);

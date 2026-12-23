@@ -80,6 +80,11 @@ test('what\'s up: openrig-specs', async ({ page }) => {
   const screen = page.locator('.ide-orp'), names = screen.getByRole('navigation', { name: 'Specs' }), main = screen.locator('.spc-main'), dialog = page.getByRole('dialog');
   const spec = (name: string) => names.getByRole('button', { name: new RegExp(`^${name}`) });
   await spec('web-dev').click();
+  // A rig's tab is opened once before the film: the one that ends it then draws its map at once, with no « Lecture… ».
+  await main.getByRole('button', { name: 'Lancer…' }).click();
+  await dialog.getByRole('button', { name: 'Voir le rig' }).click();
+  await expect(page.locator('.ide-rig-head').first()).toBeVisible();
+  await page.getByRole('button', { name: /^Fermer .*web-dev/ }).click();
   await expect(main.getByRole('region', { name: 'Codeur' })).toContainText('tourne sur sonnet-5-5');
   await page.evaluate(() => document.fonts.ready);
   const p = new Pointer(page, 1000, 470);
@@ -135,18 +140,27 @@ test('what\'s up: openrig-specs', async ({ page }) => {
   await p.click(main.getByRole('button', { name: 'Lancer…' }), 900);
   await expect(dialog).toContainText('Lancer bugfix');
   await pause(1300);
-  // At the top: the window's buttons are at the bottom.
+  const model = dialog.getByRole('textbox', { name: /fix\.dev$/ }), go = dialog.getByRole('button', { name: /^Lancer/ });
+  await p.over(dialog.getByText('Plus d’options'), 700);
+  await shot.caption('');
+  await p.click(dialog.getByText('Plus d’options'), 100);
+  await expect(model).toBeVisible();
+  // At the top: the roles and the window's buttons are under it.
   await shot.caption('Tu choisis le modèle de chaque rôle', { top: true });
-  await p.click(dialog.getByText('Plus d’options'), 800);
-  const model = dialog.getByRole('textbox', { name: /fix\.dev$/ });
   await p.click(model, 900);
   await model.press('ControlOrMeta+a');
   await model.pressSequentially('sonnet', { delay: 90 });
-  await pause(1500);
-  await p.click(dialog.getByRole('button', { name: /^Lancer/ }), 900);
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByText('n’existe plus')).toHaveCount(0);
-  await shot.caption('L’équipe est en marche');
   await pause(1800);
+  // The caption goes before the window does, and the next one waits for the team's map.
+  await p.over(go, 900);
+  await shot.caption('');
+  await pause(200);
+  await p.click(go, 50);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.ide-rig-canvas').getByText('fix.dev')).toBeVisible();
+  await expect(page.getByText('n’existe plus').filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByText('Lecture…').filter({ visible: true })).toHaveCount(0);
+  await shot.caption('L’équipe tourne');
+  await pause(2200);
   await shot.stop();
 });
