@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CARD_REPORT_MAX, CARD_REPORTS_MAX, OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
-import { CHAIN_MAX, createBoard, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
+import { CHAIN_MAX, createBoard, HANDOFF_MAX, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { DETAIL_BYTES } from '../src/daemon/openrigTasks.js';
@@ -42,6 +42,7 @@ describe('#162 board: constants', () => {
     expect(STALLED_MS).toBe(15 * 60_000);
     expect(DELIVERED_MS).toBe(24 * 3_600_000);
     expect(CHAIN_MAX).toBe(8);
+    expect(HANDOFF_MAX).toBe(64);
   });
 });
 
@@ -230,9 +231,9 @@ describe('#162 board: En cours and Livré', () => {
     expect(parseBoardCards(b.cards).map(c => [c.id, c.column, c.kind])).toEqual([['r1', 'delivered', 'delivered']]);
   });
 
-  it('a chain beyond CHAIN_MAX or with an erased predecessor is shown partial', async () => {
-    const long: Row[] = Array.from({ length: CHAIN_MAX + 2 }, (_, i) => row(`l${i}`, i === 0 ? PERSON : LEAD, BACK, i === CHAIN_MAX + 1 ? 'in-progress' : 'handed-off', '17:00',
-      { ...(i ? { handedOffFrom: `l${i - 1}` } : {}), ...(i === CHAIN_MAX + 1 ? { claimedAt: t('17:01') } : { handedOffTo: BACK }) }));
+  it('a chain beyond HANDOFF_MAX or with an erased predecessor is shown partial', async () => {
+    const long: Row[] = Array.from({ length: HANDOFF_MAX + 2 }, (_, i) => row(`l${i}`, i === 0 ? PERSON : LEAD, BACK, i === HANDOFF_MAX + 1 ? 'in-progress' : 'handed-off', '17:00',
+      { ...(i ? { handedOffFrom: `l${i - 1}` } : {}), ...(i === HANDOFF_MAX + 1 ? { claimedAt: t('17:01') } : { handedOffTo: BACK }) }));
     const a = await boardOf({ rows: long, state: stateWith({ [BACK]: 'running' }) }).board.read();
     expect(parseBoardCards(a.cards).map(c => [c.id, c.kind, c.partial])).toEqual([['l2', 'working', true]]);
     expect(a.partial).toBe(true);
@@ -583,6 +584,47 @@ describe('board: a delegation followed through blockedOn', () => {
     const done = [{ ...rows[0]!, state: 'done', closureReason: 'no-follow-on', tsUpdated: t('19:59') }, rows[1]!];
     const after = await boardOf({ rows: done, steps }).board.read();
     expect(parseBoardCards(after.cards).map(c => [c.id, c.column])).toEqual([['req', 'delivered']]);
+  });
+
+  /** A closed mission whose delegation was handed on `n` times before it ended (design-ux ↔ review-qa rounds). */
+  const handedOn = (n: number) => {
+    const rows = [
+      row('req', PERSON, COORD, 'done', '19:00', { tags: ['mission:M1'], closureReason: 'no-follow-on', tsUpdated: t('19:59') }),
+      ...Array.from({ length: n + 1 }, (_, i) => row(`d${i}`, i ? LEAD : COORD, LEAD, i === n ? 'done' : 'handed-off', '19:45',
+        { ...(i ? { handedOffFrom: `d${i - 1}` } : {}), ...(i < n ? { handedOffTo: LEAD } : { closureReason: 'no-follow-on' }), tsUpdated: t('19:57') }))
+    ];
+    const steps = { req: [step('pending', '19:00', PERSON, 'created'), step('blocked', '19:45', COORD, 'Confié au lead', { closureTarget: 'd0' }), step('pending', '19:57', 'queue@system', 'blocker resolved')] };
+    return boardOf({ rows, steps }).board.read();
+  };
+
+  it('a closed mission whose delegation was handed on more than 8 times is « Livré », read whole', async () => {
+    const r = await handedOn(12);
+    expect(parseBoardCards(r.cards).map(c => [c.column, c.kind, c.partial])).toEqual([['delivered', 'delivered', undefined]]);
+  });
+
+  it('a delegation handed on beyond HANDOFF_MAX stays read in part: never « Livré »', async () => {
+    const r = await handedOn(HANDOFF_MAX + 1);
+    // The mission waits; the chain's tail, not traced back to it, is a card of its own, read in part too.
+    expect(parseBoardCards(r.cards).map(c => [c.mission, c.column, c.kind, c.partial])).toEqual([['M1', 'waiting', 'blocked', true], [undefined, 'delivered', 'delivered', true]]);
+  });
+
+  // review-qa2 on 24f94aa4c: the ended delegations used to be looked for only while fewer than CHAIN_MAX * 2 rows were taken, so an open
+  // delegation handed on 16 times hid an earlier one that ended: its row was a « Livré » card of its own, its news not on the request.
+  it('a delegation that ended stays the card\'s beside an open delegation handed on 16 times', async () => {
+    const n = 16;
+    const rows = [
+      row('req', PERSON, COORD, 'blocked', '19:00', { tags: ['mission:M1'], blockedOn: 'd0', claimedAt: t('19:01'), tsUpdated: t('19:45') }),
+      row('e0', COORD, BACK, 'done', '19:10', { closureReason: 'no-follow-on', tsUpdated: t('19:40') }),
+      ...Array.from({ length: n + 1 }, (_, i) => row(`d${i}`, i ? LEAD : COORD, LEAD, i === n ? 'in-progress' : 'handed-off', '19:45',
+        { ...(i ? { handedOffFrom: `d${i - 1}` } : {}), ...(i < n ? { handedOffTo: LEAD } : { claimedAt: t('19:50') }), tsUpdated: t('19:50') }))
+    ];
+    const steps = { req: [step('pending', '19:00', PERSON, 'created'), step('blocked', '19:10', COORD, 'Confié au back', { closureTarget: 'e0' }),
+      step('pending', '19:40', 'queue@system', 'blocker resolved'), step('blocked', '19:45', COORD, 'Confié au lead', { closureTarget: 'd0' })] };
+    const { board } = boardOf({ rows, steps, state: stateWith({ [LEAD]: 'running' }), journal: [env('d1', 'update', 'e0', { receivedAt: t('19:40') })] });
+    const r = await board.read();
+    expect(parseBoardCards(r.cards).map(c => [c.id, c.mission, c.column, c.partial])).toEqual([['req', 'M1', 'running', undefined]]);
+    expect(card(r.cards, 'req')).toMatchObject({ holder: { seat: LEAD }, updates: 1 });
+    expect(board.cardOf('e0')).toBe('req');
   });
 
   it('the detail follows the work down: the delegated rows\' notes and steps are in the thread and the history', async () => {
@@ -1551,8 +1593,8 @@ describe('#217 board: only a queue read that failed refuses an attach', () => {
 
   const task = () => row('w1', LEAD, BACK, 'in-progress', '17:00', { claimedAt: t('17:01') });
   /** A chain longer than the board follows: handed on again and again, still open at its end. */
-  const long = (): Row[] => Array.from({ length: CHAIN_MAX + 2 }, (_, i) => row(`h${i}`, LEAD, BACK, i === CHAIN_MAX + 1 ? 'in-progress' : 'handed-off', '16:00',
-    { ...(i ? { handedOffFrom: `h${i - 1}` } : {}), ...(i <= CHAIN_MAX ? { handedOffTo: `h${i + 1}` } : {}) }));
+  const long = (): Row[] => Array.from({ length: HANDOFF_MAX + 2 }, (_, i) => row(`h${i}`, LEAD, BACK, i === HANDOFF_MAX + 1 ? 'in-progress' : 'handed-off', '16:00',
+    { ...(i ? { handedOffFrom: `h${i - 1}` } : {}), ...(i <= HANDOFF_MAX ? { handedOffTo: `h${i + 1}` } : {}) }));
 
   it.each([
     ['a chain too long elsewhere', () => [task(), ...long()], {}],

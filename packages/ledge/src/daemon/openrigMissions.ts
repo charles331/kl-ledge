@@ -21,8 +21,11 @@ const OPEN = new Set<string>(['pending', 'in-progress', 'blocked']);
 export const ENDS: ReadonlySet<string> = new Set<string>(['done', 'canceled', 'failed', 'denied']);
 /** The operator's own rigs (#163: the kernel, and the coordinator's): a row to one of them is never a mission. */
 export const OPERATOR_RIGS: ReadonlySet<string> = new Set([KERNEL_RIG, COORDINATOR_RIG]);
-/** How far a chain of handoffs is followed, backwards from an open row or forwards from a child. */
+/** How many levels of links are followed: delegations down, `blockedOn` rounds. */
 export const CHAIN_MAX = 8;
+/** How many rows of one chain of handoffs are read, backwards or forwards: review rounds hand a row on often. A chain cut there is
+ *  read in part. */
+export const HANDOFF_MAX = 64;
 /** One list read's limit; a read that fills it may leave rows out (partial). */
 const LIST_LIMIT = 2000;
 /** How far back rows changed by others are read for a mission's links (`cites_mission`, `blocked_on`). */
@@ -302,7 +305,7 @@ export function createMissions(deps: MissionsDeps): MissionsService {
   return { list };
 }
 
-/** How a walk back along `handedOffFrom` ended: `stop` the row asked for was met, `root` a row with no predecessor, `max` CHAIN_MAX rows
+/** How a walk back along `handedOffFrom` ended: `stop` the row asked for was met, `root` a row with no predecessor, `max` HANDOFF_MAX rows
  *  were read, `erased` a predecessor OpenRig no longer gives back. */
 export type WalkEnd = 'stop' | 'root' | 'max' | 'erased';
 
@@ -380,7 +383,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   const forward = async (r: Json): Promise<{ chain: Json[]; whole: boolean }> => {
     const chain = [r];
     for (let cur = r; handedOn(cur); ) {
-      if (chain.length >= CHAIN_MAX) return { chain, whole: false };
+      if (chain.length >= HANDOFF_MAX) return { chain, whole: false };
       const next = await successor(str(cur.qitemId)!);
       // Closed `done` « handed_off_to » someone with no new row (the result goes back to them): an end, whole.
       if (next === null && ENDS.has(str(cur.state) ?? '') && !str(cur.handedOffTo)) return { chain, whole: true };
@@ -395,7 +398,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
       if (stop?.(cur)) return { chain: back.reverse(), end: 'stop' };
       const prev = str(cur.handedOffFrom);
       if (!prev) return { chain: back.reverse(), end: 'root' };
-      if (back.length >= CHAIN_MAX) return { chain: back.reverse(), end: 'max' };
+      if (back.length >= HANDOFF_MAX) return { chain: back.reverse(), end: 'max' };
       const p = await row(prev);
       if (!p) return { chain: back.reverse(), end: 'erased' };
       back.push(p); cur = p;

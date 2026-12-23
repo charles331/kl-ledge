@@ -11,7 +11,7 @@ import { attachedTo, permissionsOf } from './openrigSettled.js';
 import { answerText, reportsOf, requestOf as requestDetail, tasksOf, withinBudget } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
-  CHAIN_MAX, CHANGED_MS, delegates, ENDS, holderNotes, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
+  CHAIN_MAX, CHANGED_MS, HANDOFF_MAX, delegates, ENDS, holderNotes, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
   type QueueReader
 } from './openrigMissions.js';
 import { isDrop, REROUTED, rerouteIn } from './openrigWords.js';
@@ -37,7 +37,7 @@ import { isDrop, REROUTED, rerouteIn } from './openrigWords.js';
  * mission it is part of that mission's card, without one it is a card « sans mission » (`loose`) while it is open.
  */
 
-export { CHAIN_MAX, STALLED_MS };
+export { CHAIN_MAX, HANDOFF_MAX, STALLED_MS };
 /** How long a chain that ended stays in « Livré » by default; the machine's own delay is `BoardDeps.archiveAfter`. */
 export const DELIVERED_MS = DEFAULT_ARCHIVE_AFTER_MS;
 /** The ended rows the archive reads, newest first: beyond them it says `partial` (its total is then a lower bound). */
@@ -178,8 +178,10 @@ async function delegated(q: ReturnType<typeof queueReader>, chain: readonly Json
   // The delegations that ended: their rows are the card's (its news, its updates), never a « Livré » card of their own. Read from the
   // journals of the chain's last row and of the rows delegated to (read for the card anyway): a delegation made by a row before it
   // was handed on is not looked for, so a read costs no journal per handed-on row.
+  // Bounded by the journals read, not by the rows taken: one delegation's chain of handoffs may bring many rows.
+  let journals = 0;
   for (const r of [chain.at(-1)!, ...rows]) {
-    if (rows.length >= CHAIN_MAX * 2) break;
+    if (++journals > CHAIN_MAX * 2) break;
     const steps = await q.journal(r);
     if (!steps) { partial = true; continue; }
     for (const on of blockedOnOf(steps)) {
