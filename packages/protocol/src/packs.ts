@@ -39,6 +39,8 @@ export const PackManifestSchema = z.object({
   name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}\p{Cf}]*$/u),
   /** A theme without colours keeps Ledge's. */ palette: z.object({ dark: PackColorsSchema.optional(), light: PackColorsSchema.optional() }).optional(),
   mascots: z.object({ claude: mascot, codex: mascot, cursor: mascot, omp: mascot, agy: mascot }).optional(),
+  /** What stands for each tool where Ledge draws its logo: lists, tabs, the launch window. Square, read at 12 to 16 pixels. */
+  icons: z.object({ claude: file, codex: file, cursor: file, omp: file, agy: file }).optional(),
   surfaces: z.object({ frame: file, explorer: file, thread: file, terminal: file }).optional(),
   atelier: PackAtelierSchema.optional()
 });
@@ -46,7 +48,7 @@ export type PackManifest = z.infer<typeof PackManifestSchema>;
 
 /** The images a manifest names, each once. */
 export function packFiles(m: PackManifest): string[] {
-  const names = [...Object.values(m.mascots ?? {}).flatMap(x => x ?? []).flatMap(x => [x.rest, x.working, x.backdrop]), ...Object.values(m.surfaces ?? {}),
+  const names = [...Object.values(m.mascots ?? {}).flatMap(x => x ?? []).flatMap(x => [x.rest, x.working, x.backdrop]), ...Object.values(m.icons ?? {}), ...Object.values(m.surfaces ?? {}),
     m.atelier?.floor, m.atelier?.zone, m.atelier?.table, ...(m.atelier?.props ?? [])];
   return [...new Set(names.filter((n): n is string => n !== undefined))];
 }
