@@ -13,6 +13,8 @@ const SENT_MAX = 200;
 export type SentWhat = BoardSent['what'];
 /** The seat an act is for, and its work: the open row that waited, with its holder; else the seat that asked, with its mission. */
 export interface AskPlace { seat: string; row?: string; mission?: string }
+/** An act the seat has not answered yet by working, with the open row it concerns, or its mission when no row is known. */
+export interface StandingAct { row?: string; mission?: string; sent: BoardSent }
 interface Entry extends Partial<AskPlace> {
   /** The row or the seat the person acted on. */ target: { row: string } | { seat: string };
   at: number; what: SentWhat;
@@ -103,7 +105,7 @@ export function createSent(now: () => number) {
   };
 
   /** The acts still standing, the latest first, each with the open row or the mission it concerns. */
-  const standing = (): { row?: string; mission?: string; sent: BoardSent }[] => [...entries.values()]
+  const standing = (): StandingAct[] => [...entries.values()]
     .filter(e => !!e.seat && (!!e.row || !!e.mission) && now() - e.at < STALLED_MS).sort((a, b) => b.at - a.at)
     .map(e => ({ ...(e.row ? { row: e.row } : { mission: e.mission }), sent: { at: iso(e.at), seat: e.seat!, what: e.what } }));
 

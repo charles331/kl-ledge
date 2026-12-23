@@ -24,7 +24,7 @@ afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); })
 afterEach(stopAll);
 
 async function serve(map?: Partial<MapService>, more: object = {}) {
-  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig, ...more, ...(map ? { map: { saw: st => st, settled: async () => {}, ...map } as MapService } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
+  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig, ...more, ...(map ? { map: { saw: st => st, workedAt: () => 0, settled: async () => {}, ...map } as MapService } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
   close.push(() => srv.close());
   const front = async () => {
     const got: ServerMessage[] = [], ws = new WebSocket(`ws://127.0.0.1:${srv.port}`, { headers: authHeaders() });

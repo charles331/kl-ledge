@@ -2,13 +2,14 @@ import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname } from 'node:path';
-import { daemonDown, OpenRigMapSchema, type BoardDenied, type MapTask, type MapTeam, type OpenRigMap, type OpenRigState, type Rig } from '@ledge/protocol';
+import { daemonDown, OpenRigMapSchema, type BoardDenied, type MapTask, type MapTeam, type OpenRigMap, type OpenRigState, type Rig, type RigSeat } from '@ledge/protocol';
 import { renameRetry } from '../fs-retry.js';
 import { log } from '../log.js';
 import { readGraph } from './openrig.js';
-import { STALLED_MS } from './openrigBoard.js';
 import type { RigHttp } from './openrigHuman.js';
-import { isExternal, isPerson, isSweep, obj, oneLine, pool, queueReader, sinceOf, str, type Json } from './openrigMissions.js';
+import { isSweep, obj, oneLine, pool, queueReader, sinceOf, str, toPerson, type Json } from './openrigMissions.js';
+import { awaitingSeat, idOf, isPermissionAsk, placeOf, refusalsOn, tagsOf, workBySeat, type AskOn, type PlaceContext } from './openrigRowState.js';
+import type { StandingAct } from './openrigSent.js';
 import { scrub } from './report.js';
 
 /**
@@ -25,19 +26,21 @@ const TASKS_MAX = 10_000;
 const SUMMARY_MAX = 4_000;
 /** A map that says the same is written again this often, for its date. */
 const REWRITE_MS = 60_000;
-const WORKING = new Set(['running', 'working', 'busy']), IDLE = new Set(['idle', 'idle-at-prompt']);
+const WORKING = new Set(['running', 'working', 'busy']);
 
 export type MapRead = { map: OpenRigMap } | { error: 'absent' | 'stopped' | 'unreachable' };
 export interface MapService {
   /** Simultaneous asks share one read. */ read(): Promise<MapRead>;
   /** Notes which agents work in a state someone else read, so that one that has just finished is not « lâché »; gives the state back. */ saw(st: OpenRigState): OpenRigState;
+  /** When either of them last saw this agent at work, 0 when it never did. */ workedAt(seat: string): number;
   /** The last map kept is on disk. */ settled(): Promise<void>;
 }
 export interface MapDeps {
   state(): Promise<OpenRigState>; http: RigHttp; /** Where the last map is kept. */ path: string; home?: string; now?: () => number;
   /** The board's card of a task. */ cardOf(rowId: string): string | undefined;
   /** Whether the agent, at its prompt, still has work in the background. */ background?: (seat: string) => boolean;
-  /** The auto-mode refusal the agent's last turn stopped on. */ denied?: (seat: string) => Pick<BoardDenied, 'at'> | undefined;
+  /** The auto-mode refusal the agent's last turn stopped on. */ denied?: (seat: string) => BoardDenied | undefined;
+  /** What the person sent that no read of the board has settled yet: the task then waits for its agent, it is not let go. */ acts?: () => readonly StandingAct[];
   /** One delay for every part, for tests. */ deadlineMs?: number;
 }
 
@@ -47,64 +50,37 @@ function within<T, L>(ms: number, work: Promise<T>, late: L): Promise<T | L> {
   return Promise.race([work.catch(() => late), new Promise<L>(r => { timer = setTimeout(() => r(late), ms); })]).finally(() => clearTimeout(timer));
 }
 const time = (v: unknown): number | undefined => { const at = Date.parse(str(v) ?? ''); return Number.isNaN(at) ? undefined : at; };
-const idOf = (r: Json): string => str(r.qitemId)!;
 /** OpenRig's notice to each seat that its team is up: « there's nothing to do for this row », and it may stay open for good. */
 const isRosterNotice = (r: Json): boolean => idOf(r).startsWith('qitem-roster-ready-');
-const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent);
-/** A task its agent has taken, on hold or not. */
-const taken = (r: Json): boolean => str(r.state) === 'in-progress' || !!str(r.claimedAt);
-/** One it does not hold back. */
-const begun = (r: Json): boolean => str(r.state) !== 'blocked' && taken(r);
 type Hold = Pick<MapTask, 'kind' | 'since' | 'until'>;
+/** A row's place asks OpenRig nothing here: since when each task is so is read apart, within its own time. */
+const NOTHING_READ = { journal: async () => null, row: async () => null };
 
-/** What holds each task, by the board's rules (`openrigBoard.ts`), but task by task: the board only says it of a card's last one. */
-function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<string, Rig['nodes'][number]>; worked: ReadonlyMap<string, number>; denied?: MapDeps['denied'] }): Map<string, Partial<Hold>> {
+/** What holds each task, by the board's own rule (`openrigRowState.ts`) applied task by task: the board says it of a card's last one. */
+async function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<string, RigSeat>; worked: (seat: string) => number; denied: MapDeps['denied']; acts: readonly StandingAct[] }): Promise<Map<string, Partial<Hold>>> {
   const holds = new Map<string, Partial<Hold>>();
-  /** The task of each agent that moved last, among those that `are`. */
-  const lastOf = (are: (r: Json) => boolean): Map<string, Json> => {
-    const last = new Map<string, Json>();
-    for (const r of open) {
-      const seat = str(r.destinationSession) ?? '', had = last.get(seat);
-      if (are(r) && !isSweep(r) && !toPerson(r) && (!had || (time(r.tsUpdated) ?? 0) > (time(had.tsUpdated) ?? 0))) last.set(seat, r);
-    }
-    return last;
-  };
-  const lastTaken = lastOf(taken);
   /** What the person is asked; news asks nothing. */
-  const asks = new Map<string, Partial<Hold>>();
+  const asks = new Map<string, AskOn & { permission: boolean }>(), permissionsOn = new Map<string, string[]>(), work = workBySeat(open);
   for (const r of open) {
     if (!toPerson(r) || str(r.humanIntent) === 'update' || isSweep(r)) continue;
-    const permission = Array.isArray(r.tags) && r.tags.includes('runner-permission'), created = time(r.tsCreated);
-    const ask: Partial<Hold> = { kind: permission ? 'permission' : 'question', ...(created !== undefined ? { since: created } : {}) };
-    asks.set(idOf(r), ask);
-    const work = permission ? lastTaken.get(str(r.sourceSession) ?? '') : undefined;
-    if (work) holds.set(idOf(work), ask);
+    const id = idOf(r), createdAt = str(r.tsCreated) ?? '', since = time(createdAt), permission = isPermissionAsk(r.humanQuestions, r);
+    asks.set(id, { id, createdAt, summary: '', questions: [], permission });
+    holds.set(id, { kind: permission ? 'permission' : 'question', ...(since !== undefined ? { since } : {}) });
+    const on = permission ? work.get(str(r.sourceSession) ?? '') : undefined;
+    if (on) permissionsOn.set(idOf(on), [...(permissionsOn.get(idOf(on)) ?? []), id]);
   }
-  for (const [seat, r] of lastOf(begun)) {
-    const at = time(o.denied?.(seat)?.at);
-    const moved = Math.max(time(obj(obj(r.waiting).lastMeaningfulChange).at) ?? 0, time(r.tsUpdated) ?? 0);
-    // A task that moved after the refusal says its agent went on without it.
-    if (at !== undefined && at > moved && !holds.has(idOf(r))) holds.set(idOf(r), { kind: 'permission', since: at });
-  }
+  const places: PlaceContext = { q: NOTHING_READ, now: o.now, node: seat => o.seats.get(seat), seenWorking: o.worked, isPermission: a => asks.get(a.id)?.permission === true, denied: refusalsOn(o.seats.keys(), open, o.denied, o.acts) };
   for (const r of open) {
-    const id = idOf(r), on = str(r.blockedOn), waiting = obj(r.waiting);
-    if (isSweep(r) || holds.has(id)) continue;
-    const own = asks.get(id) ?? (on ? asks.get(on) : undefined);
-    if (own) { holds.set(id, own); continue; }
+    const id = idOf(r);
     if (toPerson(r)) continue;
-    const input = obj(obj(waiting.liveness).needsInput), pickup = obj(r.pickup);
-    const prompt = (Number(input.count) > 0 ? str(input.reason) : null) ?? (str(pickup.state) === 'needs-input' ? str(pickup.evidence) : null);
-    const blocked = str(r.state) === 'blocked';
-    if (blocked && on && isPerson(on)) holds.set(id, { kind: 'question' });
-    else if (prompt && /permission/i.test(prompt)) holds.set(id, { kind: 'permission' });
-    else if (blocked && on && isExternal(on)) {
-      const until = time(obj(waiting.nextBackstop).dueAt);
-      holds.set(id, { kind: 'held', ...(until !== undefined ? { until } : {}) });
-    } else if (begun(r)) {
-      const seat = str(r.destinationSession) ?? '', node = o.seats.get(seat);
-      const moved = Math.max(time(obj(waiting.lastMeaningfulChange).at) ?? time(r.tsUpdated) ?? 0, o.worked.get(seat) ?? 0);
-      if (node && (node.stopped || IDLE.has(node.activity)) && moved > 0 && o.now - moved >= STALLED_MS) holds.set(id, { kind: 'stalled', since: moved });
-    }
+    const mine = [...new Set([str(r.blockedOn) ?? '', ...(permissionsOn.get(id) ?? [])])].flatMap(a => asks.get(a) ?? []);
+    const place = await placeOf(r, mine, tagsOf(r).some(x => x.startsWith('mission:')), places), act = o.acts.find(a => a.row === id);
+    const { kind, waitsOn, ...at } = act ? awaitingSeat(place, act.sent.at) : place;
+    // A place whose journal was not read has no date of its own.
+    const since = at.partial ? undefined : time(at.since), dated = since !== undefined ? { since } : {};
+    if (kind === 'permission' || kind === 'stalled') holds.set(id, { kind, ...dated });
+    else if (kind === 'question' || kind === 'team_choice') holds.set(id, { kind: 'question', ...dated });
+    else if (kind === 'held') { const until = time(waitsOn?.at); holds.set(id, { kind, ...(until !== undefined ? { until } : {}) }); }
   }
   return holds;
 }
@@ -114,7 +90,7 @@ export function createMap(deps: MapDeps): MapService {
   const delay = (ms: number) => deps.deadlineMs ?? ms;
   const http: RigHttp = (method, url, body) => within(delay(HTTP_MS), deps.http(method, url, body), { status: 0, json: undefined });
   const journals = new Map<string, { updated: string; steps: Json[] }>();
-  const worked = new Map<string, number>();
+  const worked = new Map<string, number>(), workedAt = (seat: string): number => worked.get(seat) ?? 0;
 
   let kept: OpenRigMap | null | undefined, written: { at: number; said: string } | undefined, writing: Promise<void> = Promise.resolve();
   /** The last map: this daemon's, else the one on disk; null when there is none that can be read. */
@@ -191,7 +167,7 @@ export function createMap(deps: MapDeps): MapService {
     const listed = new Set(open.map(idOf));
     for (const id of journals.keys()) if (!listed.has(id)) journals.delete(id);
 
-    const holds = holdsOf(open, { now: at, seats: new Map(st.rigs.flatMap(r => r.nodes.map(n => [n.session, n] as const))), worked, denied: deps.denied });
+    const holds = await holdsOf(open, { now: at, seats: new Map(st.rigs.flatMap(r => r.nodes.map(n => [n.session, n] as const))), worked: workedAt, denied: deps.denied, acts: deps.acts?.() ?? [] });
     const tasks = open.map((r): MapTask => {
       const id = idOf(r), card = deps.cardOf(id), summary = str(r.summary);
       return {
@@ -214,5 +190,5 @@ export function createMap(deps: MapDeps): MapService {
   }
 
   let reading: Promise<MapRead> | undefined;
-  return { read: () => (reading ??= readNow().finally(() => { reading = undefined; })), saw, settled: () => writing };
+  return { read: () => (reading ??= readNow().finally(() => { reading = undefined; })), saw, workedAt, settled: () => writing };
 }

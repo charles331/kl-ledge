@@ -1,9 +1,9 @@
-import { roleOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardKind, type HumanAsk, type RigSeat } from '@ledge/protocol';
+import { roleOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardKind, type BoardSent, type HumanAsk, type RigSeat } from '@ledge/protocol';
 import { ENDS, externalText, handedOn, isExternal, isOpen, isPerson, isSweep, obj, oneLine, onRow, sinceOf, str, titleOf, toPerson, type Json, type QueueReader } from './openrigMissions.js';
 
 /**
- * Where one row of OpenRig's queue stands on the Missions board, and why (#162, D5). The board's cards and a mission's tasks (#217)
- * both read it here, so a task never says otherwise than its card.
+ * Where one row of OpenRig's queue stands, and why (#162, D5). The Missions board's cards, a mission's tasks (#217) and Topologie's map
+ * (#164) all read it here, so a task never says otherwise than its card, nor on one screen than on the other.
  */
 
 /** D5: open work whose holder has shown no activity this long is « lâchée ». */
@@ -20,7 +20,9 @@ export const tagsOf = (r: Json): string[] => (Array.isArray(r.tags) ? r.tags.fil
 export const idOf = (r: Json): string => str(r.qitemId)!;
 export const ms = (iso: string | null | undefined): number => (iso ? Date.parse(iso) || 0 : 0);
 export const iso = (t: number): string => new Date(t).toISOString();
-export const askText = (a: HumanAsk): string => oneLine(a.questions[0]?.question ?? a.summary);
+/** What a row's place needs of a question to the person: the board has them whole, the map only their rows. */
+export type AskOn = Pick<HumanAsk, 'id' | 'createdAt' | 'summary' | 'questions' | 'goalId'>;
+export const askText = (a: AskOn): string => oneLine(a.questions[0]?.question ?? a.summary);
 export const isAnswer = (r: Json): boolean => tagsOf(r).includes(HUMAN_ANSWER_TAG);
 /** The rows a row was ever blocked on, from its journal's `blocked` steps (OpenRig clears `blockedOn` once the wait is over). */
 export const blockedOnOf = (steps: readonly Json[]): string[] => steps.flatMap(s => {
@@ -43,6 +45,21 @@ export function workBySeat(open: readonly Json[]): Map<string, Json> {
   return out;
 }
 
+/** #196: the refusals of the auto mode, by the row each seat is working on (claimed or in progress, not parked on a wait), when that
+ *  row has not moved since: a row that moved on after it says the seat went on without it. What the person sent the seat since (`acts`)
+ *  is on its way: the refusal is not theirs to settle again until that act lapses (#217). */
+export function refusalsOn(seats: Iterable<string>, open: readonly Json[], denied: ((seat: string) => BoardDenied | undefined) | undefined, acts: readonly { sent: BoardSent }[]): Map<string, BoardDenied> {
+  const out = new Map<string, BoardDenied>();
+  if (!denied) return out;
+  const work = workBySeat(open.filter(r => str(r.state) !== 'blocked'));
+  for (const seat of seats) {
+    const d = denied(seat), on = d && work.get(seat);
+    if (!d || !on || acts.some(a => a.sent.seat === seat && ms(a.sent.at) > ms(d.at))) continue;
+    if (ms(d.at) > Math.max(ms(str(obj(obj(on.waiting).lastMeaningfulChange).at)), ms(str(on.tsUpdated)))) out.set(idOf(on), d);
+  }
+  return out;
+}
+
 /** How a row ended, as « Livré » says it; null when it ended in a way it does not show. */
 export function endedKind(r: Json): BoardKind | null {
   const state = str(r.state), reason = str(r.closureReason);
@@ -54,15 +71,15 @@ export function endedKind(r: Json): BoardKind | null {
 
 export interface Place { column: BoardColumn; kind: BoardKind; since: string; waitsOn?: BoardCard['waitsOn']; stalledSince?: string; partial?: true }
 export interface PlaceContext {
-  q: QueueReader; now: number;
+  q: Pick<QueueReader, 'journal' | 'row'>; now: number;
   node: (seat: string) => RigSeat | undefined;
   /** When the seat was last seen at work, 0 when it never was. */ seenWorking: (seat: string) => number;
-  isPermission: (a: HumanAsk) => boolean;
+  isPermission: (a: AskOn) => boolean;
   /** #196: the auto-mode refusal a seat stopped on, by the row it is working on. */ denied: ReadonlyMap<string, BoardDenied>;
 }
 
 /** An open row's place. `mine`: the asks of the person it waits on; `oldestFirst`: they are answered in that order (a mission's, #217). */
-export async function placeOf(row: Json, mine: readonly HumanAsk[], oldestFirst: boolean, x: PlaceContext): Promise<Place> {
+export async function placeOf(row: Json, mine: readonly AskOn[], oldestFirst: boolean, x: PlaceContext): Promise<Place> {
   const state = str(row.state) ?? '', blockedOn = str(row.blockedOn), dest = str(row.destinationSession) ?? '';
   const waiting = obj(row.waiting), live = obj(waiting.liveness), needs = obj(live.needsInput), pickup = obj(row.pickup);
   const inputReason = (Number(needs.count) > 0 ? str(needs.reason) : null) ?? (str(pickup.state) === 'needs-input' ? str(pickup.evidence) : null);
