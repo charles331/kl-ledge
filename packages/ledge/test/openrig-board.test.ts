@@ -684,6 +684,19 @@ describe('board: the « Livré » delay and the archive', () => {
     expect((await board.archive()).cards.map(c => (c as { id: string }).id)).toEqual(['r9']);
   });
 
+  it('says which card shows a row, on the board or on a page not read yet, and nothing of a row that no card shows', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => done(`o${String(i).padStart(3, '0')}`, 30 + i));
+    const mission = [row('m-req', PERSON, COORD, 'handed-off', '10:00', { tags: ['mission:M1'], tsCreated: ago(203), tsUpdated: ago(202), handedOffTo: 'm-end' }), done('m-end', 200, { tags: ['mission:M1'], handedOffFrom: 'm-req' })];
+    const open = [row('live', PERSON, LEAD, 'handed-off', '18:00', { handedOffTo: 'live-2' }), row('live-2', LEAD, BACK, 'in-progress', '18:10', { handedOffFrom: 'live', claimedAt: t('18:11') })];
+    const { board } = boardOf({ rows: [...many, ...mission, ...open] });
+    await board.read();
+    const a = await board.archive({ showing: 'm-end' });
+    expect(a.shows).toBe('m-req');
+    expect(a.cards.map(c => (c as { id: string }).id)).not.toContain('m-req');
+    expect((await board.archive({ showing: 'live-2' })).shows).toBe('live');
+    expect(await board.archive({ showing: 'nowhere' })).not.toHaveProperty('shows');
+  });
+
   it('a shorter delay: what just left « Livré » is in the archive at once, before the board is read again (review 2031e592)', async () => {
     let after = 72 * H;
     const { board } = boardOf({ rows: rows(), archiveAfter: () => after });

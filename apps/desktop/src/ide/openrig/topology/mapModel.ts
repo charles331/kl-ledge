@@ -20,7 +20,7 @@ export interface SceneSeat {
 export interface SceneTeam { /** Its name, made unique: OpenRig may keep a stopped rig of the same name. */ id: string; rig: string; stopped: boolean; seats: SceneSeat[]; delegates: { from: string; to: string }[] }
 /** Something the person is asked. */
 export interface SceneAsk {
-  key: string; seat: string; /** Its agent cannot go on without the answer. */ blocks: boolean; card?: string;
+  key: string; seat: string; /** Its agent cannot go on without the answer. */ blocks: boolean; card?: string; /** The task that names the card. */ task?: string;
   /** All absent when OpenRig only says that the agent needs someone. */ kind?: 'permission' | 'question'; title?: string; since?: number;
 }
 /** Tasks in flight between two seats of a team, or (`outer`) between two teams, the coordinator being one. */
@@ -97,9 +97,9 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
     const has = (seat: string) => asked.some(a => a.seat === seat && a.blocks);
     /** One that asked and goes on is not held: a permission holds it, a question only when one of its tasks waits for the answer. */
     const holds = (seat: string, kind: 'permission' | 'question') => kind === 'permission' || map.tasks.some(t => t.to === seat && t.kind === 'question');
-    for (const t of map.tasks) if (isPerson(t.to) && asks(t)) asked.push({ key: t.id, seat: t.from, blocks: holds(t.from, t.kind), kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
+    for (const t of map.tasks) if (isPerson(t.to) && asks(t)) asked.push({ key: t.id, seat: t.from, blocks: holds(t.from, t.kind), kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card, task: t.id } : {}) });
     for (const a of human) if (askMachine(a) === machine && a.kind !== 'update' && !map.tasks.some(t => t.id === a.id)) asked.push({ key: a.id, seat: a.from.seat, blocks: holds(a.from.seat, 'question'), kind: 'question', title: a.summary, since: Date.parse(a.createdAt) || map.at });
-    for (const t of map.tasks) if (!isPerson(t.to) && asks(t) && !has(t.to)) asked.push({ key: t.id, seat: t.to, blocks: true, kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
+    for (const t of map.tasks) if (!isPerson(t.to) && asks(t) && !has(t.to)) asked.push({ key: t.id, seat: t.to, blocks: true, kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card, task: t.id } : {}) });
     for (const s of map.teams.flatMap(t => t.seats)) {
       const session = live(s.seat);
       if (session && waits(session) && !has(s.seat)) asked.push({ key: `session ${s.seat}`, seat: s.seat, blocks: true, kind: session.state === 'waiting_permission' ? 'permission' : 'question', title: session.pending?.text ?? session.title, since: Date.parse(session.lastActivityAt) || map.at });

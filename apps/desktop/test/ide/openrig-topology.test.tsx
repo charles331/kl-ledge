@@ -253,7 +253,7 @@ describe('the panels', () => {
     await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
     expect(f.maps()).toBe(maps + 1);
     await click(/^Câbler le protocole/);
-    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-proto' });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-proto', row: 'x-proto' });
   });
 
   it('lien: its tasks, and a task without a card has no link', async () => {
@@ -265,7 +265,7 @@ describe('the panels', () => {
     expect(p.getByText('Un clic ouvre la carte dans Missions.')).toBeTruthy();
     expect(p.queryByRole('button', { name: /^Captures/ })).toBeNull();
     await click(/^Écran Infrastructure/);
-    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-infra' });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-infra', row: expect.any(String) });
   });
 
   it('permission: what the agent waits for, answered in its thread', async () => {

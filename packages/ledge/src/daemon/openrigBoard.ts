@@ -88,7 +88,7 @@ export interface BoardService {
   /** The card a piece of news or an update about a row is counted on: one of its chains' rows, or news that answers one (`replyTo`). */ newsCardOf(qitemId: string): string | undefined;
   /** The archive (docs/mockups/ledge-openrig-board-archive.md): the chains that ended before the delay, as « Livré » shows them, newest
    *  first, `limit` (50) at a time after `before` (the previous page's `next`). Reads only; never changes a row. */
-  archive(o?: { before?: string; limit?: number }): Promise<ArchiveRead>;
+  archive(o?: { before?: string; limit?: number; /** A row whose card is asked too, on the board or on any page. */ showing?: string }): Promise<ArchiveRead>;
   /** The open rows of a card of the last read that follows a delegation, the request's first and the row with the work last: what
    *  « Annuler » drops, so the whole request stops (Guillaume, 2026-12-22, « b »). For a mission, those of the chain that decided its
    *  column, as `lastRow`: its other tasks go on. Empty for a card not read, ended, or with no delegation. */ openRows(cardId: string): string[];
@@ -424,6 +424,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     return card;
   };
 
+  const cardShowing: BoardService['cardShowing'] = r => holders.get(r) ?? askCards.get(r);
   /** The archive's cursor: the last card of a page, by its delivery time and id (the order cards are listed in). */
   const cursorOf = (c: BoardCard): string => `${c.since}|${c.id}`;
   const newestFirst = (a: BoardCard, b: BoardCard): number => b.since.localeCompare(a.since) || a.id.localeCompare(b.id);
@@ -465,10 +466,15 @@ export function createBoard(deps: BoardDeps): BoardService {
       // A mission read in part waits on the board, never « Livré »; here it is past, so it is shown as it ended, marked partial.
       return { ...g.card, column: 'delivered' as const, kind: g.members.find(m => m.row === g.card.row)?.card.kind ?? 'delivered' };
     }));
+    const { showing } = o;
+    let shows = showing === undefined ? undefined : cardShowing(showing);
+    const past = showing === undefined || shows !== undefined ? undefined : all.find(g => g.ids.has(showing) || g.members.some(m => m.card.id === showing));
+    // Its mission is named as its own page will name it: that gives the card its id.
+    if (past) { await nameMissions(q, past.members); shows = groupByMission(past.members, requests, taskTitles)[0]?.card.id; }
     const last = page.at(-1);
     const more = start + page.length < all.length;
     const missions = page.flatMap(c => (c.mission ? [{ id: c.mission, title: c.title }] : []));
-    return { cards: page, missions, total: all.length, ...(more && last ? { next: cursorOf(last) } : {}), ...(q.partial() || page.some(c => c.partial) ? { partial: true } : {}) };
+    return { cards: page, missions, total: all.length, ...(more && last ? { next: cursorOf(last) } : {}), ...(shows !== undefined ? { shows } : {}), ...(q.partial() || page.some(c => c.partial) ? { partial: true } : {}) };
   };
 
   const isOpen = (g: MissionCard): boolean => g.members.some(m => m.open);
@@ -892,5 +898,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing: r => holders.get(r) ?? askCards.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

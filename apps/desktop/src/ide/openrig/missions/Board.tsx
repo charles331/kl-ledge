@@ -22,10 +22,10 @@ import '../../../styles/openrig-board.css';
  * task do. An unreachable or offline board keeps the
  * last one read, « hors ligne ».
  */
-export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, card, dispatch }: {
+export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, card, row, dispatch }: {
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The card the navigation names, or a row it shows. */ card?: string | undefined; dispatch(a: NavAction): void;
+  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The card the navigation names, or a row it shows. */ card?: string | undefined; /** The task it was named for: its card may have another id by now. */ row?: string | undefined; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -42,9 +42,10 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [entered, setEntered] = useState(0);
   // The archive in place of the grid (board-archive sheet §2), read from the machine while it is open.
   const [archiving, setArchiving] = useState(false);
-  // The card the navigation names, until it is found: on the board once read, else in the archive (`archive`: it was asked).
-  const [named, setNamed] = useState<{ id: string; archive?: true } | null>(null);
-  const archive = useOpenRigArchive(client, machine, archiving || named?.archive === true);
+  // The card the navigation names, until it is found: on the board once read, else in the archive (`archive`: it was asked,
+  // and which card shows its task).
+  const [named, setNamed] = useState<{ id: string; row?: string; archive?: true } | null>(null);
+  const archive = useOpenRigArchive(client, machine, archiving || named?.archive === true, named?.archive ? named.row ?? named.id : undefined);
   // The delay just chosen, shown until the daemon answers; its pushed board then carries it.
   const [choosing, setChoosing] = useState<number | null>(null);
   // The daemon refused or could not keep the last delay: « Délai non enregistré. » until the next choice (sheet, 2026-12-22).
@@ -58,7 +59,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
   useEffect(() => { setOpen(null); setAsking(false); }, [machine]);
-  useEffect(() => { setNamed(card === undefined ? null : { id: card }); if (card !== undefined) { setArchiving(false); setOpen(null); setSaid(null); } }, [machine, card]);
+  useEffect(() => { setNamed(card === undefined ? null : { id: card, ...(row !== undefined ? { row } : {}) }); if (card !== undefined) { setArchiving(false); setOpen(null); setSaid(null); } }, [machine, card, row]);
 
   const read = board.read;
   const missions = useMemo(() => read?.missions ?? [], [read]);
@@ -68,19 +69,27 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   // A new delay moves tasks between « Livré » and the archive: read the archive again.
   const after = read?.archiveAfterMs;
   const { reload } = archive;
-  // The card named is opened once. One found nowhere is said in the strip: its work may have left the queue since it was named.
+  // The card named is opened once. One found nowhere is said in the strip, once the last page of the archive was read: its work may have
+  // left the queue since it was named.
   const searched = archive.error !== undefined || archive.total !== undefined;
   useEffect(() => {
     if (!named || !read) return;
-    const { id } = named, on = read.cards.find(c => c.id === id) ?? read.cards.find(c => c.row === id || c.asks.includes(id));
+    const { shows, error } = archive, ids = [...(named.archive && shows ? [shows] : []), named.id, ...(named.row !== undefined ? [named.row] : [])];
+    const on = ids.flatMap(id => read.cards.find(c => c.id === id) ?? [])[0] ?? read.cards.find(c => ids.some(id => c.row === id || c.asks.includes(id)));
     if (on) setOpen(on.id);
-    else if (!named.archive) { reload(); setNamed({ id, archive: true }); return; }
+    else if (!named.archive) { reload(); setNamed({ ...named, archive: true }); return; }
     else if (!searched) return;
-    else if (archive.cards.some(c => c.id === id)) { setArchiving(true); setOpen(id); }
-    // A daemon with no archive has nowhere else to look.
-    else setSaid({ machine, text: errorText(archive.error && archive.error !== 'outdated' ? archive.error : 'not_found'), refused: true });
+    else {
+      const past = archive.cards.find(c => ids.includes(c.id));
+      if (past) { setArchiving(true); setOpen(past.id); }
+      else if (!error && (archive.loading || archive.hasMore)) { archive.more(); return; }
+      // The machine has its card, which the next board pushed here brings.
+      else if (!error && shows) return;
+      // A daemon with no archive has nowhere else to look.
+      else setSaid({ machine, text: errorText(error && error !== 'outdated' ? error : 'not_found'), refused: true });
+    }
     setNamed(null);
-  }, [named, read, searched]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [named, read, searched, archive.cards.length, archive.loading, archive.hasMore, archive.error]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (archiving) reload(); }, [after]); // eslint-disable-line react-hooks/exhaustive-deps
   // A saved delay stays shown until the board the daemon pushes after it carries it.
   useEffect(() => { if (choosing !== null && after === choosing) setChoosing(null); }, [after, choosing]);

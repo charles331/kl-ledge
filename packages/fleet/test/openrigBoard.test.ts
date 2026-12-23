@@ -276,6 +276,18 @@ describe('board archive through the fleet', () => {
     expect(await p).toMatchObject({ type: 'openrig.archiveAfterSet', ok: false, error: 'uncertain' });
   });
 
+  it('useOpenRigArchive: asks with the first page which card shows a row, and keeps the answer through the next ones', () => {
+    const { client, server } = setup();
+    const { result } = renderHook(() => useOpenRigArchive(client, 'server', true, 'row-1'));
+    const first = server.sent.at(-1)!;
+    expect(first).toMatchObject({ type: 'openrig.archive', showing: 'row-1' });
+    server.emit(archived(rid(first), [], { total: 2, next: 'c1', shows: 'mission' }));
+    act(() => result.current.more());
+    expect(server.sent.at(-1)!).not.toHaveProperty('showing');
+    server.emit(archived(rid(server.sent.at(-1)!), [], { total: 2 }));
+    expect(result.current).toMatchObject({ shows: 'mission', hasMore: false });
+  });
+
   it('useOpenRigArchive: reads the newest page when active, the next on more(), nothing when closed; an error is said', () => {
     const { client, server } = setup();
     const { result, rerender } = renderHook(({ on }) => useOpenRigArchive(client, 'server', on), { initialProps: { on: false } });

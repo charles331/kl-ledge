@@ -145,6 +145,7 @@ export interface OpenRigArchiveState {
   /** The missions these cards name. */ missions: { id: string; title: string }[];
   /** How many tasks left « Livré » in all; with `partial`, at least that many. Absent before the first page. */ total?: number;
   /** More pages to read (« Plus anciennes »). */ hasMore: boolean;
+  /** The card that shows the row asked with `showing`, when one does and the daemon says it. */ shows?: string;
   /** A page is being read. */ loading: boolean;
   partial: boolean;
   /** Why the last page did not come: `outdated` (a daemon without the archive), `offline`, or the daemon's word. */ error?: string;
@@ -152,13 +153,16 @@ export interface OpenRigArchiveState {
   /** Reads the archive again from its newest page. */ reload: () => void;
 }
 
-/** One machine's archive: read from its newest page while `active` (the archive is open), the next page on `more()`. */
-export function useOpenRigArchive(client: DaemonClient, machine: string, active: boolean): OpenRigArchiveState {
-  type Got = { key: string; cards: BoardCard[]; missions: { id: string; title: string }[]; total?: number; next?: string; partial: boolean; error?: string };
+/** One machine's archive: read from its newest page while `active` (the archive is open), the next page on `more()`. `showing`: a row whose
+ *  card the first page's answer is to name too. */
+export function useOpenRigArchive(client: DaemonClient, machine: string, active: boolean, showing?: string): OpenRigArchiveState {
+  type Got = { key: string; cards: BoardCard[]; missions: { id: string; title: string }[]; total?: number; next?: string; shows?: string; partial: boolean; error?: string };
   const [got, setGot] = useState<Got | null>(null);
   const [loading, setLoading] = useState(false);
   const [round, setRound] = useState(0);
   const asked = useRef<string | null>(null);
+  const wanted = useRef(showing);
+  wanted.current = showing;
   const key = `${machine}\u0000${round}`;
 
   const page = useCallback((before: string | undefined, k: string) => {
@@ -179,10 +183,10 @@ export function useOpenRigArchive(client: DaemonClient, machine: string, active:
         const missions = new Map([...base.missions, ...(a.missions ?? [])].map(x => [x.id, x]));
         const { error: _e, ...kept } = base;
         return { ...kept, key: k, cards: [...base.cards, ...parseBoardCards(a.cards).filter(c => !seen.has(c.id))], missions: [...missions.values()],
-          ...(a.total !== undefined ? { total: a.total } : {}), ...(a.next ? { next: a.next } : { next: undefined }), partial: base.partial || a.partial === true };
+          ...(a.total !== undefined ? { total: a.total } : {}), ...(a.next ? { next: a.next } : { next: undefined }), ...(a.shows ? { shows: a.shows } : {}), partial: base.partial || a.partial === true };
       });
     });
-    client.send({ type: 'openrig.archive', requestId, machineId: machine, ...(before ? { before } : {}) });
+    client.send({ type: 'openrig.archive', requestId, machineId: machine, ...(before ? { before } : wanted.current !== undefined ? { showing: wanted.current } : {}) });
   }, [client, machine]);
 
   useEffect(() => {
@@ -196,6 +200,6 @@ export function useOpenRigArchive(client: DaemonClient, machine: string, active:
   const reload = useCallback(() => setRound(r => r + 1), []);
   return {
     cards: mine?.cards ?? [], missions: mine?.missions ?? [], ...(mine?.total !== undefined ? { total: mine.total } : {}),
-    hasMore: !!mine?.next, loading: active && loading, partial: mine?.partial ?? false, ...(mine?.error ? { error: mine.error } : {}), more, reload
+    ...(mine?.shows ? { shows: mine.shows } : {}), hasMore: !!mine?.next, loading: active && loading, partial: mine?.partial ?? false, ...(mine?.error ? { error: mine.error } : {}), more, reload
   };
 }

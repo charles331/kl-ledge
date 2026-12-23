@@ -2012,7 +2012,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return reply({ type: 'openrig.cardDetail', requestId: msg.requestId, ...d });
       }
       case 'openrig.archive': {
-        const a = await board.archive({ ...(msg.before ? { before: msg.before } : {}), ...(msg.limit ? { limit: msg.limit } : {}) });
+        const a = await board.archive({ ...(msg.before ? { before: msg.before } : {}), ...(msg.limit ? { limit: msg.limit } : {}), ...(msg.showing ? { showing: msg.showing } : {}) });
         return reply({ type: 'openrig.archived', requestId: msg.requestId, ...a });
       }
       case 'openrig.archiveAfter': {

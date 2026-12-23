@@ -468,9 +468,9 @@ describe('#162 the server', () => {
   it('openrig.archive asks the board for the page after `before` and answers the asker', async () => {
     const { c, archives } = await serve();
     c.send({ type: 'openrig.archive', requestId: 'r1' });
-    c.send({ type: 'openrig.archive', requestId: 'r2', before: `${T0}|x`, limit: 10 });
+    c.send({ type: 'openrig.archive', requestId: 'r2', before: `${T0}|x`, limit: 10, showing: 'row-1' });
     await until(() => of(c.got, 'openrig.archived').length > 1);
-    expect(archives).toEqual([{}, { before: `${T0}|x`, limit: 10 }]);
+    expect(archives).toEqual([{}, { before: `${T0}|x`, limit: 10, showing: 'row-1' }]);
     expect(of(c.got, 'openrig.archived')[0]).toMatchObject({ requestId: 'r1', cards: [{ id: 'old', column: 'delivered' }], total: 51, next: `${T0}|old` });
   });
 

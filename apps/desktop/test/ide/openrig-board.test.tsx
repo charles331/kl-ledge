@@ -50,10 +50,10 @@ const BLOCKED = card('h2', { column: 'waiting', kind: 'blocked', title: 'Tests M
 const HELD = card('l4', { column: 'waiting', kind: 'held', title: 'Jetons', waitsOn: { kind: 'wake', text: 'la CI', at: '2026-12-21T14:30:00.000Z' } });
 const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut de ligne' });
 
-function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn>; sessions?: Session[]; card?: string } = {}) {
+function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn>; sessions?: Session[]; card?: string; row?: string } = {}) {
   const f = fake(), dispatch = vi.fn();
   const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
-  const view = (asks: HumanAsk[], sessions = o.sessions ?? []) => <LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions" card={o.card}
+  const view = (asks: HumanAsk[], sessions = o.sessions ?? []) => <LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions" card={o.card} row={o.row}
     sessions={sessions} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
   const r = render(view(o.asks ?? []));
   /** The person's asks as a later `openrig.asksChanged` gives them. */
@@ -956,6 +956,37 @@ describe('a card the navigation names (Topologie, #164)', () => {
     expect(region()).not.toHaveTextContent('ligne introuvable');
     m.f.board([WORKING]);
     expect(m.f.of('openrig.archive')).toHaveLength(1);
+  });
+  it('an id the board no longer has: the machine says which card shows the task now', () => {
+    const m = mount({ card: 'loose', row: 'row-7' }); m.f.board([{ ...QUESTION, row: 'row-9' }]);
+    expect(panel()).toBeNull();
+    expect(m.f.last('openrig.archive')).toMatchObject({ showing: 'row-7' });
+    m.f.archived({ cards: [], total: 0, shows: 'h1' });
+    expect(panel()).toHaveAccessibleName('Carte : Miniatures au premier scan');
+    expect(screen.getByRole('button', { name: 'Archives' })).toHaveAttribute('aria-pressed', 'false');
+  });
+  it('its card is on the machine\'s board, not on this one yet: it opens with the board that has it', () => {
+    const m = mount({ card: 'loose', row: 'row-7' }); m.f.board([WORKING]);
+    m.f.archived({ cards: [], total: 0, shows: 'h1' });
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    m.f.board([WORKING, QUESTION]);
+    expect(panel()).toHaveAccessibleName('Carte : Miniatures au premier scan');
+  });
+  it('never says a card is missing while the archive has more pages: they are read until it is found, or the last one is', () => {
+    const m = mount({ card: 'a9' }); m.f.board([WORKING]);
+    m.f.archived({ cards: [card('a1', { column: 'delivered', kind: 'delivered' })], total: 3, next: 'c1' });
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    expect(m.f.last('openrig.archive')).toMatchObject({ before: 'c1' });
+    m.f.archived({ cards: [card('a2', { column: 'delivered', kind: 'delivered' })], total: 3, next: 'c2' });
+    m.f.archived({ cards: [card('a9', { column: 'delivered', kind: 'delivered', title: 'Export CSV' })], total: 3 });
+    expect(panel()).toHaveAccessibleName('Carte : Export CSV');
+    expect(m.f.of('openrig.archive')).toHaveLength(3);
+    m.r.unmount();
+    const n = mount({ card: 'gone' }); n.f.board([WORKING]);
+    n.f.archived({ cards: [], total: 60, next: 'c1' });
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    n.f.archived({ cards: [], total: 60 });
+    expect(region().querySelector('.orb-said')).toHaveTextContent(/^ligne introuvable$/);
   });
   it('an archive that cannot be read says why, not that the card is unknown', () => {
     const m = mount({ card: 'gone' }); m.f.board([WORKING]);

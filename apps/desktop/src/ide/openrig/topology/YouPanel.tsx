@@ -11,7 +11,7 @@ export function YouPanel({ p }: { p: PanelProps }): JSX.Element {
     <>
       <div className="topo-head"><h4>{c.you}</h4><p className="mono">ledge@external</p></div>
       <p className="topo-mut">{c.youText(p.label)}</p>
-      {p.scene.asks.length > 0 ? <div className="topo-its">{p.scene.asks.map(a => <TaskItem key={a.key} p={p} title={a.title ?? c.seat.said.attention(names.seat(a.seat))} kind={a.kind} card={a.card} note={a.since === undefined ? from(a.seat) : `${from(a.seat)} · ${c.ago(span(a.since))}`} />)}</div>
+      {p.scene.asks.length > 0 ? <div className="topo-its">{p.scene.asks.map(a => <TaskItem key={a.key} p={p} title={a.title ?? c.seat.said.attention(names.seat(a.seat))} kind={a.kind} card={a.card} row={a.task} note={a.since === undefined ? from(a.seat) : `${from(a.seat)} · ${c.ago(span(a.since))}`} />)}</div>
         : p.live && p.known && <p className="topo-mut">{c.nothing}</p>}
       <div className="topo-row"><button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'openrig', machine: p.machine, section: 'missions' })}>{c.openMine}</button></div>
     </>

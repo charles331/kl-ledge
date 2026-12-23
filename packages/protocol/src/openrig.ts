@@ -793,7 +793,8 @@ export const OpenRigArchiveAfterSetSchema = z.object({
 export const ARCHIVE_PAGE = 50;
 export const OpenRigArchiveSchema = z.object({
   type: z.literal('openrig.archive'), requestId: ReqIdSchema, machineId: z.string().optional(),
-  before: z.string().max(400).optional(), limit: z.number().int().min(1).max(100).optional()
+  before: z.string().max(400).optional(), limit: z.number().int().min(1).max(100).optional(),
+  /** A row or a card's former id: the answer also says which card shows it (`shows`). */ showing: z.string().min(1).max(200).optional()
 });
 export const OpenRigArchivedSchema = z.object({
   type: z.literal('openrig.archived'), requestId: z.string(), machineId: z.string().optional(),
@@ -801,6 +802,7 @@ export const OpenRigArchivedSchema = z.object({
   /** The missions these cards name, as the board lists its own. */ missions: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   /** How many tasks left « Livré » in all; with `partial`, at least that many. */ total: z.number().int().nonnegative().optional(),
   /** The cursor of the next page; absent on the last. */ next: z.string().optional(),
+  /** The card that shows the row asked (`showing`), on the board or on any page of the archive. Absent when none does, and from an older daemon. */ shows: z.string().optional(),
   partial: z.boolean().optional(), error: z.string().optional()
 });
 
