@@ -4,6 +4,12 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.86.2 - 2026-12-23
+
+### Corrections
+
+- **OpenRig › Missions : une mission terminée après de nombreux allers-retours passe en « Livré ».** Au-delà de 8 passages de main, elle restait « En attente » pour de bon, alors que tout était clos.
+
 ## 0.86.1 - 2026-12-23
 
 ### Améliorations
