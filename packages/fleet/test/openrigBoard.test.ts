@@ -8,7 +8,7 @@ import type { DaemonClient, DaemonStatus } from '../src/client';
 import { createFleetClient } from '../src/fleet';
 import { LOCAL_MACHINE } from '../src/machines';
 import { fakeSession } from './mockDaemon';
-import { sendNote, sendRequest, sendUnblock, setArchiveAfter, setupGate, useCardDetail, useOpenRigArchive, useOpenRigBoard } from '../src/openrigBoard';
+import { sendAttach, sendNote, sendRequest, sendUnblock, setArchiveAfter, setupGate, useCardDetail, useOpenRigArchive, useOpenRigBoard } from '../src/openrigBoard';
 
 const remote = { id: 'server', label: 'dev-server', url: 'ws://127.0.0.1:47832', ssh: 'dev-server' };
 function peer() {
@@ -19,13 +19,13 @@ function peer() {
   const client: DaemonClient = { connect: () => set('open'), close: () => set('unreachable'), status: () => status, send: m => { sent.push(m); }, onMessage: f => { messages.add(f); return () => { messages.delete(f); }; }, onStatus: f => { statuses.add(f); return () => { statuses.delete(f); }; } };
   return { client, sent, set, emit: (m: ServerMessage) => act(() => { messages.forEach(f => f(m)); }) };
 }
-const daemon = (board: boolean, archive = board) => ({ version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigRig: true, ...(board ? { openrigBoard: true } : {}), ...(archive ? { openrigArchive: true } : {}) });
-function setup(board = { local: true, server: true }, archive = board) {
+const daemon = (board: boolean, archive = board, tasks = board) => ({ version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigRig: true, ...(board ? { openrigBoard: true } : {}), ...(archive ? { openrigArchive: true } : {}), ...(tasks ? { openrigTasks: true } : {}) });
+function setup(board = { local: true, server: true }, archive = board, tasks = board) {
   const local = peer(), server = peer(), extra = peer();
   const client = createFleetClient([LOCAL_MACHINE, remote], o => o.url === LOCAL_MACHINE.url ? local.client : o.url.endsWith('/ssh/dev-server') ? server.client : extra.client);
   const got: ServerMessage[] = []; client.onMessage(m => got.push(m)); client.connect();
-  local.emit({ type: 'snapshot', sessions: [fakeSession('l')], daemon: daemon(board.local, archive.local) });
-  server.emit({ type: 'snapshot', sessions: [fakeSession('s')], daemon: daemon(board.server, archive.server), sshAlias: remote.ssh } as ServerMessage);
+  local.emit({ type: 'snapshot', sessions: [fakeSession('l')], daemon: daemon(board.local, archive.local, tasks.local) });
+  server.emit({ type: 'snapshot', sessions: [fakeSession('s')], daemon: daemon(board.server, archive.server, tasks.server), sshAlias: remote.ssh } as ServerMessage);
   return { client, local, server, got };
 }
 const GATE = { state: 'ready' as const, isDefault: true, appAnswers: true };
@@ -57,16 +57,49 @@ describe('#162 fleet routing', () => {
     client.send({ type: 'openrig.request', requestId: 'r1', machineId: 'server', id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });
     client.send({ type: 'openrig.unblock', requestId: 'u1', machineId: 'server', qitemId: 'a', gesture: 'wake' });
     client.send({ type: 'openrig.note', requestId: 'n1', machineId: 'server', qitemId: 'a', mode: 'comment', text: 'x' });
+    client.send({ type: 'openrig.attach', requestId: 't1', machineId: 'server', qitemId: 'a', mission: null });
     client.send({ type: 'openrig.gate.setup', requestId: 'g1', machineId: 'server', step: 'connect' });
     expect(server.sent.filter(m => m.type.startsWith('openrig.'))).toEqual([]);
-    expect(got.filter(m => 'requestId' in m && ['b1', 'c1', 'r1', 'u1', 'n1', 'g1'].includes(String(m.requestId)))).toEqual([
+    expect(got.filter(m => 'requestId' in m && ['b1', 'c1', 'r1', 'u1', 'n1', 't1', 'g1'].includes(String(m.requestId)))).toEqual([
       { type: 'openrig.boardChanged', requestId: 'b1', machineId: 'server', openrig: 'unreachable', gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [], error: 'outdated' },
       { type: 'openrig.cardDetail', requestId: 'c1', machineId: 'server', id: 'a', thread: [], proofs: [], history: [], error: 'outdated' },
       { type: 'openrig.requested', requestId: 'r1', machineId: 'server', ok: false, error: 'outdated' },
       { type: 'openrig.unblocked', requestId: 'u1', machineId: 'server', ok: false, error: 'outdated' },
       { type: 'openrig.noted', requestId: 'n1', machineId: 'server', ok: false, error: 'outdated' },
+      { type: 'openrig.attached', requestId: 't1', machineId: 'server', ok: false, error: 'outdated' },
       { type: 'openrig.gate.setupDone', requestId: 'g1', machineId: 'server', ok: false, error: 'outdated' }
     ]);
+  });
+
+  it('a board daemon without daemon.openrigTasks gets no attach, nor a gesture naming a row or a seat, which it would apply to the whole card (#217)', () => {
+    const board = { local: true, server: true };
+    const { client, server, got } = setup(board, board, { local: true, server: false });
+    client.send({ type: 'openrig.attach', requestId: 't1', machineId: 'server', qitemId: 'a', mission: 'M1' });
+    client.send({ type: 'openrig.unblock', requestId: 'u1', machineId: 'server', qitemId: 'a', gesture: 'cancel', row: 'b' });
+    client.send({ type: 'openrig.note', requestId: 'n1', machineId: 'server', qitemId: 'a', mode: 'comment', text: 'x', row: 'b' });
+    client.send({ type: 'openrig.note', requestId: 'n2', machineId: 'server', qitemId: 'a', mode: 'say_now', text: 'x', to: 'dev@rig' });
+    expect(server.sent.filter(m => m.type.startsWith('openrig.'))).toEqual([]);
+    expect(got.filter(m => 'error' in m && m.error === 'outdated').map(m => (m as { requestId: string }).requestId)).toEqual(['t1', 'u1', 'n1', 'n2']);
+    // The gestures that daemon knows still reach it.
+    client.send({ type: 'openrig.unblock', requestId: 'u2', machineId: 'server', qitemId: 'a', gesture: 'cancel' });
+    expect(server.sent.at(-1)).toEqual({ type: 'openrig.unblock', requestId: 'u2', qitemId: 'a', gesture: 'cancel' });
+  });
+
+  it('a relaunch reaches its machine with the id that a retry keeps (#217)', () => {
+    const { client, server } = setup();
+    void sendNote(client, 'server', { qitemId: 'a', mode: 'relaunch', text: 'x', relaunchId: 'abcdef-12' });
+    expect(server.sent.at(-1)).toEqual({ type: 'openrig.note', requestId: rid(server.sent.at(-1)), qitemId: 'a', mode: 'relaunch', text: 'x', relaunchId: 'abcdef-12' });
+  });
+  it('openrig.attach goes to its machine; its answer comes back tagged, and a drop after it left is uncertain (#217)', async () => {
+    const { client, server, got } = setup();
+    const sent = sendAttach(client, 'server', { qitemId: 'a', mission: null });
+    const requestId = rid(server.sent.at(-1));
+    expect(server.sent.at(-1)).toEqual({ type: 'openrig.attach', requestId, qitemId: 'a', mission: null });
+    server.emit({ type: 'openrig.attached', requestId, ok: true, mission: 'M1' });
+    expect(await sent).toEqual({ type: 'openrig.attached', requestId, machineId: 'server', ok: true, mission: 'M1' });
+    client.send({ type: 'openrig.attach', requestId: 't2', machineId: 'server', qitemId: 'a', mission: 'M1' });
+    act(() => server.set('unreachable'));
+    expect(got.find(m => m.type === 'openrig.attached' && m.requestId === 't2')).toMatchObject({ ok: false, error: 'uncertain' });
   });
 
   it('a gesture sent whose machine drops is uncertain; a board read stays offline; a refusal by name fails only the board\'s asks', () => {
@@ -157,6 +190,42 @@ describe('#162 card detail and senders', () => {
     expect(result.current).toEqual({ loading: false });
   });
 
+  it('useCardDetail reads the card again when asked to, keeping what it had meanwhile and on a failure', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ rev }) => useCardDetail(client, 'local', 'a', rev), { initialProps: { rev: 0 } });
+    const detail = (text: string, error?: string) => emit({ type: 'openrig.cardDetail', requestId: rid(sent.at(-1)), machineId: 'local', id: 'a', thread: error && !text ? [] : [{ at: 't', by: 'b', text, kind: 'note' }], proofs: [], history: [], ...(error ? { error } : {}) });
+    detail('one');
+    rerender({ rev: 1 });
+    expect(sent).toHaveLength(2);
+    expect(result.current).toMatchObject({ loading: false, detail: { thread: [{ text: 'one' }] } });
+    detail('', 'offline');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'one' }], error: 'offline' });
+    rerender({ rev: 2 });
+    detail('two', 'partial');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'two' }], error: 'partial' });
+    rerender({ rev: 3 });
+    detail('three');
+    expect(result.current.detail!.error).toBeUndefined();
+  });
+
+  it('useCardDetail takes the first answer though a second one was asked meanwhile, and never an older one after a newer', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ rev, id = 'a' }: { rev: number; id?: string }) => useCardDetail(client, 'local', id, rev), { initialProps: { rev: 0 } as { rev: number; id?: string } });
+    const answer = (n: number, text: string) => emit({ type: 'openrig.cardDetail', requestId: rid(sent[n]), machineId: 'local', id: 'a', thread: [{ at: 't', by: 'b', text, kind: 'note' }], proofs: [], history: [] });
+    rerender({ rev: 1 });
+    answer(0, 'one');
+    expect(result.current).toMatchObject({ loading: false, detail: { thread: [{ text: 'one' }] } });
+    rerender({ rev: 2 });
+    answer(2, 'three');
+    answer(1, 'two');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'three' }] });
+    // Another card and back, before the other one answered: the new answer is taken.
+    rerender({ rev: 2, id: 'b' });
+    rerender({ rev: 2, id: 'a' });
+    answer(4, 'four');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'four' }] });
+  });
+
   it('each sender sends its message to one machine and resolves with its own answer only', async () => {
     const { client, sent, emit } = fake();
     const r = sendRequest(client, 'server', { id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });
@@ -205,6 +274,18 @@ describe('board archive through the fleet', () => {
     expect(rid(server.sent.at(-1))).toBeTruthy();
     act(() => server.set('unreachable'));
     expect(await p).toMatchObject({ type: 'openrig.archiveAfterSet', ok: false, error: 'uncertain' });
+  });
+
+  it('useOpenRigArchive: asks with the first page which card shows a row, and keeps the answer through the next ones', () => {
+    const { client, server } = setup();
+    const { result } = renderHook(() => useOpenRigArchive(client, 'server', true, 'row-1'));
+    const first = server.sent.at(-1)!;
+    expect(first).toMatchObject({ type: 'openrig.archive', showing: 'row-1' });
+    server.emit(archived(rid(first), [], { total: 2, next: 'c1', shows: 'mission' }));
+    act(() => result.current.more());
+    expect(server.sent.at(-1)!).not.toHaveProperty('showing');
+    server.emit(archived(rid(server.sent.at(-1)!), [], { total: 2 }));
+    expect(result.current).toMatchObject({ shows: 'mission', hasMore: false });
   });
 
   it('useOpenRigArchive: reads the newest page when active, the next on more(), nothing when closed; an error is said', () => {

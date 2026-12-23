@@ -20,8 +20,8 @@ function dayOf(iso: string, locale: string, today: string, yesterday: string, no
  * first, by day of delivery. A row opens the card's drawer, as on the board. The delay is set in its head, for the whole machine; the
  * strip's search filters what is loaded. `total` null: the first page is still being read (« Chargement… »). `notSaved`: the daemon refused or failed to keep the last choice. `delay` null: the machine's daemon cannot set it, so the control is not offered.
  */
-export function Archive({ cards, total, partial, query, titleOf, open, onOpen, delay, onDelay, notSaved, onBack, more, onMore }: {
-  cards: readonly BoardCard[]; total: number | null; partial: boolean; notSaved: boolean; query: string; titleOf(id: string | null): string; open: string | null; onOpen(id: string): void;
+export function Archive({ cards, total, partial, query, missionOf, open, onOpen, delay, onDelay, notSaved, onBack, more, onMore }: {
+  cards: readonly BoardCard[]; total: number | null; partial: boolean; notSaved: boolean; query: string; /** The title of a card's mission. */ missionOf(c: BoardCard): string; open: string | null; onOpen(id: string): void;
   delay: number | null; onDelay(ms: number): void; onBack(): void; more: boolean; onMore(): void;
 }): JSX.Element {
   const { t, lang } = useI18n();
@@ -60,10 +60,11 @@ export function Archive({ cards, total, partial, query, titleOf, open, onOpen, d
             <section key={d.day} className="orb-arch-day">
               <h4>{d.day}<span className="orb-n">{d.cards.length}</span></h4>
               {d.cards.map(c => (
-                <button key={c.id} type="button" role="listitem" className={`orb-arch-row ${c.kind}${open === c.id ? ' sel' : ''}`} aria-pressed={open === c.id} onClick={() => onOpen(c.id)}>
+                <button key={c.id} type="button" role="listitem" data-card={c.id} className={`orb-arch-row ${c.kind}${open === c.id ? ' sel' : ''}`} aria-pressed={open === c.id} onClick={() => onOpen(c.id)}>
                   <span className="orb-arch-k">{label(c)}</span>
                   <span className="orb-arch-t"><span>{c.title}</span>{c.waitsOn && c.kind !== 'delivered' && <small> · {c.waitsOn.text}</small>}</span>
-                  <span className="orb-arch-m">{titleOf(c.mission ?? null)}</span>
+                  {/* A mission's card has its mission's title: said once. */}
+                  <span className="orb-arch-m">{missionOf(c) === c.title ? '' : missionOf(c)}</span>
                   <span className="orb-arch-w mono">{c.holder ? seatName(c.holder.seat) : ''}</span>
                   <time dateTime={c.since}>{new Date(c.since).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</time>
                 </button>

@@ -30,7 +30,7 @@ Ledge veille sur les sessions d'agents de l'utilisateur : Claude Code, Codex, Cu
   - Un avis (tour terminé, erreur) se ferme seul : un anneau autour du logo se vide pendant les 6 s, et le survol le retient. Un clic ouvre la session dans Ledge Desktop.
   - Une demande reste ouverte jusqu'à la réponse ou « Plus tard ». Après « Plus tard », plus rien n'est à l'écran : `Ctrl+Alt+L` rouvre la plus ancienne demande en attente.
   - Une seule notification à la fois, les demandes avant les avis ; « +2 autres » dit ce qui attend. « Ne pas déranger » n'ouvre rien.
-  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'île : la demande urgente d'un rig (ses choix y répondent directement ; « Ouvrir » mène à la colonne « À toi » de « Missions », dans la page OpenRig), une décision qu'une session pose à l'utilisateur (« Ouvrir » mène à la vue Tâches), une routine.
+  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'île : la demande urgente d'un rig (ses choix y répondent directement ; « Répondre dans Ledge » ouvre « Missions », dans la page OpenRig, où sa carte est dans la colonne « À toi »), une décision qu'une session pose à l'utilisateur (« Voir » mène à la vue Tâches), une routine.
   - La musique, la ligne d'activité, les mascottes et le réveil au survol ne sont plus dans l'île.
   - `Ctrl+Alt+L` rouvre la plus ancienne demande en attente ; sans demande, il ne fait rien.
   - `Ctrl+Alt+N` ouvre « Nouvelle session » dans Ledge Desktop.
@@ -145,7 +145,7 @@ Une routine unique, Iris la crée elle-même à partir de l'agenda (la veille d'
 
 La fenêtre principale est un espace de travail à la manière de VS Code : des onglets en groupes côte à côte, des panneaux et plusieurs fenêtres. De haut en bas et de gauche à droite :
 - **La barre de titre :** le champ de recherche, qui ouvre la palette (`Ctrl+K`), et les boutons qui affichent ou masquent la barre latérale et le panneau du bas.
-- **La barre d'activité**, tout à gauche : « Projets » (un badge rouge pour une autorisation, ambre pour une question), « Rigs » (un badge ambre pour les demandes d'OpenRig), « MR et PR » (un badge pour les pipelines échoués), « Routines », « Tâches » (un badge ambre pour les décisions), puis « Atelier » et, en bas, « Réglages », qui s'ouvrent en onglets. Un second clic sur la vue affichée replie la barre latérale.
+- **La barre d'activité**, tout à gauche : « Projets » (un badge rouge pour une autorisation, ambre pour une question), « Rigs » (un badge ambre pour les demandes d'OpenRig), « MR et PR » (un badge pour les pipelines échoués ; absente sur un Windows sans WSL), « Routines », « Tâches » (un badge ambre pour les décisions), puis « Atelier » et, en bas, « Réglages », qui s'ouvrent en onglets. Un second clic sur la vue affichée replie la barre latérale.
 - **La barre latérale :** la vue choisie dans la barre d'activité. Elle se redimensionne en glissant son bord ; un double-clic lui rend sa largeur.
 - **La zone d'édition :** des groupes d'onglets côte à côte. Un groupe vide propose « Nouvelle session », « Aller à une session », « Prochaine demande », OpenRig, l'atelier, un terminal, les réglages et les sessions récentes.
 - **Le panneau du bas** (`Ctrl+J`) : les terminaux et la sortie (les commandes `rig` lancées par Ledge).
@@ -208,7 +208,7 @@ L'icône ☑ de la barre d'activité, après Routines, ou `Ctrl+/` (une deuxièm
 - Un clic ouvre une tâche à la place de la liste : son résultat, sa raison et son historique. « ‹ Tâches » ou Échap revient à la liste.
 - Une décision se tranche ici : « Répondre », puis « Envoyer la réponse », puis « Confirmer l'envoi ».
 - Un signalement d'agent (`ledge report`) y est une décision marquée « signalement » : son détail propose « Créer l'issue », « Modifier avant » ou « Ignorer ».
-- « Voir dans Tâches », depuis une session, son fil, l'atelier ou l'île, ouvre cette vue sur la tâche.
+- « Voir les tâches » dans une session, « Voir la tâche » dans son fil et « Voir » sur l'île ouvrent cette vue sur la tâche ; dans l'atelier, un clic sur la bulle d'une tâche fait de même.
 
 Y renvoyer l'utilisateur pour suivre une tâche, trancher une décision qui l'attend ou traiter un signalement.
 
@@ -231,6 +231,8 @@ Y renvoyer l'utilisateur pour répondre à un agent, l'interrompre, ou gérer la
 #### Siège OpenRig (`seat`)
 
 Un siège d'un rig, comme une session, avec le nom de son rig sur l'onglet. La réponse part par `rig send`. Son terminal est une capture en lecture seule. Le menu de l'onglet ouvre aussi son `role.md`.
+
+Le siège qui reçoit les demandes de Ledge (le coordinateur, ou l'operator du kernel) a en plus, dans « Résumé de la session », une carte « Missions » : ce qu'il suit, depuis quand, qui le tient, ce que cela attend et les tâches ouvertes. Elle se lit seulement ; on agit dans « Missions », page OpenRig.
 
 #### Modifications (`changes`)
 
@@ -262,7 +264,7 @@ Une routine dans un onglet (son nom, l'icône réveil ; « • » tant que des m
 - « Tirs » : les 3 prochains et les 5 derniers (issue, retard, raison d'un échec) ;
 - « Configuration », modifiable sur place : nom, session (existante ou nouvelle), type (récurrente ou unique), heures et jours, fréquence (chaque semaine, ou toutes les deux semaines avec sa semaine de référence), dates d'une unique, les 3 prochains passages calculés par Ledge, créneau manqué, prompt et ses variables `{slot}`, `{date}`, `{last}`. « Enregistrer » (`Ctrl+S`) ou « Annuler les modifications ».
 
-Une unique passée se lit sans se modifier : « Programmer à nouveau… » en crée une nouvelle à partir d'elle. « Nouvelle routine » est la même page, vide. Les demandes et les échecs des routines arrivent aussi dans « À toi ».
+Une unique passée se lit sans se modifier : « Programmer à nouveau… » en crée une nouvelle à partir d'elle. « Nouvelle routine » est la même page, vide. Les demandes et les échecs des routines arrivent aussi sur l'île, et l'icône « Routines » de la barre d'activité les compte.
 
 Y renvoyer l'utilisateur pour régler une routine, activer la demande d'une session ou relancer un tir échoué.
 
@@ -274,19 +276,38 @@ La vue d'un rig (« Rig · nom »), ouverte par « Ouvrir l'onglet Rig » dans l
 - les réglages : la spec, les permissions du rig (Spec, Auto, Standard, Ouvert, YOLO, Verrouillé), les sièges par rôle avec un ± quand le rig tourne, le dernier snapshot et « Snapshot maintenant » ;
 - la file OpenRig du rig.
 
-Le kernel a une vue sans réglages, avec « Parler à l'operator ».
+Le kernel a une vue sans réglages, avec « Parler à l'operator ». Le coordinateur, quand il a remplacé le kernel, a la même, avec « Écrire à Ledge ».
 
 Y renvoyer l'utilisateur pour régler un rig, changer le nombre de ses sièges ou prendre un snapshot.
 
 #### OpenRig (`openrig`)
 
 La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu OpenRig de la barre latérale (icône « Rigs ») ou par la palette. Ce menu donne l'état d'OpenRig, « Redémarrer » et « Arrêter » (ou « Démarrer »), les quatre sections de la page, « Réglages OpenRig » et « Lancer un rig… » :
-- « Missions » : ce qu'OpenRig fait, en colonnes (« À toi », « En attente », « En cours », « Livré ») ; le menu compte ce qui attend l'utilisateur ;
+- « Missions » : ce qu'OpenRig fait, une carte par mission, en colonnes (« À toi », « En attente », « En cours », « Livré ») ; le menu compte ce qui attend l'utilisateur. Son usage est décrit plus bas ;
 - « Topologie » : la carte des rigs, avec leurs sièges, qui dirige qui et les tâches en vol ;
 - « Spécifications » : les specs de la machine, c'est-à-dire les fichiers qui décrivent les équipes, comparées à ce qui tourne, et les rôles des agents ;
 - « Infrastructure » : ce qui fait tourner OpenRig sur la machine, en cartes. Dans le menu, un point rouge ou ambre dit qu'il y a quelque chose à régler, un cercle creux qu'OpenRig est arrêté.
 
-La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre par rig, et l'utilisateur (« Toi ») en bas. Chaque siège porte l'état de son agent (« Travaille », « Disponible », « En arrière-plan », « T'attend », « En pause », « Lâché », « Arrêté », ou « Inconnue » quand ni Ledge ni OpenRig ne le savent, par exemple sur une machine hors ligne) et le nombre de tâches qu'il tient. Un rig de plus de huit sièges est replié ; un clic sur son titre le déplie. « Équipes » montre qui dirige qui, « Flux » les tâches en vol d'un siège à l'autre ; un clic sur leur nombre les liste. En haut, le menu choisit la machine ; en bas, « − » et « + » règlent le zoom, « Ajuster » montre toute la carte. Un clic ouvre un panneau à côté de la carte, `Échap` le ferme :
+**Missions.** Une mission est une demande et tout ce qu'elle a fait naître : ses tâches, même tenues par plusieurs agents à la fois, sont sur une seule carte.
+- **Demander :** « + Nouvelle demande » (la demande, le résultat attendu, une mission existante ou « Ledge choisit », à qui la confier, l'urgence). « Écrire à Ledge » ouvre la session du coordinateur.
+- **Les colonnes :** « À toi » attend une réponse de l'utilisateur (« Question », « Autorisation », « Choix d'équipe »). « En attente » n'avance pas pour l'instant : « À prendre », « Sans activité », « Bloquée », « Attente prévue », ou une réponse envoyée dont la reprise n'est pas confirmée. « En cours » a un agent qui travaille. « Livré » est fini, ou annulé. Une carte dit en une phrase ce qu'elle attend, ou la dernière note de l'agent sur ce travail. Sur une carte qui attend, le nom de l'agent ouvre sa session.
+- **« Sans mission ▾ » :** la tâche n'est rattachée à rien. Un clic ouvre un choix dans la carte, une mission en cours ou « Nouvelle mission », puis « Rattacher ». C'est définitif.
+- **Le panneau** s'ouvre d'un clic sur la carte et se ferme par ✕ ou Échap. Ce dont la mission a besoin reste affiché au-dessus des trois onglets :
+  - une question : ses choix, ou « Répondre autrement… » ;
+  - une autorisation : la commande exacte, « Autoriser une fois » et « Refuser ». Quand Ledge ne connaît pas la commande entière, il n'offre pas d'autoriser : on ouvre la session de l'agent. Quand « L'agent ne donne pas la commande exacte. », sa session ne la montre pas non plus : on peut « Refuser » ici s'il le permet, sinon on répond dans OpenRig ;
+  - une action que le mode auto de Claude Code a refusée : l'action et sa raison ; on ouvre la session de l'agent pour l'accorder ou lui dire de faire autrement ;
+  - un agent sans activité, ou qui n'a pas commencé : « Réveiller X » ;
+  - une fois la réponse partie, « La reprise n'est pas encore confirmée. » reste jusqu'à ce que l'agent reprenne.
+- **« Activité » :** « En ce moment » (qui travaille, à quoi), « Historique » (tâches confiées, messages, questions et réponses, autorisations données ou refusées avec leur commande, tâches rattachées), et « Voir toutes les tâches (N) ». Une tâche se déplie ; son menu ⋯ propose « Réassigner… », « Annuler la tâche… » et, pour une attente prévue, « Lever l'attente… ».
+- **« Livrables » :** « Compte rendu » (ce que l'agent a écrit à la fin), puis la pull request, les vérifications, la branche et les preuves ; « non vérifié » marque ce que Ledge n'a pas pu contrôler.
+- **« Demande » :** la demande initiale, ses compléments et les réponses de l'utilisateur : ce qu'il a répondu aux questions, et chaque commande qu'il a autorisée ou refusée. Une autorisation réglée dans la session ou le terminal de l'agent, sans passer par OpenRig, n'y est pas : OpenRig ne garde pas qui a répondu.
+- **Écrire à un agent :** en bas du panneau, on choisit le destinataire parmi les agents de la mission et le message part dans son terminal. Un agent arrêté sur une autorisation n'est pas proposé.
+- **« Relancer » :** en bas d'une carte livrée ou archivée, une nouvelle demande liée à celle-ci, dans la même mission.
+- **« Archives » :** les cartes livrées quittent « Livré » après un délai (« Archiver après » : 12 heures, 1 jour, 3 jours ou 1 semaine) et s'y lisent jour par jour ; rien n'est effacé dans OpenRig. « Masquer les livrées » cache la colonne « Livré ». La recherche filtre le tableau et les archives.
+
+OpenRig arrêté : « Missions » le dit si le tableau n'a pas encore été lu ; sinon le dernier tableau lu reste affiché, marqué « hors ligne ».
+
+La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre par rig, et l'utilisateur (« Toi ») en bas. Chaque siège porte l'état de son agent (« Travaille », « Disponible », « En arrière-plan », « T'attend », « En pause », « Sans activité », « Arrêté », ou « Inconnue » quand ni Ledge ni OpenRig ne le savent, par exemple sur une machine hors ligne) et le nombre de tâches qu'il tient. Un rig de plus de huit sièges est replié ; un clic sur son titre le déplie. « Équipes » montre qui dirige qui, « Flux » les tâches en vol d'un siège à l'autre ; un clic sur leur nombre les liste. En haut, le menu choisit la machine ; en bas, « − » et « + » règlent le zoom, « Ajuster » montre toute la carte. Un clic ouvre un panneau à côté de la carte, `Échap` le ferme :
 - **un rig :** ses sièges, ses permissions, son dernier snapshot, sa spec (« Voir la spec » l'ouvre dans « Spécifications »), « Relancer… » et « Arrêter… » (ou « Démarrer ») et « Ouvrir l'onglet Rig » ;
 - **un siège :** ce qu'il fait, son modèle, son contexte, ses tâches ; « Terminal », « Écrire » (un texte tapé dans son terminal, sans créer de tâche), « Capturer » (une photo de son écran), et :
   - « Changer de modèle… » : à sa prochaine reprise, ou tout de suite, ce qui interrompt ce qu'il fait ;
@@ -294,7 +315,7 @@ La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre pa
   - « Arrêter le siège… » : ses tâches passent d'abord au coordinateur ou à un autre siège, ou lui restent si l'utilisateur le choisit. OpenRig refuse d'arrêter un agent qu'il n'a pas démarré ;
 - **un siège arrêté :** « Redémarrer ce siège » quand son rig tourne, sinon « Démarrer son rig… ». « Sa conversation est introuvable. » : son agent n'a plus la conversation à reprendre ; « Relancer à neuf… », proposé à côté, est la seule façon de le faire repartir ;
 - **le coordinateur ou le kernel :** son activité, ses tâches et « Ouvrir l'onglet Rig » ;
-- **un siège « Lâché » :** il tient une tâche sans avancer ; « Réveiller » lui renvoie sa tâche ;
+- **un siège « Sans activité » :** il tient une tâche sans avancer ; « Réveiller » lui renvoie sa tâche ;
 - **« Toi » :** ce que les équipes demandent, à ouvrir dans « Missions ».
 
 OpenRig arrêté, la carte garde sa dernière lecture, avec l'heure. Un Ledge trop ancien sur la machine montre les rigs sans les tâches ni les liens.
@@ -304,7 +325,7 @@ Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant 
 - « Daemon » : version, adresse, durée, réactivité, Node, « Redémarrer… » et « Arrêter… » ; la confirmation dit ce qui s'interrompt. OpenRig arrêté : « Démarrer OpenRig » ou « Démarrer sans les rigs » ;
 - « Coordinateur » : l'agent, son modèle, « Ouvrir son fil », « Relancer… », « Revenir au kernel… » ;
 - « Passerelle » : si les demandes d'OpenRig arrivent dans Ledge ; sinon « Connecter Ledge à OpenRig » ;
-- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches lâchées, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège) ;
+- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches sans activité, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège) ;
 - « Mises à jour et sauvegardes », dernière quand tout va bien : la version installée, la dernière vérification (« Vérifier » la refait), la dernière sauvegarde et la place prise. Quand une version est disponible, la carte devient « Mise à jour d'OpenRig » et passe devant, avec « Mettre à jour… » et « Nouveautés ». Elle n'est pas là si le daemon tourne sous Windows natif ou si le Ledge de la machine est trop ancien.
 
 **Mettre OpenRig à jour.** Ledge n'installe rien sans accord. « Mettre à jour… » dit ce qui va se passer, puis Ledge télécharge et essaie la nouvelle version, arrête OpenRig, sauvegarde sa base, installe et redémarre. Les sièges continuent dans tmux ; rien ne passe de l'un à l'autre pendant l'arrêt. La fenêtre se ferme sans rien interrompre : la carte suit. Tant que la mise à jour tient OpenRig, on ne peut ni le démarrer ni l'arrêter ailleurs dans Ledge, ni arrêter, relancer ou changer un siège.
@@ -324,7 +345,7 @@ En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig 
 
 « + Nouvelle », tant qu'OpenRig tourne, part d'une spec existante ou d'une petite équipe, ou envoie la description de l'équipe au coordinateur s'il reçoit les demandes. « Dupliquer… » copie la spec avec ses rôles, ou un agent avec ses fichiers, dans le dossier de l'utilisateur. « Ouvrir dans … », pour les specs des dépôts et celles de l'utilisateur seulement, ouvre son dossier dans l'éditeur choisi : Ledge n'a pas d'éditeur de specs. « Lancer… », sauf pour les specs de Ledge et du kernel, lance l'équipe, ouvre celle qui tourne déjà, reprend celle qui est arrêtée, ou en lance une copie sous un autre nom. « ⋯ » puis « Retirer… », pour les specs de l'utilisateur seulement : OpenRig supprime le fichier, Ledge en garde le texte dans `rig.yaml.removed`. Le `role.md` du coordinateur est le seul fichier modifiable ici (« Modifier » dans la page du rôle) ; quitter la page avec des modifications demande d'abord quoi en faire. Une machine dont le Ledge est trop ancien ne montre que ses rôles.
 
-Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, le mettre à jour, sauvegarder sa base, lire son journal, voir ses missions et ses équipes, écrire à un siège, changer son modèle, le relancer ou l'arrêter, voir, comparer, copier ou lancer une spec, lire un rôle, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
+Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, le mettre à jour, sauvegarder sa base, lire son journal, faire une demande, suivre ses missions, répondre à un agent d'un rig, voir ses équipes, écrire à un siège, changer son modèle, le relancer ou l'arrêter, voir, comparer, copier ou lancer une spec, lire un rôle, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
 
 #### Atelier (`atelier`)
 
@@ -382,7 +403,7 @@ La dictée locale : la voix est transcrite par Whisper sur ce PC, rien n'est enr
 
 ##### Machines (`machines`)
 
-La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alias `Host` de `~/.ssh/config`), Tester, Modifier, Retirer. Y renvoyer l'utilisateur pour suivre des agents sur un serveur.
+La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alias `Host` de `~/.ssh/config`), Tester, Modifier, Désactiver ou Activer, Retirer, et « Reconnecter » quand la machine est hors ligne. Y renvoyer l'utilisateur pour suivre des agents sur un serveur.
 
 ##### OpenRig (`openrig`)
 
@@ -447,13 +468,15 @@ S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs) ou de la section
 - « Lancer » ouvre la vue Rig du rig. Daemon arrêté : la fenêtre propose « Démarrer OpenRig ».
 - **Avec l'operator :** un champ « Ce que tu veux » ; l'operator propose une équipe dans son fil, et rien ne démarre avant que l'utilisateur valide.
 
+Y renvoyer l'utilisateur pour lancer ou relancer une équipe OpenRig avec des réglages précis (par exemple trois développeurs et trois relecteurs), sur n'importe quelle machine.
+
 #### Signaler (`report`)
 
 S'ouvre par le drapeau de la barre de titre (« Signaler un bug ou proposer une idée »). En haut, **Bug** ou **Idée**. Un bug : titre, ce qui s'est passé, ce qui était attendu, comment le reproduire (facultatif) ; une idée : titre, le besoin, le contexte, une proposition. « Joint au signalement » montre les versions de Ledge Desktop et du daemon, le système et l'outil de la session au premier plan ; chacun se retire d'un clic. Pour un bug, « Ajouter un extrait du journal du daemon » (décoché) montre les 50 dernières lignes telles qu'elles partiraient, relues pour retirer chemins personnels et jetons. Rien d'autre ne part. « Créer l'issue » (`Ctrl+Entrée`) la crée sur kl-ledge/ledge avec le `gh` connecté de la machine (label `bug` ou `enhancement`) ; un toast donne son numéro avec « Ouvrir ». Sans titre, rien ne part. `gh` absent ou refus de GitHub : « Ouvrir sur GitHub » ouvre la page préremplie, à valider là-bas. Ce qui est écrit est gardé jusqu'à l'envoi ou la fermeture de Ledge.
 
 Un agent signale par `ledge report bug|feature "titre" "détail"` : rien n'est créé, une décision marquée « signalement » arrive dans la vue Tâches avec « Créer l'issue », « Modifier avant » (cette fenêtre, préremplie) et « Ignorer » ; l'agent apprend ce qu'il en est advenu.
 
-Y renvoyer l'utilisateur pour lancer ou relancer une équipe OpenRig avec des réglages précis (par exemple trois développeurs et trois relecteurs), sur n'importe quelle machine.
+Y renvoyer l'utilisateur pour signaler un bug de Ledge ou proposer une idée.
 
 ## Ledge mobile
 
@@ -573,6 +596,7 @@ Ces écrans ne sont pas des adresses : l'application les montre d'elle-même, se
 | choisir les notifications d'un téléphone, les mettre en pause | Réglages (mobile) › Notifications sur cet appareil |
 | renommer, archiver, supprimer une session, passer le relais | Session › « Gérer la session », ou `ledge rename`, `ledge archive`, `ledge delete` |
 | trancher une décision, suivre une tâche | la vue Tâches (`Ctrl+/`) (desktop), le fil de la session (mobile), l'écran Session et `D` (`ledge tui`), `ledge decide` |
+| demander un travail à OpenRig, suivre une mission, répondre à un agent d'un rig, lire un compte rendu | page OpenRig, « Missions » (desktop) |
 | suivre une MR ou une PR, la faire corriger, la fusionner | vue et onglet MR et PR |
 | démarrer, arrêter, lancer ou régler un rig OpenRig | vue Rigs, vue Rig, page OpenRig (Topologie), Lancer un rig |
 | voir, copier, vérifier ou lancer une spec, lire un rôle | page OpenRig › « Spécifications » |

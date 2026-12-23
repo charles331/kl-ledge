@@ -24,7 +24,7 @@ import '../../styles/ide-openrig.css';
 /** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): the section's body at full width; its menu is the sidebar's
  *  OpenRig view (#194, OpenRigRail). */
 export interface OpenRigViewProps {
-  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined; /** Spécifications: the team whose spec to show. */ team?: TeamRef | undefined;
+  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined; /** The task that card is to show. */ row?: string | undefined; /** Spécifications: the team whose spec to show. */ team?: TeamRef | undefined;
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[]; projects: Projects | null;
   /** A toast; `settings`: with the button that opens the editor's setting. */ notify(text: string, settings?: boolean): void;
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
@@ -47,7 +47,7 @@ const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string,
   client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
 });
 
-export function OpenRigView({ client, machines, machine, section, role, seat, card, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
+export function OpenRigView({ client, machines, machine, section, role, seat, card, row, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -109,7 +109,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
-      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} card={card} dispatch={dispatch} />;
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} card={card} row={row} dispatch={dispatch} />;
     }
     if (!state) return null;
     return <Overview state={state} machine={machine} label={label} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />;

@@ -1,6 +1,7 @@
-import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigState } from '@ledge/protocol';
+import { exactAction, type BoardCard, type BoardColumn, type BoardKind, type CardTask, type HumanAsk, type OpenRigCardDetail, type OpenRigState, type Pending, type Session } from '@ledge/protocol';
 
-/** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, lanes, what a card offers. */
+/** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
+ *  choice. */
 
 export const COLUMNS: readonly BoardColumn[] = ['mine', 'waiting', 'running', 'delivered'];
 /** The columns on screen: « Masquer les livrées » takes « Livré » away with its cards, and the others share its space (Guillaume,
@@ -42,56 +43,128 @@ export function boardColumns(cards: readonly BoardCard[], hideDelivered: boolean
   return out;
 }
 
-/** A row of the board: the coordinator's (`id` null: the requests no team has yet), then one per mission. */
-export interface Lane { id: string | null; title: string | null; cards: BoardCard[] }
-export function lanesOf(cards: readonly BoardCard[], missions: ReadonlyArray<{ id: string; title: string }>): Lane[] {
-  const lanes: Lane[] = [{ id: null, title: null, cards: [] }, ...missions.map(m => ({ id: m.id, title: m.title, cards: [] as BoardCard[] }))];
-  for (const c of cards) {
-    const id = c.mission ?? null;
-    let lane = lanes.find(l => l.id === id);
-    if (!lane) { lane = { id, title: id, cards: [] }; lanes.push(lane); }
-    lane.cards.push(c);
-  }
-  return lanes;
+/** « Nouvelle mission » in the attach choice: never a mission's id, which starts with a letter or a digit. */
+export const NEW_MISSION = '+';
+/** The attach form open in the card of a task without a mission (#217): `choice` is a mission's id, `NEW_MISSION`, or empty while nothing
+ *  is chosen; `busy` while the machine answers; `error` its last refusal. */
+export interface Attaching { machine: string; id: string; choice: string; busy: boolean; error: string | null }
+/** The form after a board read: closed once its card is gone or has a mission, and with nothing chosen once the chosen mission is over. */
+export function keepAttaching(a: Attaching | null, cards: readonly BoardCard[], missions: ReadonlyArray<{ id: string }>): Attaching | null {
+  if (!a || !cards.some(c => c.id === a.id && c.loose)) return null;
+  return a.choice === '' || a.choice === NEW_MISSION || missions.some(x => x.id === a.choice) ? a : { ...a, choice: '' };
 }
 
-/** The lanes on screen: a mission with no card left to show loses its band (all delivered while « Masquer les livrées » is on, or
- *  archived, or none found); « Coordinateur » always stays, it is where new requests arrive (board-archive sheet §1, Guillaume (a)). */
-export function lanesShown(lanes: readonly Lane[], hideDelivered: boolean): Lane[] {
-  return lanes.filter(l => l.id === null || l.cards.some(c => !(hideDelivered && c.column === 'delivered')));
-}
-
-export type ReplyMode = 'answer' | 'comment' | 'say_now' | 'relaunch';
-/** The reply field's modes for a card: « Répondre » with an open ask, « Commenter » always, « Dire maintenant » to a holder still on
- *  the work, « Relancer » to a holder (a new row for them). */
-export function replyModes(card: BoardCard): ReplyMode[] {
-  const out: ReplyMode[] = [];
-  if (card.column === 'mine' && card.asks.length > 0) out.push('answer');
-  out.push('comment');
-  if (card.holder && card.column !== 'delivered') out.push('say_now');
-  if (card.holder) out.push('relaunch');
-  return out;
-}
-
-export type Gesture = 'goto' | 'wake' | 'reassign' | 'resume' | 'cancel';
-/** The card a row id leads to: the card itself, or the card one of whose asks it is. */
-export const cardOfRow = (cards: readonly BoardCard[], qitemId: string | undefined): BoardCard | undefined =>
-  qitemId === undefined ? undefined : cards.find(c => c.id === qitemId) ?? cards.find(c => c.asks.includes(qitemId));
-
-/** The unblock gestures a card offers, only where OpenRig takes them: a blocked card goes to what blocks it (when that is on the board),
- *  is reassigned or canceled; a held card has its wait lifted (OpenRig refuses `resume` elsewhere); a dropped or unclaimed card is
- *  woken or reassigned. A card waiting on the person is answered, not unblocked; one that moves needs nothing. */
-export function gesturesOf(card: BoardCard, cards: readonly BoardCard[]): Gesture[] {
+export type Gesture = 'wake' | 'reassign' | 'resume' | 'cancel';
+/** A gesture that asks for its form (the new agent, a reason) before it goes. */
+export type Act = Exclude<Gesture, 'wake'>;
+/** The gestures on a whole card, for a daemon that does not know its tasks, only where OpenRig takes them: a blocked card is reassigned
+ *  or canceled; a held one has its wait lifted (OpenRig refuses `resume` elsewhere); a silent or untaken one is woken or reassigned. */
+export function gesturesOf(card: Pick<BoardCard, 'kind'>): Gesture[] {
   switch (card.kind) {
-    case 'blocked': return [...(cardOfRow(cards, card.waitsOn?.qitemId) ? ['goto' as const] : []), 'reassign', 'cancel'];
+    case 'blocked': return ['reassign', 'cancel'];
     case 'held': return ['resume'];
     case 'stalled': case 'unclaimed': return ['wake', 'reassign'];
     default: return [];
   }
 }
+/** The gestures on one task (its « ⋯ » menu): none once it ended, « Lever l'attente » only on a planned wait. */
+export function actsOf(task: Pick<CardTask, 'state' | 'kind'>): Act[] {
+  if (task.state === 'done' || task.state === 'canceled') return [];
+  return [...(task.kind === 'held' ? ['resume' as const] : []), 'reassign', 'cancel'];
+}
+
+/** How long a decision that comes in the place of another takes no answer: the second click of a double click, meant for the one before,
+ *  never answers it unread. */
+export const QUIET_MS = 700;
+
+/** An option that would let the agent go on without asking again: never offered from the board. */
+const ALWAYS = /always|toujours|remember|permanent|don.?t ask/i;
+const ALLOW = /^(?:allow|yes|oui|approve|accept|proceed|once)(?:[-_ ]once)?$/i, DENY = /^(?:deny|refuse|reject|no|non)(?:[-_ ]once)?$/i;
+type AskOption = HumanAsk['questions'][number]['options'][number];
+const isAlways = (o: AskOption): boolean => ALWAYS.test(o.id) || ALWAYS.test(o.label);
+const reads = (o: AskOption, as: RegExp): boolean => as.test(o.id) || as.test(o.label);
+/** OpenRig's id for the question of a permission prompt. */
+const PERMISSION_QUESTION = 'permission';
+/** Whether an ask is a permission: OpenRig says so by its question. For a daemon that does not know the rows, its card (`older`) says it too,
+ *  with a yes and a no to choose from and an action quoted: elsewhere that would take a plain question for one, and leave it unanswerable. */
+export function isPermissionAsk(ask: HumanAsk, older: Pick<BoardCard, 'kind'> | null): boolean {
+  return ask.questions.some(q => q.id === PERMISSION_QUESTION)
+    || (older?.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))) && exactAction(ask) !== null);
+}
+/** What a permission offers here: allow once, then refuse, and nothing else (the owner's decision): not one that is for good, nor any other. */
+export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' }> {
+  const kept = options.filter(o => !isAlways(o)).map(o => ({ id: o.id, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }));
+  return (['allow', 'refuse'] as const).flatMap(as => { const one = kept.find(o => o.as === as); return one ? [{ id: one.id, as }] : []; });
+}
+/** What the session of a seat holds that its « Autoriser une fois » and « Refuser » can answer: a permission shown by its terminal, that
+ *  Ledge drives and sees now, and knows whole (`whole`, absent from an older daemon): a command, or a change with its lines. Anything else,
+ *  a plan, a form or a harness's own dialog is read and answered in the session. */
+export function decidable(s: Session | undefined): Pending | null {
+  const p = s?.pending;
+  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && p.whole && (p.kind !== 'diff' || p.body) && !p.mcp && p.source !== 'rpc' ? p : null;
+}
+
+/** The agents the write bar offers: the card's holder, its lead, then those of its tasks, without the ones stopped on a permission, whose
+ *  prompt would take the text. One stopped on a refusal of the auto mode (#196) is at rest, with no prompt: it is told what to do there. */
+export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; asks: readonly HumanAsk[]; pending: (seat: string) => Pending | undefined; /** The daemon knows the rows. */ perTask: boolean }): string[] {
+  const { card, tasks } = x;
+  const stuck = new Set([
+    ...(card.kind === 'permission' && card.holder ? [card.holder.seat] : []),
+    ...tasks.filter(t => t.state === 'mine' && t.kind === 'permission').map(t => t.seat),
+    ...x.asks.filter(a => isPermissionAsk(a, x.perTask ? null : card)).map(a => a.from.seat)
+  ]);
+  if (card.denied && card.holder) stuck.delete(card.holder.seat);
+  const all = new Set([card.holder?.seat, card.lead, ...tasks.map(t => t.seat)].filter((s): s is string => !!s && s !== PERSON));
+  return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });
+}
+
+/** An id for what the person sends, kept for its retries. */
+export const newId = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+/** The person's own address on OpenRig's rows. */
+export const PERSON = 'ledge@external';
+/** One line of a card's « Historique »: a note, a question to the person, their answer (with the action when it settled a permission), a
+ *  row given to a seat, a row moved to another seat since, or a task the person attached to the mission. `title` is missing when the detail does not name the row, `to` when it does not say who first took it. */
+export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string; permission?: 'allowed' | 'refused' | undefined; action?: string | undefined }
+  | { at: string; by: string; kind: 'attached'; title: string; as: 'existing' | 'new' }
+  | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string }
+  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string; reason?: string | undefined };
+/** What happened on a card, newest first, from its thread and its rows. A daemon that does not title the rows has the titles of all but
+ *  the first in the thread; the first one's is then the card's own (`root`), when the person's request or a single task started it. */
+export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history' | 'attached'>, root?: string): CardEvent[] {
+  const titled = d.thread.filter(e => e.kind === 'handoff');
+  const given = d.history.flatMap((h, i): CardEvent[] => {
+    const j = titled.findIndex(e => e.at === h.at && e.by === h.from && (h.title === undefined || e.text === h.title));
+    const said = i === 0 && h.title === undefined ? root : j < 0 ? undefined : titled.splice(j, 1)[0]!.text;
+    const title = h.title ?? said;
+    // A row to the person is a question, never work given to them. The thread has its words while it is open.
+    if (h.to === PERSON && !h.moves) return title === undefined || d.thread.some(e => e.kind === 'ask' && e.by === h.from && e.at === h.at) ? [] : [{ at: h.at, by: h.from, kind: 'ask', text: title }];
+    return [{ at: h.at, by: h.from, to: h.moves ? h.first : h.to, state: h.state, kind: 'handoff', title }, ...(h.moves ?? []).map((x): CardEvent => ({ ...x, kind: 'moved', title }))];
+  });
+  const rest = titled.map((e): CardEvent => ({ at: e.at, by: e.by, kind: 'handoff', title: e.text }));
+  const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ ...e, kind: e.kind }]));
+  const attached = (d.attached ?? []).map((a): CardEvent => ({ ...a, by: PERSON, kind: 'attached' }));
+  // Within one instant a row is given before anything is said on it.
+  return [...given, ...rest, ...said, ...attached].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
+}
+/** What of a card its detail depends on: not the updates seen, nor what its seat is doing at this moment. */
+const gist = ({ updates: _, holder, ...c }: BoardCard): string => JSON.stringify({ ...c, holder: holder?.seat });
+/** Whether a pushed card says more than the one shown before, so that its open panel reads its detail again. Updates that were just seen
+ *  (the count goes down) are no news. */
+export const cardMoved = (was: BoardCard, now: BoardCard): boolean => now.updates > was.updates || gist(was) !== gist(now);
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;
+/** The names of a choice of seats: short, but whole where two rigs have a seat of the same name. */
+export function seatLabels(seats: readonly string[]): (seat: string) => string {
+  const seen = new Map<string, number>();
+  for (const s of new Set(seats)) seen.set(seatName(s), (seen.get(seatName(s)) ?? 0) + 1);
+  return seat => ((seen.get(seatName(seat)) ?? 0) > 1 ? seat : seatName(seat));
+}
+/** Who a task of `seat` can be given to: the other running seats, those of its own rig first. */
+export function othersThan(seat: string, seats: readonly string[]): string[] {
+  const rig = seat.slice(seat.indexOf('@')), home = (s: string) => (s.endsWith(rig) ? 0 : 1);
+  return seats.filter(s => s !== seat).sort((a, b) => home(a) - home(b));
+}
 
 /**
  * The seats « Un agent précis » offers (#194): the machine's started seats, rig by rig then by name, kept by the same test as the

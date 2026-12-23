@@ -102,7 +102,7 @@ describe('calme', () => {
     expect(card('Passerelle')).toHaveTextContent('branchéePersonneledge · par défautDernier événementil y a 4 s');
     expect(pill('tmux')).toHaveTextContent('9 sessions');
     expect(card('tmux')).toHaveTextContent('tmux -L ledge, séparé');
-    expect(card('Santé')).toHaveTextContent('rien à signalerSièges bloqués0Réveils prévus1 · qa à 15:45Tâches lâchées0');
+    expect(card('Santé')).toHaveTextContent('rien à signalerSièges bloqués0Réveils prévus1 · qa à 15:45Tâches sans activité0');
     expect(card('Usage, 24 heures')).toHaveTextContent('En jetons. 4 sièges sans mesure.');
     for (const c of ['Supervision', 'Daemon', 'Coordinateur', 'Passerelle', 'tmux', 'Santé']) expect(pill(c)).toHaveClass('ok');
     expect(screen.queryByText(/à régler/)).toBeNull();
@@ -230,7 +230,7 @@ describe('arrete', () => {
     expect(card('OpenRig est arrêté')).toHaveTextContent('Au démarrage, Ledge relance les rigs qui tournaient.');
     expect(card('Usage, 24 heures')).toHaveTextContent('OpenRig doit tourner pour le lire.');
     expect(card('Usage, 24 heures').querySelector('i')).toBeNull();
-    expect(card('Santé')).toHaveTextContent('inconnueSièges bloqués—Réveils prévus—Tâches lâchées—');
+    expect(card('Santé')).toHaveTextContent('inconnueSièges bloqués—Réveils prévus—Tâches sans activité—');
     expect(within(card('Santé')).queryByRole('button')).toBeNull();
     expect(pill('Passerelle')).toHaveTextContent('en attente');
     expect(card('Passerelle')).toHaveTextContent('Personneinconnu');
@@ -502,7 +502,7 @@ describe('passerelle', () => {
     expect(pill('Passerelle')).toHaveClass('quiet');
     expect(card('Passerelle')).not.toHaveTextContent('par défaut');
     expect(card('Passerelle')).toHaveTextContent('Ledge n’a pas pu lire cette partie.');
-    expect(card('Santé')).toHaveTextContent('Tâches lâchées—');
+    expect(card('Santé')).toHaveTextContent('Tâches sans activité—');
     expect(pill('Santé')).toHaveTextContent('inconnue');
     expect(card('Santé')).toHaveTextContent('Lecture incomplète');
   });
@@ -543,7 +543,7 @@ describe('sante', () => {
     calm({}, infra({ health: { findings, stuckOpen: 0 } }), state(), { cards: [stalled] });
     expect(cards()[0]).toBe('health');
     expect(pill('Santé')).toHaveTextContent('2 remarques');
-    expect(card('Santé')).toHaveTextContent('Tâches lâchées1 · Dev back');
+    expect(card('Santé')).toHaveTextContent('Tâches sans activité1 · Dev back');
     expect(screen.queryByRole('region', { name: 'Remarques' })).toBeNull();
     await userEvent.click(btn('Voir le détail'));
     expect(btn('Voir le détail')).toHaveAttribute('aria-expanded', 'true');

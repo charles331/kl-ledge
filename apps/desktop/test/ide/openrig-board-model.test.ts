@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '@ledge/protocol';
-import { ARCHIVE_DELAYS, boardColumns, delayOf, gesturesOf, lanesOf, lanesShown, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
+import { ARCHIVE_DELAYS, boardColumns, cardMoved, delayOf, eventsOf, gesturesOf, keepAttaching, shownColumns } from '../../src/ide/openrig/missions/model';
 
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...o });
 
@@ -38,60 +38,69 @@ describe('boardColumns', () => {
   });
 });
 
-describe('lanesOf', () => {
-  it('the « Coordinateur » lane first (cards with no mission), then each mission, an unknown mission by its id', () => {
-    const lanes = lanesOf([card('a'), card('b', { mission: 'm1' }), card('c', { mission: 'm9' })], [{ id: 'm1', title: 'Hold · lot 1' }]);
-    expect(lanes.map(l => [l.id, l.title, l.cards.map(c => c.id)])).toEqual([[null, null, ['a']], ['m1', 'Hold · lot 1', ['b']], ['m9', 'm9', ['c']]]);
+describe('keepAttaching (#217)', () => {
+  const missions = [{ id: 'm1', title: 'Export CSV' }];
+  const form = { machine: 'local', id: 't1', choice: 'm1', busy: false, error: null };
+  it('a board read keeps the form and its choice, wherever the card went', () => {
+    expect(keepAttaching(form, [card('t1', { loose: true, column: 'waiting', kind: 'stalled' })], missions)).toBe(form);
+    const fresh = { ...form, choice: '+' };
+    expect(keepAttaching(fresh, [card('t1', { loose: true })], [])).toBe(fresh);
   });
-  it('the « Coordinateur » lane is always there, empty or not', () => {
-    expect(lanesOf([], []).map(l => l.id)).toEqual([null]);
+  it('a card gone, or no longer without a mission, closes it', () => {
+    expect(keepAttaching(form, [], missions)).toBeNull();
+    expect(keepAttaching(form, [card('t1', { mission: 'm1' })], missions)).toBeNull();
+    expect(keepAttaching(null, [card('t1', { loose: true })], missions)).toBeNull();
   });
-});
-
-describe('replyModes', () => {
-  it('« Répondre » only with an open ask; « Dire maintenant » only with a running holder', () => {
-    expect(replyModes(card('q', { column: 'mine', kind: 'question', asks: ['ask-1'], holder: { seat: 'review@hold-dev' } }))).toEqual(['answer', 'comment', 'say_now', 'relaunch']);
-    expect(replyModes(card('w', { holder: { seat: 'dev@x' } }))).toEqual(['comment', 'say_now', 'relaunch']);
-    expect(replyModes(card('n', { column: 'waiting', kind: 'unclaimed' }))).toEqual(['comment']);
-    expect(replyModes(card('d', { column: 'delivered', kind: 'delivered', holder: { seat: 'dev@x' } }))).toEqual(['comment', 'relaunch']);
+  it('a chosen mission that left the list is chosen no more', () => {
+    expect(keepAttaching(form, [card('t1', { loose: true })], [{ id: 'm2' }])).toEqual({ ...form, choice: '' });
   });
 });
 
 describe('gesturesOf', () => {
-  it('each kind gets only the gestures OpenRig takes there; « Lever l\'attente » only on a held card', () => {
-    const blocking = card('q', { column: 'mine', kind: 'question' });
-    const of = (o: Partial<BoardCard>) => gesturesOf(card('x', { holder: { seat: 'dev@x' }, ...o }), [blocking]);
-    expect(of({ column: 'mine', kind: 'question' })).toEqual([]);
-    expect(of({ column: 'mine', kind: 'permission' })).toEqual([]);
-    expect(of({ column: 'mine', kind: 'team_choice' })).toEqual([]);
-    expect(of({ column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: 'q', qitemId: 'q' } })).toEqual(['goto', 'reassign', 'cancel']);
-    expect(of({ column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: 'elsewhere', qitemId: 'nowhere' } })).toEqual(['reassign', 'cancel']);
+  it('each kind of card gets only the gestures OpenRig takes there; « Lever l\'attente » only on a held card', () => {
+    const of = (o: Partial<BoardCard>) => gesturesOf(card('x', { holder: { seat: 'dev@x' }, ...o }));
+    for (const kind of ['question', 'permission', 'team_choice'] as const) expect(of({ column: 'mine', kind })).toEqual([]);
+    expect(of({ column: 'waiting', kind: 'blocked' })).toEqual(['reassign', 'cancel']);
     expect(of({ column: 'waiting', kind: 'held' })).toEqual(['resume']);
     expect(of({ column: 'waiting', kind: 'stalled' })).toEqual(['wake', 'reassign']);
     expect(of({ column: 'waiting', kind: 'unclaimed' })).toEqual(['wake', 'reassign']);
     expect(of({ kind: 'working' })).toEqual([]);
     expect(of({ column: 'delivered', kind: 'delivered' })).toEqual([]);
   });
-  it('« Aller à ce qui bloque » finds a card through its asks too', () => {
-    const holderOfAsk = card('chain', { column: 'mine', kind: 'question', asks: ['ask-7'] });
-    expect(gesturesOf(card('x', { column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: '', qitemId: 'ask-7' } }), [holderOfAsk])[0]).toBe('goto');
-  });
 });
 
-describe('the archive and the lanes (docs/mockups/ledge-openrig-board-archive.md)', () => {
-  const missions = [{ id: 'm1', title: 'One' }, { id: 'm2', title: 'Two' }, { id: 'm3', title: 'Three' }];
-  it('a mission with no card to show loses its band; « Coordinateur » always stays', () => {
-    const cards = [card('a', { mission: 'm1' }), card('d', { mission: 'm2', column: 'delivered', kind: 'delivered' })];
-    // m3 has no card at all; m2 only a delivered one.
-    expect(lanesShown(lanesOf(cards, missions), false).map(l => l.id)).toEqual([null, 'm1', 'm2']);
-    expect(lanesShown(lanesOf(cards, missions), true).map(l => l.id)).toEqual([null, 'm1']);
-    expect(lanesShown(lanesOf([], missions), true).map(l => l.id)).toEqual([null]);
-  });
+describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
   it('the delays: 12 h, 1 day, 3 days, 1 week; 1 day by default; an unknown value reads as the nearest', () => {
     expect(ARCHIVE_DELAYS.map(d => d.id)).toEqual(['12h', '1d', '3d', '7d']);
     expect(delayOf(undefined).id).toBe('1d');
     expect(delayOf(72 * 3_600_000).id).toBe('3d');
     expect(delayOf(2 * 3_600_000).id).toBe('12h');
     expect(delayOf(30 * 24 * 3_600_000).id).toBe('7d');
+  });
+});
+
+describe('the history of a card (#217)', () => {
+  const at = (min: number) => `2026-12-22T10:${String(min).padStart(2, '0')}:00.000Z`;
+  it('newest first; two rows given in the same instant keep their own title, a row before what is said on it', () => {
+    const got = eventsOf({
+      thread: [{ at: at(1), by: 'lead@x', text: 'Un', kind: 'handoff' }, { at: at(1), by: 'lead@x', text: 'Deux', kind: 'handoff' }, { at: at(1), by: 'a@x', text: 'Pris', kind: 'note' }],
+      history: [{ at: at(0), from: 'ledge@external', to: 'lead@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'a@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'b@x', state: 'pending' }]
+    }, 'Racine');
+    expect(got.map(e => (e.kind === 'handoff' ? `${e.title} → ${e.to}` : 'text' in e ? e.text : ''))).toEqual(['Pris', 'Deux → b@x', 'Un → a@x', 'Racine → lead@x']);
+  });
+  it('a title no row takes is still shown, a row no title names has none', () => {
+    const got = eventsOf({ thread: [{ at: at(3), by: 'lead@x', text: 'Seul', kind: 'handoff' }], history: [{ at: at(0), from: 'a@x', to: 'b@x', state: 'done' }, { at: at(1), from: 'b@x', to: 'c@x', state: 'done' }] });
+    expect(got).toEqual([{ at: at(3), by: 'lead@x', kind: 'handoff', title: 'Seul' }, expect.objectContaining({ to: 'c@x', title: undefined }), expect.objectContaining({ to: 'b@x', title: undefined })]);
+  });
+  it('a card moved when anything but its seen updates changed', () => {
+    const c = { id: 'a', column: 'running', kind: 'working', since: at(0), title: 'A', asks: [], updates: 2 } as BoardCard;
+    expect(cardMoved(c, { ...c, updates: 0 })).toBe(false);
+    expect(cardMoved(c, { ...c, updates: 3 })).toBe(true);
+    expect(cardMoved(c, { ...c, updates: 0, kind: 'stalled' })).toBe(true);
+    expect(cardMoved(c, { ...c, stamp: 's1' })).toBe(true);
+    // What the seat is doing right now is not in the detail; who holds the card is.
+    const held = { ...c, holder: { seat: 'a@x', activity: 'running', step: 'dev' } };
+    expect(cardMoved(held, { ...held, holder: { seat: 'a@x', activity: 'idle' } })).toBe(false);
+    expect(cardMoved(held, { ...held, holder: { seat: 'b@x', activity: 'running', step: 'dev' } })).toBe(true);
   });
 });

@@ -3,6 +3,8 @@ import type { RigHttp } from '../src/daemon/openrigHuman.js';
 
 /** OpenRig's queue as tests fake it: seats, rigs, rows, journals and the HTTP routes Ledge reads (« Missions », the board). */
 export const MAX = 'operator-agent@kernel', LEAD = 'pilot-lead@ledge-dev', BACK = 'dev-back@ledge-dev', FRONT = 'dev-front@ledge-dev', QA = 'review-qa@ledge-dev';
+/** The person, and the coordinator who receives their requests: never the same seat. */
+export const PERSON = 'ledge@external', COORD = 'coord-agent@ledge';
 export const node = (logicalId: string, session: string, extra: { activity?: string; stopped?: boolean } = {}) => ({ logicalId, session, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...extra });
 export const rig = (name: string, nodes: ReturnType<typeof node>[]) => ({ id: name, name, status: 'running', lifecycleState: 'running', seats: nodes.length, running: nodes.length, attention: 0, uptime: null, snapshot: null, nodes });
 export const RUNNING: OpenRigState = { installed: true, daemon: { state: 'running', port: 7433 }, kernel: { state: 'ready' }, at: '',
@@ -18,7 +20,7 @@ export const step = (state: string, at: string, actor: string, note: string, ext
 /** OpenRig's queue routes over rows and journals, as the daemon answers them (only the filters Ledge uses). */
 export function fakeRig(o: { rows: Row[]; steps?: Record<string, unknown[]>; fail?: (path: string) => boolean }): { http: RigHttp; calls: string[] } {
   const calls: string[] = [];
-  const http: RigHttp = async (_m, url) => {
+  const http: RigHttp = async (method, url, body) => {
     const u = new URL(url), path = u.pathname, q = u.searchParams;
     calls.push(`${path}${u.search}`);
     if (o.fail?.(`${path}${u.search}`)) return { status: 503, json: {} };
@@ -28,9 +30,22 @@ export function fakeRig(o: { rows: Row[]; steps?: Record<string, unknown[]>; fai
       const states = q.get('state')?.split(',');
       if (states) l = l.filter(r => states.includes(String(r.state)));
       for (const k of ['sourceSession', 'destinationSession', 'handedOffFrom'] as const) { const v = q.get(k); if (v) l = l.filter(r => r[k] === v); }
+      // Repeated `tag`s must all be on the row, each exactly.
+      const tags = q.getAll('tag');
+      if (tags.length) l = l.filter(r => tags.every(x => Array.isArray(r.tags) && r.tags.includes(x)));
       const since = q.get('updatedSince');
       if (since) l = l.filter(r => String(r.tsUpdated) >= since);
       return { status: 200, json: l.slice(0, limit) };
+    }
+    // Tags are only ever added; one the row already has adds nothing.
+    const tagged = /^\/api\/queue\/([^/]+)\/tags$/.exec(path);
+    if (tagged && method === 'POST') {
+      const r = o.rows.find(x => x.qitemId === decodeURIComponent(tagged[1]!));
+      if (!r) return { status: 404, json: { error: 'not_found' } };
+      const had = Array.isArray(r.tags) ? r.tags as string[] : [];
+      const added = ((body as { add?: string[] } | undefined)?.add ?? []).filter(x => !had.includes(x));
+      r.tags = [...had, ...added];
+      return { status: 200, json: { ...r, added } };
     }
     const m = /^\/api\/queue\/([^/]+)(\/transitions)?$/.exec(path);
     if (m) {

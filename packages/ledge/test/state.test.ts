@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Session, SessionEvent, SessionState } from '@ledge/protocol';
 import { backgroundOf, doingOf, pendingKey, RUNNING_MAX } from '@ledge/protocol';
 import { reduce, answeredBy, doingLabel, HOOK_PRIORITY_MS, taskNotifications } from '../src/daemon/state.js';
+import { INPUT_MAX, mapClaudeHook } from '../src/cli/hook.js';
 import { riskOf } from '../src/mobile/risk.js';
 
 const T0 = '2026-10-09T18:00:00.000Z';
@@ -1190,5 +1191,39 @@ describe('background work from Claude Code\'s own hook payloads (issue #1)', () 
     expect(s.helpers[0]).toMatchObject({ state: 'exited', finishedAt: later(7000) });
     s = reduce(s, ev('PostToolUse', { tool: 'KillShell', toolInput: { shell_id: 'bdev' } }));
     expect(backgroundOf(s)).toBeUndefined();
+  });
+});
+
+describe('a request known whole: only then can a screen without the terminal offer to allow it (#217)', () => {
+  const asked = (tool: string, input: Record<string, unknown>) => {
+    const { event } = mapClaudeHook('PermissionRequest', { session_id: 'x', tool_name: tool, tool_input: input }, later(5000))!;
+    return reduce(session('working'), event).pending!;
+  };
+  it('a shell command is, on several lines too', () => {
+    expect(asked('Bash', { command: 'git push origin fix/a \\\n  --force', description: 'Push' })).toMatchObject({ text: 'git push origin fix/a \\\n  --force', whole: true });
+  });
+  it('a command that would run outside the sandbox is not: its text alone does not say so', () => {
+    expect(asked('Bash', { command: 'ls', dangerouslyDisableSandbox: true })).not.toHaveProperty('whole');
+    expect(asked('Bash', { command: 'ls', dangerouslyDisableSandbox: false })).toMatchObject({ whole: true });
+  });
+  it('a command longer than what the hook sends of its input is not', () => {
+    expect(asked('Bash', { command: 'x'.repeat(INPUT_MAX + 1) })).not.toHaveProperty('whole');
+    expect(asked('Bash', {})).not.toHaveProperty('whole');
+  });
+  it.each([['Write', { file_path: '/w/a.ts', content: 'rm' }], ['Edit', { file_path: '/w/a.ts', old_string: 'a', new_string: 'b' }], ['mcp__db__run', { description: 'Lists rows', sql: 'drop table' }],
+    ['mcp__db__run', { sql: 'x'.repeat(500) }], ['apply_patch', { command: '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch' }]])('%s, told by a path, a description or a cut text, is not', (tool, input) => {
+    expect(asked(tool, input)).not.toHaveProperty('whole');
+  });
+  it('Claude Code\'s bare notification is not, nor a command read off the screen; an edit read there with its lines is', () => {
+    expect(reduce(session('working'), ev('Notification', { kind: 'permission', text: 'Claude needs your permission to use Bash' })).pending).not.toHaveProperty('whole');
+    const pane = (x: Partial<SessionEvent>) => reduce(session('working'), ev('PanePrompt', { source: 'pane', options: ['Yes', 'No'], ...x })).pending;
+    expect(pane({ kind: 'permission', text: 'git push' })).not.toHaveProperty('whole');
+    expect(pane({ kind: 'diff', text: 'Edit a.ts' })).not.toHaveProperty('whole');
+    expect(pane({ kind: 'diff', text: 'Edit a.ts', body: '- a\n+ b' })).toMatchObject({ whole: true });
+  });
+  it('a later request that replaces the text replaces what is known of it', () => {
+    const first = reduce(session('working'), ev('PermissionRequest', { tool: 'Bash', text: 'ls', toolInput: { command: 'ls' } }));
+    expect(first.pending?.whole).toBe(true);
+    expect(reduce(first, ev('PermissionRequest', { tool: 'Write', text: '/w/a.ts', toolInput: { file_path: '/w/a.ts' } })).pending).not.toHaveProperty('whole');
   });
 });

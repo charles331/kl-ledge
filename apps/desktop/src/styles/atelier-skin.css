@@ -152,7 +152,7 @@
 :root[data-skin="atelier"] select.set-input, :root[data-skin="atelier"] .rtn-row { border-radius: 8px; }
 :root[data-skin="atelier"] .ide-bar-pill .tab-count { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; }
 /* Buttons and fields of the pages (MR et PR, Rig, OpenRig, Routines, the Tasks view, New session): one radius. */
-:root[data-skin="atelier"] .fg-btn, :root[data-skin="atelier"] .ide-rig-btn, :root[data-skin="atelier"] .rt-btn, :root[data-skin="atelier"] .ask-btn,
+:root[data-skin="atelier"] .fg-btn, :root[data-skin="atelier"] .ide-rig-btn, :root[data-skin="atelier"] .rt-btn,
 :root[data-skin="atelier"] .ide-rigs-go button, :root[data-skin="atelier"] .ide-orp-launch, :root[data-skin="atelier"] .ide-abar-btn,
 :root[data-skin="atelier"] .launch-modal .launch-modal-inp, :root[data-skin="atelier"] .launch-modal-ta, :root[data-skin="atelier"] .launch-modal .model-trigger,
 :root[data-skin="atelier"] .launch-modal .effort-stepper, :root[data-skin="atelier"] .launch-modal .effort-none, :root[data-skin="atelier"] .launch-modal-go .ledge-btn { border-radius: 8px !important; }

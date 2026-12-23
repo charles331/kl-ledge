@@ -31,23 +31,15 @@ const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const fr = {
   /** What OpenRig's rigs ask the person, in the Rigs view's « Demandes » (docs/mockups/ledge-human-operator-ab-lot1.html, #40 D1). */
   asks: {
-    sections: { decisions: 'Décisions', questions: 'Questions', updates: 'Nouvelles' } as Record<'decisions' | 'questions' | 'updates', string>,
-    pill: { decision: 'décision', question: 'question', update: 'nouvelle', parked: 'en attente de vous' } as Record<'decision' | 'question' | 'update' | 'parked', string>,
-    priority: { urgent: 'urgent', critical: 'critique' } as Record<'urgent' | 'critical', string>,
-    recommended: (label: string) => `${label} · recommandé`,
+    pill: { decision: 'décision' },
     recommendedBy: (seat: string) => `Recommandé par ${seat}`,
-    readAll: 'Tout lire', details: 'Détails',
-    answerOther: 'Répondre autrement…', answerParked: 'Répondre…', writeAnswer: 'Écrire la réponse…',
-    placeholder: 'Votre réponse, en quelques mots…', placeholderParked: (seat: string) => `Ce que ${seat} doit faire…`,
-    send: 'Envoyer', cancel: 'Annuler', keys: 'Ctrl Entrée · Échap', seen: 'Vu',
+    details: 'Détails', answerOther: 'Répondre autrement…',
     progress: (n: number, total: number) => `${n}/${total} répondues · la réponse part à la dernière`,
-    notSent: (why: string) => `Pas envoyée : ${why}`, retry: 'Réessayer',
+    notSent: (why: string) => `Pas envoyée : ${why}`,
     // Validated by the user, 20:52Z.
     uncertain: 'Envoi incertain : la réponse est peut-être partie. Réessayer ne l’enverra pas deux fois.',
     settlesAll: 'Cette réponse règle toute la demande, y compris les questions sans réponse.',
-    stopped: 'OpenRig est arrêté',
-    sentTo: 'Envoyé à', already: 'Déjà réglée ailleurs',
-    partial: 'Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.'
+    already: 'Déjà réglée ailleurs'
   },
   side: {
     // docs/mockups/ledge-sidebar-names.html, card 2 (v2): a session's nickname as a field in place of the old « Renommer… » box.
@@ -2052,7 +2044,7 @@ export const fr = {
             rigs: (what: string) => `Rigs : ${what}`, running: (rigs: number, seats: number) => `${rigs} en marche, ${seats} ${plural(seats, 'siège', 'sièges')}`,
             health: (what: string) => `Santé : ${what}`, healthUnknown: 'inconnue', none: 'rien à signaler', partial: 'lecture incomplète',
             remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toCheck: (n: number) => `${n} à vérifier`,
-            stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche lâchée', `${n} tâches lâchées`), otherDetector: 'autre',
+            stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche sans activité', `${n} tâches sans activité`), otherDetector: 'autre',
             offlineUnread: 'Machine hors ligne', offline: (when: string) => `Machine hors ligne : dernière lecture ${when}`, lastRead: (when: string) => `Dernière lecture : ${when}`
           }
         },
@@ -2216,7 +2208,7 @@ export const fr = {
         machines: { title: 'Machines', reachable: (n: number, all: number) => `${n} sur ${all} ${plural(n, 'joignable', 'joignables')}`, shown: 'affichée', offline: 'hors ligne', outdated: 'connecté · Ledge à mettre à jour', add: 'Ajouter une machine…' },
         health: {
           title: 'Santé', unknown: 'inconnue', none: 'rien à signaler', remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toWatch: 'à surveiller', toCheck: (n: number) => `${n} à vérifier`,
-          stuck: 'Sièges bloqués', wakes: 'Réveils prévus', stalled: 'Tâches lâchées', next: (n: number, who: string | null, when: string) => `${n} · ${who ? `${who} ` : ''}${when}`, detail: 'Voir le détail',
+          stuck: 'Sièges bloqués', wakes: 'Réveils prévus', stalled: 'Tâches sans activité', next: (n: number, who: string | null, when: string) => `${n} · ${who ? `${who} ` : ''}${when}`, detail: 'Voir le détail',
           list: 'Remarques', listCheck: 'À vérifier', empty: 'Rien à signaler.', of: (seat: string, what: string) => `${seat} : ${what}`,
           /** OpenRig's detectors, by id; another one reads `otherDetector`. */
           detectors: {
@@ -2237,7 +2229,7 @@ export const fr = {
         legend: { leads: 'qui dirige qui', flows: 'tâches en vol', asks: 'te demande' },
         zoomOut: 'Réduire', zoomIn: 'Agrandir', fit: 'Ajuster',
         folded: 'replié', coordinator: 'coordinateur', ledge: 'Ledge', kernel: 'Kernel', kernelSeats: (n: number) => `${n} ${plural(n, 'siège', 'sièges')} système`, you: 'Toi',
-        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Lâché', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
+        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Sans activité', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
         tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
         stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
         outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
@@ -2245,8 +2237,8 @@ export const fr = {
         close: 'Fermer le panneau',
         /** An agent's panel (`equipes`, `permission`, `kernel`). */
         waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
-        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
-        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} ${plural(n, 'lâché', 'lâchés')}`,
+        letGo: (d: string) => `Sans activité depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
+        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} sans activité`,
         sameName: 'Deux rigs portent ce nom : OpenRig ne saurait pas lequel démarrer.',
         onHold: 'En pause', onHoldUntil: (time: string) => `En pause jusqu’à ${time}`, onHoldUntilDay: (day: string, time: string) => `En pause jusqu’au ${day} à ${time}`,
         inBackground: 'Disponible, une commande tourne', subagents: 'Disponible, des sous-agents travaillent', since: (d: string) => `, depuis ${d}.`,
@@ -2255,13 +2247,13 @@ export const fr = {
         activity: 'Activité', model: 'Modèle', savedModel: (m: string) => `${m} · enregistré`, modelNext: (m: string, next: string) => `${m} · au prochain démarrage : ${next}`, team: 'Équipe', context: 'Contexte',
         work: 'Travail qu’il tient', noWork: 'Aucune tâche ouverte.', noneOpen: 'aucune', mission: (title: string) => (title.startsWith('#') ? `mission ${title}` : `mission « ${title} »`), afterPrevious: 'après la précédente', handedAgo: (d: string) => `confiée il y a ${d}`, forNow: (d: string) => `depuis ${d}`,
         /** A task's state, then what keeps it. */
-        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Lâchée', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
+        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Sans activité', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
         manage: 'Gérer le siège', changeModel: 'Changer de modèle…', today: (m: string) => `aujourd’hui ${m}`, fresh: 'Relancer à neuf…', freshNote: 'conversation vide, il garde ses tâches',
         stop: 'Arrêter le siège…', stopNote: 'ses tâches changent de main', stopNone: 'il ne tient aucune tâche', startRig: 'Démarrer son rig…',
         /** A link's panel (`lien`). */
         arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
         /** A team's panel (`rig`). */
-        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
+        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} sans activité` : ''}`,
         restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', viewSpec: 'Voir la spec', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
         /** The person's panel. */
         youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',
@@ -2353,40 +2345,69 @@ export const fr = {
           empty: 'Rien aux archives pour l’instant.', noMatch: 'Aucune tâche archivée ne correspond.', listLabel: 'Tâches archivées'
         },
         columns: { mine: 'À toi', waiting: 'En attente', running: 'En cours', delivered: 'Livré' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        columnSub: { mine: 'question, décision', waiting: 'bloquée, prévue, lâchée', running: 'quelqu’un y travaille', delivered: 'fini' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
-        lane: 'Coordinateur', laneSub: 'pas encore confié', mineCount: (n: number) => `${n} à toi`,
+        lane: 'Coordinateur',
         kinds: {
-          question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Lâchée',
-          unclaimed: 'En attente', working: 'En cours', delivered: '✓ Livré', denied: 'Refusée', canceled: 'Annulée'
+          question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Sans activité',
+          unclaimed: 'À prendre', working: 'En cours', delivered: 'Livré', denied: 'Refusée', canceled: 'Annulée'
         } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
-        step: (step: string) => `En cours · ${step}`,
-        nobody: 'personne n’y travaille', nobodySince: (d: string) => `depuis ${d}`, waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
-        acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite' },
+        /** What the person last sent, in place of the kind until the agent resumes (#217; docs/mockups/ledge-missions-answer.html). */
+        sentLabels: { answered: 'Réponse envoyée', allowed: 'Autorisé une fois', refused: 'Refusé', woken: 'Réveil envoyé', lifted: 'Attente levée' } as Record<'answered' | 'allowed' | 'refused' | 'woken' | 'lifted', string>,
+        resuming: (who: string) => `En attente de la reprise ${deName(who)}.`, silentLine: (who: string) => `${who} ne donne plus signe d’activité.`, notStarted: (who: string) => `${who} n’a pas encore commencé.`,
+        openCard: (title: string) => `Détails : ${title}`, openSession: (who: string) => `Ouvrir la session ${deName(who)}`,
+        attach: {
+          badge: 'Sans mission', tip: 'Rattacher à une mission', mission: 'Mission', choose: 'Choisir une mission…', fresh: 'Nouvelle mission',
+          forGood: 'Définitif : OpenRig ne permet pas de le retirer.', submit: 'Rattacher', cancel: 'Annuler',
+          already: 'Cette tâche a déjà une mission.', invalid: 'identifiant de mission invalide',
+          attached: (mission: string) => `Tâche rattachée à « ${mission} ».`, created: (mission: string) => `Mission « ${mission} » créée.`
+        },
+        nobody: 'personne n’y travaille', waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
+        acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite', waiting: 'en attente', silent: 'sans activité', ended: 'terminé' },
         details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
-        empty: 'Rien ici.',
         drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
-        tabs: { thread: 'Fil', proofs: 'Preuves', history: 'Historique' },
+        tabs: { activity: 'Activité', deliverables: 'Livrables', request: 'Demande' }, tabsLabel: 'Détails',
+        lead: (who: string) => `Responsable · ${who}`, looseBy: (who: string) => `Sans mission · créée par ${who}`,
         loading: 'Chargement…', you: 'toi',
-        noThread: 'Rien dans le fil pour l’instant.', noProofs: 'Aucune preuve pour l’instant.', noHistory: 'Aucun passage de main pour l’instant.',
-        proofKinds: { branch: 'Branche', pr: 'PR', ci: 'CI', review: 'Revue', evidence: 'Preuve' } as Record<'branch' | 'pr' | 'ci' | 'review' | 'evidence', string>,
-        modes: { answer: 'Répondre', comment: 'Commenter', say_now: 'Dire maintenant', relaunch: 'Relancer' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
-        placeholders: {
-          answer: (who: string) => `Ta réponse à ${who}…`, comment: 'Une note dans l’historique : elle ne réveille personne…',
-          say_now: (who: string) => `Tapé dans le terminal de ${who} : il l’interrompt…`, relaunch: 'Une nouvelle demande liée à celle-ci…'
+        now: 'En ce moment', history: 'Historique', noHistory: 'Rien dans l’historique pour l’instant.',
+        /** One line of « Historique » each. */
+        events: {
+          gave: (who: string, title: string, to: string) => `${who} confie « ${title} » à ${to}.`, youGave: (title: string, to: string) => `Tu confies « ${title} » à ${to}.`,
+          handedOn: (who: string, title: string) => `${who} confie « ${title} ».`, youHandedOn: (title: string) => `Tu confies « ${title} ».`,
+          made: (who: string, to: string) => `${who} crée la tâche pour ${to}.`, youMade: (to: string) => `Tu crées la tâche pour ${to}.`,
+          created: (who: string, title: string) => `${who} crée la tâche « ${title} ».`,
+          moved: (title: string | undefined, from: string, to: string, reason?: string) => `${title === undefined ? 'La tâche' : `« ${title} »`} passe de ${from} à ${to}.${reason ? ` Raison : ${reason}` : ''}`,
+          asks: (who: string, question: string) => `${who} te demande : « ${question} »`, answered: (text: string) => `Tu réponds : « ${text} ».`,
+          allowed: 'Tu autorises cette commande une fois.', refused: 'Tu refuses la commande.',
+          attached: (title: string) => `Tu rattaches « ${title} » à cette mission.`, attachedNew: 'Tu crées une mission à partir de cette tâche.',
+          said: (who: string, text: string) => `${who} : ${text}`
         },
-        foot: { answer: 'débloque et réveille', comment: 'annotate · ne réveille pas', say_now: 'rig send · interrompt', relaunch: 'nouvelle ligne liée à celle-ci' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        allTasks: (n: number) => `Voir toutes les tâches (${n})`, hideTasks: 'Masquer les tâches',
+        taskGroups: { mine: 'À toi', running: 'En cours', waiting: 'En attente', done: 'Terminées', canceled: 'Annulées' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
+        outs: { pr: 'Pull request', checks: 'Vérifications', branch: 'Branche', evidence: 'Preuve' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'Aucun livrable pour l’instant.',
+        report: 'Compte rendu', reportCut: 'La fin du compte rendu n’est pas affichée ici.',
+        proofStates: { open: 'Ouverte, pas encore fusionnée', merged: 'Fusionnée', closed: 'Fermée sans fusion', passed: 'Passée', failed: 'Échouée', unverified: 'non vérifié' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
+        pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Revue' } as Record<'ci' | 'review', string>,
+        checkStates: { ci: { passed: 'CI verte', failed: 'CI rouge' }, review: { passed: 'Revue approuvée', failed: 'Revue non approuvée' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
+        firstRequest: 'Demande initiale', followups: 'Compléments', yourAnswer: (at: string) => `Ta réponse · ${at}`,
+        noRequest: 'Aucune demande liée.', noRequestLoose: 'Aucune demande liée : cette tâche n’a pas de mission.',
+        /** What the mission needs from the person, on top of its panel. */
+        permissionNeeded: 'Autorisation requise', allowOnce: 'Autoriser une fois', refuse: 'Refuser',
+        unknownCommand: 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.',
+        runnerCommand: 'L’agent ne donne pas la commande exacte. Tu peux refuser ici, ou répondre dans OpenRig.', runnerOnly: 'L’agent ne donne pas la commande exacte. Réponds dans OpenRig.',
+        /** Said to a screen reader when a decision that took the place of another can be answered. */ active: 'Les boutons sont actifs.',
+        maskedCommand: 'Une partie est masquée par OpenRig : elle ressemble à un secret.',
+        promptChanged: 'La demande a changé : relis-la avant de répondre.',
+        maybeSent: 'Envoi incertain : la réponse est peut-être partie.',
+        yourWords: 'Ta réponse', answerTo: (who: string) => `Ta réponse à ${who}…`,
+        silentSince: (age: string) => `Sans activité depuis ${age}`, wake: (who: string) => `Réveiller ${who}`,
+        notResumed: 'La reprise n’est pas encore confirmée.',
+        /** The gestures on one task. */
+        taskActions: 'Actions sur la tâche', newAgent: 'Nouvel agent', reason: 'Ta raison (facultatif)', reasonLabel: 'Ta raison',
+        taskActs: { resume: 'Lever l’attente…', reassign: 'Réassigner…', cancel: 'Annuler la tâche…' } as Record<'resume' | 'reassign' | 'cancel', string>,
+        doActs: { resume: 'Lever l’attente', reassign: 'Réassigner', cancel: 'Annuler la tâche' } as Record<'resume' | 'reassign' | 'cancel', string>,
+        /** The write bar. */
+        recipient: 'Destinataire', writeTo: 'Écrire à l’agent', writeToPlaceholder: 'Écrire à l’agent…', toldTo: (who: string) => `Envoyé à ${who}.`,
         send: 'Envoyer', sent: 'Envoyé.', failed: (why: string) => `Pas envoyé : ${why}`,
-        gestures: {
-          wake: (who: string) => `Réveiller ${who}`, reassign: 'Réassigner…', resume: 'Lever l’attente', cancel: 'Annuler la tâche', goto: 'Aller à ce qui bloque'
-        },
-        gestureNotes: {
-          wake: 'Réveiller : un message court dans le terminal du siège.',
-          reassign: 'Réassigner : à un autre siège du rig, avec ta raison dans l’historique.',
-          resume: 'Si tu sais que l’attente est finie, tu la lèves avec ce qui s’est passé.',
-          cancel: 'Ferme la tâche comme annulée, avec ta raison.',
-          goto: 'La carte nomme la ligne bloquante et qui la tient.'
-        },
-        toSeat: 'Siège', toSeatPlaceholder: 'dev@ledge-dev', reason: 'Ta raison (facultatif)', confirm: 'Confirmer', cancelForm: 'Annuler', done: 'Fait.',
+        relaunch: 'Relancer', relaunchPlaceholder: 'Une nouvelle demande liée à celle-ci…', relaunchFoot: 'nouvelle ligne liée à celle-ci',
         errors: {
           offline: 'cette machine est hors ligne', outdated: 'le Ledge de cette machine est trop ancien', uncertain: 'peut-être parti, sans confirmation : regarde la carte avant de renvoyer',
           openrig_stopped: 'OpenRig est arrêté', unreachable: 'OpenRig ne répond pas', not_found: 'ligne introuvable', refused: 'OpenRig a refusé',
@@ -2397,7 +2418,7 @@ export const fr = {
           title: 'Nouvelle demande', want: 'Demande', wantPlaceholder: 'Décris ce que tu veux et cite le projet concerné.',
           doneWhen: 'Résultat attendu', optional: 'facultatif', doneWhenPlaceholder: 'Ex. : l’export s’ouvre dans Excel et les tests passent',
           mission: 'Mission', missionAuto: 'Ledge choisit : une mission existante ou une nouvelle',
-          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.',
+          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une carte du tableau.',
           target: 'Confier à', coordinator: 'Ledge', coordinatorHint: 'Il choisit l’équipe et lui transmet la demande.',
           team: 'L’équipe de la mission', teamHint: (mission: string) => `Le responsable de « ${mission} » la reçoit directement.`, teamFirst: 'Choisis d’abord une mission existante.',
           seat: 'Un agent précis', seatHint: 'Il reçoit la demande directement, sans passer par Ledge.', seatLabel: 'Agent', noSeat: 'Aucun agent démarré',

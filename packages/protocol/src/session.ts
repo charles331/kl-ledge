@@ -51,6 +51,9 @@ export const PendingSchema = z.object({
   text: z.string(),
   /** What to review in full before deciding, when `text` is only its summary: a plan's markdown. */
   body: z.string().optional(),
+  /** `text` (with `body` for a change) is all that would run or change: a shell command as the agent gave it, an edit with its lines. Absent:
+   *  a path, a description, a cut text, or an older daemon; a front away from the terminal then does not offer to allow it (#217). */
+  whole: z.literal(true).optional(),
   tool: z.string().optional(),
   options: z.array(z.string()).optional(),
   /** Each option's description, by index ('' when it has none); left out when no option has one. */

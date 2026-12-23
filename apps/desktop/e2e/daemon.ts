@@ -106,7 +106,7 @@ function answerRoles(ws: WebSocketRoute, msg: ClientMessage, roles?: FakeRoles):
   if (msg.type === 'openrig.role') { const role = roles.details[msg.roleId]; ws.send(JSON.stringify({ type: 'openrig.roleDetail', requestId: msg.requestId, roleId: msg.roleId, ...(role ? { role } : { error: 'role_not_found' }) })); }
   if (msg.type === 'openrig.roleFile') { const content = roles.files[msg.path]; ws.send(JSON.stringify({ type: 'openrig.roleFileContent', requestId: msg.requestId, roleId: msg.roleId, path: msg.path, ...(content !== undefined ? { content, size: content.length } : { error: 'missing' }) })); }
 }
-export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInfra & FakeSpecs & { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** #163: how an `openrig.act` ends instead of `ok`: `hold` never answers (an action still running); otherwise the end's fields, and the state OpenRig is in afterwards. */ rigAct?: (action: OpenRigAction) => 'hold' | { done: Partial<OpenRigDone>; state?: OpenRigState; /** Answers this late (the action runs meanwhile). */ delayMs?: number }; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered> }; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
+export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInfra & FakeSpecs & { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** #163: how an `openrig.act` ends instead of `ok`: `hold` never answers (an action still running); otherwise the end's fields, and the state OpenRig is in afterwards. */ rigAct?: (action: OpenRigAction) => 'hold' | { done: Partial<OpenRigDone>; state?: OpenRigState; /** Answers this late (the action runs meanwhile). */ delayMs?: number }; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered>; /** An answer that takes this long. */ delayMs?: number }; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
   /** The agents' browsers (docs/mockups/ledge-browser-live.html), by session: their state, and the image a `browser.watch` gets (JPEG, base64). */
   browsers?: Record<string, { live: Omit<BrowserLive, 'type'>; frame?: string }>;
   /** The harnesses' limits (`usage.state`, docs/mockups/ledge-harness-usage.html), sent after the island; `usage.set` and
@@ -123,7 +123,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   peer?: { name: string; hostname: string; machines?: PeerStatus[] };
   /** #162: the Missions board `openrig.board` answers (give `daemon.openrigBoard` too, or the fleet answers « outdated »), each card's
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
-  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>>;
+  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; /** A gesture that takes this long. */ delayMs?: number; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup' | 'attach', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
     archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved'; /** What the delay is counted from (now by default). */ now?: number } };
@@ -234,10 +234,10 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
       }
       if (msg.type === 'task.cmd' && msg.op === 'list' && extras.tasks) ws.send(JSON.stringify({ type: 'task.result', rid: msg.rid, tasks: extras.tasks }));
       if (msg.type === 'openrig.asks' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.asksChanged', requestId: msg.requestId, channel: extras.asks.channel, asks: extras.asks.asks }));
-      if (msg.type === 'openrig.answer' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered', ...extras.asks.answered }));
+      if (msg.type === 'openrig.answer' && extras.asks) setTimeout(() => ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered', ...extras.asks!.answered })), extras.asks.delayMs ?? 0);
       // #162: the Missions board and its gestures.
       if (extras.board) {
-        const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
+        const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup' | 'attach') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
         const arch = b.archive;
         const ended = () => [...(b.board.cards as BoardCard[]).filter(c => c.column === 'delivered'), ...(arch?.cards ?? [])].sort((x, y) => Date.parse(y.since) - Date.parse(x.since));
         const young = (c: BoardCard) => (arch?.now ?? Date.now()) - Date.parse(c.since) < archiveAfterMs;
@@ -260,8 +260,18 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
         }
         if (msg.type === 'openrig.card') ws.send(JSON.stringify({ type: 'openrig.cardDetail', requestId: msg.requestId, id: msg.id, thread: [], proofs: [], history: [], ...b.details?.[msg.id] }));
         if (msg.type === 'openrig.request') ws.send(JSON.stringify({ type: 'openrig.requested', requestId: msg.requestId, ...end('request'), qitemId: `qitem-ledge-req-${msg.id}` }));
-        if (msg.type === 'openrig.unblock') ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') }));
-        if (msg.type === 'openrig.note') ws.send(JSON.stringify({ type: 'openrig.noted', requestId: msg.requestId, ...end('note'), qitemId: msg.qitemId }));
+        if (msg.type === 'openrig.unblock') setTimeout(() => ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') })), b.delayMs ?? 0);
+        if (msg.type === 'openrig.note') setTimeout(() => ws.send(JSON.stringify({ type: 'openrig.noted', requestId: msg.requestId, ...end('note'), qitemId: msg.qitemId })), b.delayMs ?? 0);
+        // #217: the task leaves its card for the mission's, on the board pushed after the answer. A refusal pushes the board too, and
+        // `already` one where another front filed the task.
+        if (msg.type === 'openrig.attach') {
+          ws.send(JSON.stringify({ type: 'openrig.attached', requestId: msg.requestId, ...end('attach'), ...(b.fails?.attach ? {} : { mission: msg.mission ?? 'ledge-new' }) }));
+          const filed = !b.fails?.attach || b.fails.attach === 'already';
+          setTimeout(() => {
+            if (filed) b.board = { ...b.board, cards: (b.board.cards as BoardCard[]).flatMap(c => { if (c.id !== msg.qitemId) return [c]; if (msg.mission) return []; const { loose: _, ...rest } = c; return [{ ...rest, mission: 'ledge-new' }]; }) };
+            ws.send(JSON.stringify({ type: 'openrig.boardChanged', ...boardNow() }));
+          }, 600);
+        }
         if (msg.type === 'openrig.gate.setup') ws.send(JSON.stringify({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...end('gateSetup') }));
       }
       // Lot 7d: a machine's latency. A test that wants `pong` gives `extras.daemon` `ping: true` (the fleet sends no ping otherwise); `rig.start` with `fresh` needs `openrigFresh: true`.
@@ -403,6 +413,13 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   return {
     received,
     push,
+    /** OpenRig's queue moved on: the board, its cards' details and the asks are from now on these, pushed as the daemon pushes them. */
+    rows(next: { board: NonNullable<typeof extras.board>['board']; details: NonNullable<NonNullable<typeof extras.board>['details']>; asks: HumanAsk[] }) {
+      if (!extras.board || !extras.asks) throw new Error('rows: this test gave no board or no asks');
+      extras.board.board = next.board; extras.board.details = next.details; extras.asks.asks = next.asks;
+      push({ type: 'openrig.asksChanged', channel: extras.asks.channel, asks: next.asks });
+      push({ type: 'openrig.boardChanged', ...next.board });
+    },
     /** The ref of an image the page put, as the daemon would give it back in a thread item. */
     stored(id: string) { const i = images.get(id); if (!i) throw new Error(`no stored image ${id}`); return { id, mime: i.mime, width: 1440, height: 900, bytes: Math.floor(i.data.length * 3 / 4), preview: i.preview }; },
     upsert(s: Session) { sessions.set(s.id, s); push({ type: 'session.updated', session: s }); },

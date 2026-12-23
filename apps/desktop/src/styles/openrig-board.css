@@ -27,66 +27,69 @@
 .orb-dot.off { background: none; border: 1.5px solid var(--b-ink2); }
 
 /* The coordinator's bar. */
-.orb-bar { display: flex; align-items: center; gap: 6px; }
+.orb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: nowrap; }
 .orb-coord { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 13px; background: var(--b-pane); border: 1px solid var(--b-line); font-size: 12px; }
 .orb-coord b { font-weight: 500; }
 .orb .orb-chip { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--b-line2); background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
 .orb .orb-chip:hover:not(:disabled) { color: var(--b-ink); }
 .orb .orb-chip.on { background: var(--b-raise); color: var(--b-ink); border-color: transparent; }
 .orb .orb-chip:disabled { opacity: .5; cursor: default; }
-.orb .orb-btn, .orb-dlg-f button, .orb-gate .orb-acts button, .orb-gesture button, .orb-form-go button {
+.orb .orb-btn, .orb-dlg-f button, .orb-gate .orb-acts button {
   height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--b-line2); background: none; color: var(--b-ink); font: 500 12px 'Geist', sans-serif; cursor: pointer;
 }
-.orb .orb-btn.p, .orb-dlg-f button.p, .orb-gate .orb-acts button.p, .orb-gesture button.p, .orb-form-go button.p { margin-left: 6px; background: var(--b-coral); border-color: var(--b-coral); color: var(--b-coral-ink); }
-.orb-gesture button.p, .orb-form-go button.p { margin-left: 0; }
-.orb button:disabled { opacity: .55; cursor: default; }
+.orb .orb-btn.p, .orb-dlg-f button.p, .orb-gate .orb-acts button.p { margin-left: 6px; background: var(--b-coral); border-color: var(--b-coral); color: var(--b-coral-ink); }
+.orb :is(button:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
 
-/* The board: four columns, a row per mission (mockup .bgrid). */
+/* The board: four columns, one card per mission (docs/mockups/ledge-missions-answer.html). */
 /* The part under the strip scrolls when the window is low; the board itself never shrinks below a few rows of cards. */
 .orb-main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .orb-main > :not(.orb-board) { flex: none; }
 .orb-board { flex: 1 0 auto; min-height: 280px; height: 0; overflow: auto; background: var(--b-side); border: 1px solid var(--b-line); border-radius: var(--radius-lg, 12px); }
-.orb-grid { display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr)) 220px; }
+.orb-board.cols { background: none; border: 0; border-radius: 0; }
+.orb-grid { display: grid; grid-template: auto 1fr / repeat(4, minmax(250px, 1fr)); column-gap: 10px; min-height: 100%; }
 /* « Masquer les livrées »: no « Livré » column, the three others take its width. */
 .orb-grid.no-delivered { grid-template-columns: repeat(3, minmax(250px, 1fr)); }
 .orb-grid[hidden] { display: none; }
-.orb-heads, .orb-lanerow { display: contents; }
-.orb-bh { position: sticky; top: 0; z-index: 1; background: var(--b-side); padding: 10px 12px 8px; font-weight: 600; font-size: 12.5px; display: flex; gap: 7px; align-items: center; border-bottom: 1px solid var(--b-line); }
-.orb-bh.c-mine { color: var(--b-coral); }
+.orb-heads, .orb-cells { display: contents; }
+/* A column's head and its cards draw one box; the head stays in sight while the cards scroll. */
+.orb-bh { --tone: var(--b-ink2); position: sticky; top: 0; z-index: 2; background: var(--b-side); padding: 12px 13px 10px; font-weight: 600; font-size: 13px; display: flex; gap: 8px; align-items: center;
+  border: 1px solid var(--b-line); border-bottom: 0; border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0; }
+.orb-bh::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.orb-bh.c-mine { --tone: var(--b-coral); } .orb-bh.c-running { --tone: var(--success); }
 .orb-n { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); }
-.orb-bh small { font-weight: 400; color: var(--b-ink2); font-size: 11px; margin-left: auto; }
-.orb-lane { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 12px 6px; border-top: 1px solid var(--b-line); background: color-mix(in srgb, var(--b-pane) 60%, var(--b-side)); font-size: 11.5px; }
-.orb-lane b { font-size: 13px; }
-.orb-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
-.orb-cell { padding: 8px; display: flex; flex-direction: column; gap: 8px; min-height: 60px; min-width: 0; border-left: 1px solid var(--b-line); }
-.orb-cell.c-mine { border-left: 0; }
+.orb-bh .orb-n { margin-left: auto; }
+.orb-cell { padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 10px; min-height: 60px; min-width: 0; background: var(--b-side); border: 1px solid var(--b-line); border-top: 0; border-radius: 0 0 var(--radius-lg, 12px) var(--radius-lg, 12px); }
 
-/* A card (mockup .kc, the final rules). */
-.orb .kc { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; padding: 10px 12px 11px 13px; text-align: left; color: var(--b-ink); font: inherit;
-  background: var(--b-card); border: 1px solid var(--b-line); border-left: 4px solid var(--b-line2); border-radius: var(--radius-md, 10px); cursor: pointer; }
+/* A card (mockup .kc, the final rules): a container, with the button that opens it stretched under its text and its own controls above. */
+.orb .kc { position: relative; flex: none; display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; padding: 10px 12px 11px 13px; text-align: left; color: var(--b-ink); overflow-wrap: anywhere;
+  background: var(--b-card); border: 1px solid var(--b-line); border-left: 4px solid var(--b-line2); border-radius: var(--radius-md, 10px); }
 .orb .kc:hover { border-color: var(--b-line2); }
 .orb .kc.sel { box-shadow: 0 0 0 1.5px var(--b-ink2); }
-.orb .kc.col-mine { border-color: color-mix(in srgb, var(--b-coral) 55%, var(--b-line)); border-left-color: var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, var(--b-card)); }
 .orb .kc.blocked { border-left-color: var(--warning); }
-.orb .kc.held { border-left-color: var(--info); }
-.orb .kc.stalled { border: 1px dashed var(--destructive); border-left: 4px solid var(--destructive); }
-.orb .kc.unclaimed { border-left-color: var(--b-ink2); }
+.orb .kc.held, .orb .kc.held-back, .orb .kc.unclaimed { border-left-color: var(--b-ink2); }
+.orb .kc.stalled { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
 .orb .kc.working { border-left-color: var(--success); }
-.orb .kc.col-delivered { border-left-color: transparent; background: none; padding: 7px 10px; gap: 2px; }
-.kc-sl { display: flex; align-items: center; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
-.kc-sl time { margin-left: auto; font-weight: 400; color: var(--b-ink2); letter-spacing: 0; text-transform: none; }
-.kc.col-mine .kc-sl { color: var(--b-coral); } .kc.blocked .kc-sl { color: var(--warning); } .kc.held .kc-sl { color: var(--info); }
-.kc.stalled .kc-sl { color: var(--destructive); } .kc.working .kc-sl { color: var(--success); } .kc.unclaimed .kc-sl, .kc.col-delivered .kc-sl { color: var(--b-ink2); }
-.kc-upd { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
+.orb .kc.col-mine { border-color: color-mix(in srgb, var(--b-coral) 55%, var(--b-line)); border-left-color: var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, var(--b-card)); }
+.orb .kc.col-delivered { border-left-color: transparent; background: none; padding: 7px 10px; gap: 7px; }
+.orb .kc-hit { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: calc(var(--radius-md, 10px) - 1px); background: none; cursor: pointer; }
+.kc-sl { display: flex; align-items: baseline; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+/* The state keeps to one line: a badge with no room beside it goes under it, the age stays at the right. */
+.kc-state { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kc-state > span:first-child { white-space: nowrap; }
+.kc-sl time { margin-left: auto; font-weight: 400; color: var(--b-ink2); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.kc.col-mine .kc-sl { color: var(--b-coral); } .kc:is(.blocked, .stalled) .kc-sl { color: var(--warning); } .kc.working .kc-sl { color: var(--success); }
+.kc:is(.held, .held-back, .unclaimed, .col-delivered) .kc-sl { color: var(--b-ink2); }
+.kc-upd { position: relative; z-index: 1; cursor: pointer; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
 .kc-t { font-size: 14px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.kc.col-delivered .kc-t { font-size: 12.5px; font-weight: 500; color: var(--b-ink2); -webkit-line-clamp: 1; }
+.kc.col-delivered .kc-t { font-weight: 500; -webkit-line-clamp: 3; }
 .kc.denied .kc-t, .kc.canceled .kc-t { text-decoration: line-through; }
 .kc-w { font-size: 12.5px; line-height: 17px; color: var(--b-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.kc.blocked .kc-w, .kc.held .kc-w, .kc.stalled .kc-w, .kc.unclaimed .kc-w, .kc.col-delivered .kc-w { color: var(--b-ink2); }
+.kc:is(.working, .blocked, .held, .held-back, .stalled, .unclaimed, .col-delivered) .kc-w { color: var(--b-ink2); }
 .kc-w b { font-weight: 600; color: var(--b-ink); }
 .kc-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--b-ink2); margin-top: 2px; min-width: 0; }
 .kc-who b, .orb-what b { color: var(--b-ink); font-weight: 500; }
-.kc-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-what:has(.kc-jump) { display: flex; align-items: center; gap: 4px; overflow: visible; }
 .kc-av { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--b-raise); color: var(--b-ink); }
 .kc-act { flex: none; width: 7px; height: 7px; }
 .act-w { border-radius: 50%; background: var(--success); animation: orb-pulse 1.6s infinite; }
@@ -95,70 +98,139 @@
 @keyframes orb-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .act-w { animation: none; } }
 .kc-more { margin-left: auto; font-size: 11px; color: var(--b-ink2); opacity: 0; white-space: nowrap; }
-.kc:hover .kc-more, .kc:focus-visible .kc-more { opacity: 1; }
+.kc:hover .kc-more, .kc-hit:focus-visible ~ .kc-who .kc-more { opacity: 1; }
+/* The agent of a card that waits opens its session. */
+.orb .kc-jump { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 4px; margin: -3px 0 -3px -4px; border: 0; border-radius: var(--radius-sm, 8px); background: none; color: var(--b-ink); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+/* In narrow columns the agent and its state need the room of the « Détails › » hint. */
+@container (max-width: 1120px) { .kc-more { display: none; } }
+.kc-jump span { overflow: hidden; text-overflow: ellipsis; }
+.kc-jump svg { flex: none; width: 12px; height: 12px; stroke: var(--b-ink2); fill: none; stroke-width: 1.6; }
+.orb .kc-jump:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; background: var(--b-raise); }
+/* A task without a mission: its badge, and the attach choice in the card. */
+.orb .kc-loose { font: 500 11px 'Geist', sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap; color: var(--b-ink); border: 1px dashed var(--b-ink2); border-radius: 6px; padding: 2px 7px; background: none; }
+.orb button.kc-loose { position: relative; z-index: 1; cursor: pointer; }
+.orb button.kc-loose:is(:hover, [aria-expanded=true]) { background: var(--b-raise); }
+.kc-attach { position: relative; z-index: 1; display: grid; gap: 7px; margin-top: 6px; padding-top: 9px; border-top: 1px solid var(--b-line); }
+.kc-attach select { width: 100%; min-width: 0; padding: 6px 7px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-side); color: var(--b-ink); font: 12px 'Geist', sans-serif; }
+.kc-note { font-size: 11.5px; line-height: 16px; color: var(--b-ink2); }
+.kc-attach-go { display: flex; flex-wrap: wrap; gap: 6px; }
+.orb .kc-attach-go button { padding: 5px 10px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: none; color: var(--b-ink); font: 12px/18px 'Geist', sans-serif; cursor: pointer; }
+.orb .kc-attach-go button:hover:not(:disabled) { background: var(--b-raise); }
+.orb .kc-attach-go button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
+.orb .kc-attach-go button.p:hover:not(:disabled) { background: var(--b-coral); filter: brightness(1.09); }
 
 /* The drawer (mockup .drawer). */
 .orb-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(620px, 100%); background: var(--b-pane); border: 1px solid var(--b-line2); border-radius: var(--radius-lg, 12px);
   box-shadow: -20px 0 50px rgb(0 0 0 / .35); display: flex; flex-direction: column; overflow: hidden auto; z-index: 3; }
-/* A low window: the thread keeps a few lines and the whole drawer scrolls instead of squeezing it to nothing. */
+/* A low window: the open tab keeps a few lines and the whole drawer scrolls instead of squeezing it to nothing. */
 .orb-drawer > .orb-scroll { min-height: 140px; }
 /* Sticky, not absolute: the drawer scrolls in a low window and the cross must stay in view. The negative margin keeps it out of the flow. */
-.orb .orb-x { position: sticky; top: 10px; align-self: flex-end; flex: none; margin: 10px 12px -36px 0; display: grid; place-items: center; padding: 0; line-height: 1; border: 0; background: var(--b-raise); color: var(--b-ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
-.orb-task-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--b-line); }
-.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 6px; align-items: center; padding-right: 36px; }
+.orb .orb-x { position: sticky; top: 18px; align-self: flex-end; flex: none; margin: 18px 18px -44px 0; display: grid; place-items: center; padding: 0; line-height: 1; border: 0; background: var(--b-raise); color: var(--b-ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
+.orb-drawer > :not(.orb-scroll, .orb-task-h) { flex: none; }
+/* What waits on the person never pushes the tabs out: the head scrolls past this height. */
+.orb-task-h { flex: none; max-height: 62%; overflow: auto; padding: 18px; border-bottom: 1px solid var(--b-line); }
+.orb-sum { margin: 12px 0 0; line-height: 19px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 4px; align-items: center; padding-right: 36px; }
 .orb-task-h h3 { margin: 6px 0 6px; font-size: 17px; line-height: 23px; font-weight: 600; }
 .orb-live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--b-ink2); min-width: 0; }
 .orb-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
-.orb-dtabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--b-line); }
-.orb .orb-dtabs button { height: 32px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+.orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
+.orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
 .orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
 .orb-scroll { flex: 1; min-height: 0; overflow: auto; }
-.orb-thread { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
-.orb-thread > p { margin: 0; }
-.orb-ev { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
-.orb-av { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--b-raise); color: var(--b-ink); }
-.orb-av.me { background: color-mix(in srgb, var(--b-coral) 22%, var(--b-raise)); color: var(--b-coral); }
-.orb-ev-h { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--b-ink2); }
-.orb-ev-h strong { color: var(--b-ink); font-weight: 600; }
-.orb-ev-h time { margin-left: auto; font: 11px 'Geist Mono', monospace; }
-.orb-ev p { margin: 4px 0 0; font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.orb-ev.handoff p { color: var(--b-ink2); font-size: 12px; }
-.orb-unblock { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md, 10px); background: var(--b-side); }
-.orb-gestures { display: flex; flex-wrap: wrap; gap: 12px; }
-.orb-gesture { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 260px; }
-.orb-gesture p { margin: 0; font-size: 11.5px; line-height: 16px; color: var(--b-ink2); }
-.orb-gesture button[aria-pressed="true"] { background: var(--b-raise); }
-.orb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.orb-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--b-ink2); }
-.orb-form input, .orb-dlg input:not([type=radio], [type=checkbox]), .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
-.orb-form-go { display: flex; gap: 6px; }
+/* The three tabs (mockup #mission .page). */
+.orb-page { padding: 14px 20px; line-height: 1.55; overflow-wrap: anywhere; }
+.orb-page[hidden] { display: none; }
+.orb-page p { margin: 0; white-space: pre-wrap; }
+.orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); }
+.orb-page > h4:first-child, .orb-page > section:first-child > h4 { margin-top: 0; }
+/* A narrow table scrolls in its frame rather than cutting its words. */
+.orb-report .ledge-thread-md :is(th, td) { overflow-wrap: break-word; }
+/* « Compte rendu »: the thread's Markdown, whose own headings and paragraphs are not the page's. */
+.orb-report + .orb-report { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--b-line); }
+.orb-report .ledge-thread-md { display: block; margin-top: 6px; }
+.orb-report .ledge-thread-md > :first-child { display: block; margin-top: 0; }
+.orb-report .ledge-thread-md p { margin-top: 8px; white-space: normal; }
+.orb-report .ledge-thread-md h4 { margin: 12px 0 0; font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: normal; color: inherit; }
+.orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
+.orb-doing b { font-weight: 550; }
+.orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }
+.orb-event > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-action { display: block; margin-top: 2px; color: var(--b-ink2); font: 11px/1.55 'Geist Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.orb-event > span { min-width: 0; padding-left: 10px; border-left: 2px solid var(--b-line2); white-space: pre-wrap; }
+.orb-tasks { margin: 14px 0; padding: 10px 0; border-top: 1px solid var(--b-line); }
+.orb .orb-tasks button { border: 0; background: none; color: var(--b-ink); font: inherit; text-align: left; cursor: pointer; }
+.orb .orb-tasks-all { padding: 5px 0; }
+.orb-tasks-all::before { content: ''; display: inline-block; margin-right: 6px; border: 4.5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+.orb-tasks-all[aria-expanded=true]::before { rotate: 90deg; }
+.orb .orb-tasks-all:hover { color: var(--b-coral); }
+.orb-work { border-bottom: 1px solid var(--b-line); }
+.orb .orb-work > button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 4px; font-weight: 500; }
+.orb .orb-work > button:hover { background: var(--b-card); }
+/* The chevron is not part of the row's name. */
+.orb-work > button::before { content: '›' / ''; font-size: 18px; color: var(--b-ink2); }
+.orb-work > button[aria-expanded=true]::before { rotate: 90deg; }
+.orb-work > button > span { min-width: 0; }
+.orb-work time { margin-left: auto; white-space: nowrap; }
+.orb-work :is(time, small) { display: block; font-size: 12px; font-weight: 400; color: var(--b-ink2); }
+.orb-work > div { padding: 0 12px 14px 22px; }
+.orb-ref { font-size: 11px; color: var(--b-ink2); }
+.orb-work p + .orb-ref { margin-top: 6px; }
+.orb-ref code { font-family: 'Geist Mono', ui-monospace, monospace; user-select: text; }
 
-/* The reply field (mockup .composer). */
-.orb-composer { margin: 0 14px 14px; border-radius: var(--radius-lg, 12px); border: 1px solid var(--b-line2); background: var(--b-well); }
-.orb-modes { display: flex; gap: 2px; padding: 6px 6px 0; }
-.orb .orb-modes button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
-.orb .orb-modes button.on { background: var(--b-raise); color: var(--b-ink); }
-.orb-composer textarea { display: block; width: 100%; min-height: 54px; border: 0; background: none; color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
-.orb-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--b-ink2); }
-.orb .orb-send { height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 0; background: var(--b-coral); color: var(--b-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
-.orb .orb-send.sec { background: var(--b-raise); color: var(--b-ink); }
+/* What the mission needs from the person (mockup .notice), on top of the panel. */
+.orb-needs { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.orb-need { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, transparent); }
+.orb-need.sent { border-left-color: var(--b-ink2); background: var(--b-side); }
+.orb-need.stall { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.orb-need:focus { outline: none; }
+.orb-need:focus-visible { outline: 2px solid var(--b-line2); outline-offset: 2px; }
+.orb-need > b { font-weight: 600; }
+.orb-need .kc-jump { vertical-align: middle; margin: -3px -4px; font-size: 13px; }
+.orb-q { white-space: pre-wrap; }
+/* A command shows whole: it wraps, then scrolls. */
+.orb-need > pre { margin: 6px 0 0; padding: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--radius-sm, 8px); background: var(--b-well); color: var(--b-ink); font: 11px/1.55 'Geist Mono', ui-monospace, monospace; user-select: text; }
+.orb-note { display: block; margin-top: 5px; font-size: 12px; line-height: 17px; color: var(--b-ink2); }
+.orb-need > .orb-err, .orb-more > :is(.orb-err, .orb-ok), .orb-card-acts > :is(.orb-err, .orb-ok) { margin-top: 7px; }
+.orb-ok:empty, .orb-quiet { margin: 0 !important; }
+.orb-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.orb .orb-need .orb-do button, .orb .orb-other button, .orb .orb-formline button, .orb .orb-task-acts button, .orb .orb-write button {
+  max-width: 100%; padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: none; color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; text-align: left; cursor: pointer; }
+.orb :is(.orb-need .orb-do, .orb-formline, .orb-task-acts, .orb-write) button:hover:not([aria-disabled=true]) { background: var(--b-raise); }
+.orb .orb-need :is(.orb-do, .orb-other) button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
+.orb .orb-need :is(.orb-do, .orb-other) button.p:hover:not([aria-disabled=true]) { background: var(--b-coral); filter: brightness(1.09); }
+.orb-other, .orb-formline { display: grid; gap: 7px; margin-top: 9px; justify-items: start; }
+.orb-other textarea, .orb-formline :is(input, select) { width: 100%; padding: 7px 9px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-card); color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; }
+.orb-other textarea { display: block; resize: vertical; }
+.orb-other .orb-note { margin: 0; }
+.orb .orb-need .ask-fold { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding: 0; border: 0; background: none; color: var(--b-ink2); font: 11.5px/18px 'Geist', sans-serif; cursor: pointer; }
+.ask-chev { display: grid; transition: transform .15s; }
+.ask-chev.open { transform: rotate(90deg); }
+.orb-need .ask-src { justify-self: start; max-width: 100%; color: var(--b-ink2); font: 11px/16px 'Geist Mono', monospace; }
+.ask-body { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); white-space: pre-line; overflow-wrap: anywhere; }
+.ask-md { white-space: normal; }
+.ask-md .ledge-thread-md { font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); }
+.ask-md .ledge-thread-md > :first-child { margin-top: 0; }
+.ask-md .ledge-thread-md > :last-child { margin-bottom: 0; }
+.orb-said-with { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 7px; }
 
-/* Proofs and history (mockup .ptable, .lin). */
-.orb-proofs { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.orb-proofs > p { margin: 0; }
-.orb-proofs > div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 7px 10px; background: var(--b-side); border-radius: var(--radius-sm, 8px); }
-.orb-proofs > div span:first-child { color: var(--b-ink2); }
-.orb-lin { padding: 14px 18px; display: flex; flex-direction: column; }
-.orb-lin > p { margin: 0; }
-.orb-lstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; padding-bottom: 14px; position: relative; }
-.orb-lstep::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 0; width: 1.5px; background: var(--b-line2); }
-.orb-lstep:last-child::before { display: none; }
-.orb-lstep i { width: 11px; height: 11px; margin: 3px 0 0 3px; border-radius: 50%; background: var(--success); }
-.orb-lstep.now i { background: var(--b-coral); }
-.orb-lstep b { font-size: 12.5px; } .orb-lstep .mono { color: var(--b-ink2); font-size: 11px; }
-.orb-lstep p { margin: 2px 0 0; font-size: 12px; color: var(--b-ink2); }
-.orb-lstep time { font: 11px 'Geist Mono', monospace; color: var(--b-ink2); }
+/* The gestures on one task (mockup .more-menu), and on the card of an older daemon. */
+.orb-more { margin-top: 9px; }
+.orb .orb-tasks .orb-more-b { padding: 1px 9px; border: 1px solid var(--b-line2); border-radius: 7px; color: var(--b-ink2); }
+.orb .orb-tasks .orb-more-b:is(:hover, [aria-expanded=true]) { background: var(--b-raise); }
+.orb-task-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.orb .orb-task-acts button { padding: 4px 9px; font-size: 12px; }
+.orb-card-acts { margin-top: 12px; }
+
+/* The write bar (mockup .write). */
+.orb-write { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--b-line); background: var(--b-side); }
+.orb-write :is(input, select) { min-width: 0; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-card); color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; }
+.orb-write input { flex: 1; padding: 6px 9px; }
+.orb-write select { max-width: 38%; padding: 6px 7px; font-size: 12px; }
+.orb-told { padding: 0 16px 9px; background: var(--b-side); }
+
+.orb-dlg input:not([type=radio], [type=checkbox]), .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
 
 /* The new request (mockup .dlg). */
 .orb-dlg-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / .35); }
@@ -249,9 +321,8 @@
 .kc.dn .dn-cmd code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px 'Geist Mono', monospace; color: var(--b-ink); }
 .dn-why { font-size: 12px; line-height: 16px; color: var(--b-ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* The drawer's block. */
-.dn-block { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md, 10px);
-  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--b-line)); background: color-mix(in srgb, var(--warning) 7%, var(--b-pane)); }
+/* The panel's block, one of the blocks on top (.orb-need.stall). */
+.orb-need.dn-block { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .dn-ref { display: flex; flex-direction: column; gap: 5px; }
 .dn-earlier { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 2px 10px; border-left: 2px solid var(--b-line); }
 .dn-earlier .dn-ref-h b { font-weight: 500; }
@@ -265,6 +336,6 @@
 .dn-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--b-ink2); font: 500 11.5px 'Geist Mono', monospace; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .dn-more:hover { color: var(--b-ink); }
 .dn-note { margin: 2px 0 0; font-size: 12.5px; line-height: 18px; color: var(--b-ink); }
-.orb-gesture.dn-go { max-width: none; align-self: stretch; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--warning) 25%, var(--b-line)); }
-.orb-gesture.dn-go button:disabled { opacity: .45; cursor: not-allowed; }
-.orb-gesture.dn-go p { max-width: 420px; }
+.orb-need.dn-block .orb-do { margin-top: 2px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--warning) 25%, var(--b-line)); }
+.orb .orb-need.dn-block .orb-do button:disabled { opacity: .45; cursor: not-allowed; }
+.orb-need.dn-block > .orb-note { margin: 0; }

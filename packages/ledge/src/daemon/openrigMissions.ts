@@ -1,5 +1,7 @@
 import { COORDINATOR_RIG, daemonDown, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
+import { PERSON } from './openrigGoals.js';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
+import { askedOf, isGesture, typedIn, UNNAMED_PERSON } from './openrigWords.js';
 
 /**
  * #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C); « Échanges » was removed (#65).
@@ -59,17 +61,59 @@ export const isExternal = (on: string): boolean => on.startsWith('external:') ||
 export const externalText = (on: string): string => oneLine(on.replace(/^external:/, ''));
 export const isOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '');
 
-/** The queue's own notes, not a holder's words: creation, claim, the wakes and blockers OpenRig records itself. */
-export function isSystemNote(note: string): boolean {
-  return note === 'created' || note === 'claimed' || /^(auto-unparked|blocker |unclaimed|reclaimed|released|wake |queue[ -])/i.test(note);
+/** OpenRig's own actors (0.8.1, daemon/dist/domain/health-passive-ceremony.js `isSystemActor`): the watchdog, the queue, its reroutes… */
+const isSystemActor = (by: string): boolean => by === 'system' || by === 'daemon@kernel' || by.endsWith('@system') || by.startsWith('system:');
+/** What OpenRig 0.8.1 writes in a journal under a seat's name, whole forms only: an agent's own sentence may start with the same words.
+ *  First what it does by itself (a row made, a wait lifted when another row closes, a wake)… */
+const QUEUE_ACTS: readonly RegExp[] = [
+  /^created(?: blocked)?$/, /^unclaimed: /, /^auto-unparked: blocker \S+ reached terminal state '[^']*'$/, /^blocker \S+ wake attempted; delivery=/, /^blocker custody moved from \S+ to \S+$/,
+  /^park wake (?:failed|fired|retained|queued as row|noted on this row): watchdog /, /^parked-owner (?:wake (?:reserved|delivered|held|delivery refused|delivery failed)|episode closed|escalated):/,
+  /^fallback-routed: \S+ → \S+ \(/, /^human-answer-recorded: \{.*\}$/s, /^runner-permission-[a-z-]+(?:: | reason=)/
+];
+/** …what a seat writes on a row without changing it: tags, a summary, a deadline, a timer cleared… */
+const SEAT_RECORDS: readonly RegExp[] = [
+  /^tags added: \[".*"\]$/, /^summary updated$/, /^(?:summary updated\n)?closure deadline re-estimated: [^\n]+; accepted by \S+$/, /^park timer cleared: \S+ \([^)]*\); still held on .+, nothing resumed$/
+];
+/** …then the seat's own act in the queue's words: a row taken, handed on, or parked with no note given (`rig queue block`). */
+const SEAT_ACTS: readonly RegExp[] = [
+  ...SEAT_RECORDS,
+  /^claimed$/, /^(?:handoff|handoff-and-complete) from qitem-\S+$/, /^(?:handed off|handoff-and-complete|cross-host handoff) to \S+@\S+$/, /^parked on (?:qitem-\S+|\S+@\S+|(?:external|auth|fold):.+)$/s
+];
+const isQueueAct = (note: string): boolean => QUEUE_ACTS.some(f => f.test(note));
+/** The queue's own notes, not a holder's words, by their form or by who (`by`) signed them. */
+export function isSystemNote(note: string, by?: string | null): boolean {
+  return (!!by && isSystemActor(by)) || isQueueAct(note) || isGesture(note) || SEAT_ACTS.some(f => f.test(note));
 }
+/** The only steps that move a row's `ts_updated` and leave its state (0.8.1, every write of `ts_updated` in queue-repository.js): a reroute,
+ *  a wait that follows its blocker, an answer of the person. A seat's claims moved to its next runtime are signed `system`, in free words. */
+const MOVING: readonly RegExp[] = [/^fallback-routed: \S+ → \S+ \(/, /^blocker custody moved from \S+ to \S+$/, /^human-answer-recorded: \{.*\}$/s];
+/** Whether a step moved its row's `tsUpdated`; `before` is the step it follows. A change of state always does, and what OpenRig only
+ *  records never does. Null for anyone's own words on a row that stays in its state: `rig queue update --note` moves nothing, the same
+ *  with `--state` does, and both leave the same step. */
+export function movedRow(step: Json, before: Json | undefined): boolean | null {
+  const note = str(step.transitionNote) ?? '', by = str(step.actorSession) ?? '';
+  if (!before || str(step.state) !== str(before.state) || by === 'system' || MOVING.some(f => f.test(note))) return true;
+  return isSystemActor(by) || isQueueAct(note) || SEAT_RECORDS.some(f => f.test(note)) ? false : null;
+}
+/** What a step of a journal says in someone's own words, and whose: a note as written, or the reason typed for a gesture of mission
+ *  control's (a wait lifted, a task canceled). Null when nobody typed anything. OpenRig does not name the person who acts through Ledge,
+ *  nor anyone else at this terminal: on someone else's ask, the words are not taken for the person's. */
+export function saidIn(step: Json): { by: string; text: string } | null {
+  const note = str(step.transitionNote), actor = str(step.actorSession);
+  if (!note || !actor || isSystemActor(actor) || (isSystemNote(note) && !isGesture(note))) return null;
+  const text = typedIn(note);
+  const asked = askedOf(note);
+  return text === null ? null : { by: actor === UNNAMED_PERSON && (asked === null || asked === PERSON) ? PERSON : actor, text };
+}
+/** Whether a seat made a step of a journal itself: the queue also signs with a seat what it does on its own. */
+export const byHand = (step: Json, seat: string): boolean => str(step.actorSession) === seat && !isQueueAct(str(step.transitionNote) ?? '');
 
 /** The holder's notes on a row (`rig queue update --note`, a block's note…), oldest first: the queue's own left out. */
 export function holderNotes(row: Json, steps: readonly Json[]): { at: string; by: string; text: string }[] {
   const holder = str(row.destinationSession);
   return steps.flatMap(s => {
     const note = str(s.transitionNote), actor = str(s.actorSession);
-    return note && actor && actor === holder && !isSystemNote(note) ? [{ at: str(s.ts) ?? '', by: actor, text: note }] : [];
+    return note && actor && actor === holder && !isSystemNote(note, actor) ? [{ at: str(s.ts) ?? '', by: actor, text: note }] : [];
   });
 }
 
@@ -268,17 +312,23 @@ export interface QueueReader {
   list(path: string, limit?: number, fullIsPartial?: boolean): Promise<Json[] | undefined>;
   row(id: string): Promise<Json | null>;
   keep(r: Json): void;
+  /** A row this read or an earlier one already has; asks OpenRig nothing. */ peek(id: string): Json | undefined;
+  /** Whether a row given as null could not be read, rather than being unknown to OpenRig (erased). */
+  failed(id: string): boolean;
   journal(r: Json): Promise<Json[] | null>;
   /** A row followed down its handoffs: its chain, and whether its end was reached. */
   forward(r: Json): Promise<{ chain: Json[]; whole: boolean }>;
   /** A row followed back up `handedOffFrom` until `stop` holds for a row, or the root: the chain from its first row read, and why it ended. */
   walkBack(r: Json, stop?: (row: Json) => boolean): Promise<{ chain: Json[]; end: WalkEnd }>;
   partial(): boolean;
+  /** Whether a list, a row or a journal could not be read, which the next good read mends; a chain too long or a row erased is not. */ missed(): boolean;
 }
 
-export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json> }): QueueReader {
+export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json>;
+  /** Reads each journal anew, once: OpenRig does not move a row's update time for a note alone. */ fresh?: boolean }): QueueReader {
   const { http, url, journals } = o;
-  let partial = false;
+  const reread = new Set<string>();
+  let partial = false, missed = false;
   const get = async (path: string): Promise<unknown> => {
     const r = await http('GET', `${url}${path}`);
     return r.status === 200 ? r.json : undefined;
@@ -286,18 +336,21 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   /** A list, or undefined when it could not be read (partial); a list that fills `limit` may leave rows out (partial too). */
   const list = async (path: string, limit = LIST_LIMIT, fullIsPartial = true): Promise<Json[] | undefined> => {
     const j = await get(`${path}${path.includes('?') ? '&' : '?'}limit=${limit}`);
-    if (!Array.isArray(j)) { partial = true; return undefined; }
+    if (!Array.isArray(j)) { partial = missed = true; return undefined; }
     if (fullIsPartial && j.length >= limit) partial = true;
     return rowsOf(j);
   };
   const rowCache = new Map<string, Json | null>();
+  const unread = new Set<string>();
   /** A closed row (ended or handed on) no longer changes: the caller may keep it across reads in `closed`. */
   const settled = (r: Json): boolean => ENDS.has(str(r.state) ?? '') || str(r.state) === 'handed-off';
   const row = async (id: string): Promise<Json | null> => {
     if (rowCache.has(id)) return rowCache.get(id)!;
     const kept = o.closed?.get(id);
     if (kept) return kept;
-    const j = obj(await get(`/api/queue/${encodeURIComponent(id)}`));
+    const got = await http('GET', `${url}/api/queue/${encodeURIComponent(id)}`);
+    if (got.status !== 200 && got.status !== 404) { unread.add(id); missed = true; }
+    const j = got.status === 200 ? obj(got.json) : {};
     const r = str(j.qitemId) === id ? j : null;
     rowCache.set(id, r);
     if (r && settled(r)) o.closed?.set(id, r);
@@ -306,13 +359,16 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   const keep = (r: Json) => { const id = str(r.qitemId); if (id) rowCache.set(id, r); };
   /** A row's journal, or null when it could not be read. */
   const journal = async (r: Json): Promise<Json[] | null> => {
-    const id = str(r.qitemId)!, updated = str(r.tsUpdated) ?? '';
+    // A note alone does not move the row's update time, only its last meaningful change.
+    const id = str(r.qitemId)!, updated = `${str(r.tsUpdated) ?? ''} ${JSON.stringify(obj(obj(r.waiting).lastMeaningfulChange).id) ?? ''}`.trim();
     const known = journals.get(id);
-    if (known && known.updated === updated) return known.steps;
+    if (known && known.updated === updated && (!o.fresh || reread.has(id))) return known.steps;
     const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
-    if (!Array.isArray(j)) return null;
+    // What was read before stays true: only what came since is missed.
+    if (!Array.isArray(j)) { missed = true; return o.fresh && known ? known.steps : null; }
     const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
     journals.set(id, { updated, steps });
+    reread.add(id);
     return steps;
   };
   const successor = async (id: string): Promise<Json | null | undefined> => {
@@ -345,7 +401,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
       back.push(p); cur = p;
     }
   };
-  return { list, row, keep, journal, forward, walkBack, partial: () => partial };
+  return { list, row, keep, peek: id => rowCache.get(id) ?? o.closed?.get(id), failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial, missed: () => missed };
 }
 
 /** Never followed into: a request to a person (the row waiting on it waits on a person), or the queue's own sweep. */

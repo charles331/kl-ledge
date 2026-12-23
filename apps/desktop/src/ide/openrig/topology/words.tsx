@@ -44,10 +44,10 @@ export const Pill = ({ tone, children }: { tone?: 'info' | 'warn' | 'bad' | 'ask
 const TONES = { stalled: 'bad', held: 'warn', permission: 'ask', question: 'ask' } as const;
 
 /** One task of a panel: a link to its card on Missions when it has one, else only read. */
-export function TaskItem({ p, title, kind, state, card, note }: { p: PanelProps; title: string; kind?: MapTask['kind']; state?: string; card?: string | undefined; note: string }): JSX.Element {
-  const c = useI18n().t.ide.openrigPage.topology;
-  const body = <>{title} {kind ? <Pill tone={TONES[kind]}>{c.kind[kind]}</Pill> : state && <Pill {...(state === 'in-progress' ? { tone: 'info' as const } : state in c.state ? { tone: 'warn' as const } : {})}>{c.state[state] ?? state}</Pill>}<small>{note}</small></>;
-  return card ? <button type="button" className="topo-it" onClick={() => p.dispatch({ type: 'openrig', machine: p.machine, section: 'missions', card })}>{body}</button> : <div className="topo-it">{body}</div>;
+export function TaskItem({ p, title, kind, sent, state, card, row, note }: { p: PanelProps; title: string; kind?: MapTask['kind']; /** What the person sent its agent, not seen back at work since. */ sent?: MapTask['sent']; state?: string; card?: string | undefined; row?: string | undefined; note: string }): JSX.Element {
+  const page = useI18n().t.ide.openrigPage, c = page.topology;
+  const body = <>{title} {kind ? <Pill tone={TONES[kind]}>{c.kind[kind]}</Pill> : sent ? <Pill>{page.missions.sentLabels[sent.what]}</Pill> : state && <Pill {...(state === 'in-progress' ? { tone: 'info' as const } : state in c.state ? { tone: 'warn' as const } : {})}>{c.state[state] ?? state}</Pill>}<small>{note}</small></>;
+  return card ? <button type="button" className="topo-it" onClick={() => p.dispatch({ type: 'openrig', machine: p.machine, section: 'missions', card, ...(row !== undefined ? { row } : {}) })}>{body}</button> : <div className="topo-it">{body}</div>;
 }
 
 /** Tasks one under the other; `before` starts the note of each, `handed` tells how old a task is before its mission. */
@@ -58,9 +58,10 @@ export function TaskList({ p, tasks, before, handed }: { p: PanelProps; tasks: r
     const read = p.board?.read, id = read?.cards.find(x => x.id === t.card)?.mission;
     return id === undefined ? undefined : read?.missions.find(m => m.id === id)?.title;
   };
+  // An agent seen at work has resumed: Ledge may see it before the machine's map does.
   return <div className="topo-its">{tasks.map((t, i) => {
     const mission = missionOf(t), waits = t.state === 'pending' && !t.kind;
     const note = waits && i > 0 && tasks.slice(0, i).some(o => o.state === 'in-progress' && o.to === t.to) ? c.afterPrevious : mission !== undefined && !handed ? c.mission(mission) : waits ? c.handedAgo(span(t.since)) : c.forNow(span(t.since));
-    return <TaskItem key={t.id} p={p} title={t.title} kind={t.kind} state={t.state} card={t.card} note={before ? `${before(t)} · ${note}` : note} />;
+    return <TaskItem key={t.id} p={p} title={t.title} kind={t.kind} {...(p.scene.seats.get(t.to)?.act === 'work' ? {} : { sent: t.sent })} state={t.state} card={t.card} row={t.id} note={before ? `${before(t)} · ${note}` : note} />;
   })}</div>;
 }

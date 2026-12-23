@@ -4,7 +4,7 @@ import { setupGate } from '@ledge/fleet/openrigBoard';
 import type { GateStatus, OpenRigAction, OpenRigState, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { RigConfirm } from '../../rigs/RigConfirm';
-import { useErrorText } from './ReplyField';
+import { useErrorText } from './errorText';
 
 /** The restart the confirmation describes: OpenRig's daemon, as the gate's `restart` step runs it (what it cuts, the commands). */
 const RESTART: OpenRigAction = { kind: 'daemon.restart' };

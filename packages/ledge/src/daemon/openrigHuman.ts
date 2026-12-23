@@ -5,6 +5,7 @@ import { log } from '../log.js';
 import { goalOf, parseTeam } from './goalTeam.js';
 import { localRequest, type RigRun } from './openrig.js';
 import { realGateFs, RELAY_HANDLE, type GateFs, type GateHttp } from './openrigGate.js';
+import { SEEN } from './openrigWords.js';
 
 /**
  * « À toi » (docs/vision/ledge-human-channel-contract.md): what OpenRig asks or tells the person, read from its daemon's own API, and
@@ -579,7 +580,7 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     const action = ans.kind === 'choice' ? { verb: 'answer', questionId: ans.questionId, optionId: ans.optionId }
       : ans.kind === 'words' ? { verb: 'answer', decision: ans.text }
       : ans.kind === 'resolve' ? { verb: 'resolve', decision: ans.text }
-      : { verb: 'approve', reason: 'seen in Ledge' };
+      : { verb: 'approve', reason: SEEN };
     // OpenRig needs a declared actor without a seat header: the person asked (the row's destination, or the person it is parked on), as its
     // TUI sends it; the primary user's authority then records the default person whoever that is.
     const actorSession = (parked ? str(q.blockedOn) : str(q.destinationSession)) ?? undefined;

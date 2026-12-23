@@ -158,6 +158,8 @@ describe('the OpenRig page sections travel in the navigation', () => {
   it('opens Missions on a card once: the next navigation does not name it again', () => {
     const t0 = navReducer(s0, { type: 'openrig', machine: 'local', section: 'missions', card: 'q1' });
     expect(t0.place).toMatchObject({ section: 'missions', card: 'q1' });
+    expect(navReducer(t0, { type: 'openrig', section: 'missions', card: 'q1', row: 'r2' }).place).toMatchObject({ card: 'q1', row: 'r2' });
+    expect(navReducer(t0, { type: 'openrig', section: 'missions', row: 'r2' }).place).not.toHaveProperty('row');
     expect(navReducer(t0, { type: 'openrig', section: 'missions' }).place).not.toHaveProperty('card');
     expect(navReducer(t0, { type: 'openrig', section: 'specs', card: 'q1' }).place).not.toHaveProperty('card');
   });

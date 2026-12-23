@@ -57,14 +57,16 @@ import { createHumanChannel, fetchHttp, fetchHttpIn, type HumanChannelService } 
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
 import { createGate, type GateService } from './openrigGate.js';
+import { knownRequest } from './openrigProofs.js';
+import { sentByAnswer } from './openrigSent.js';
 import { createInfra, type InfraService } from './openrigInfra.js';
 import { createSpecs, specErrorCode, type OpenRigSpecs } from './openrigSpecs.js';
 import type { OpenRigUpdatesFor } from './openrigUpdates.js';
 import { createSeats, type SeatsService } from './openrigSeats.js';
 import { createMap, type MapService } from './openrigMap.js';
 import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
-import { createRequests, type RequestsService } from './openrigRequests.js';
-import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
+import { createRequests, rowOfUnblock, type RequestsService } from './openrigRequests.js';
+import { boardPushPayload, createBoardWatch, told, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
 import { isArchiveAfter, readArchiveAfter, writeArchiveAfter } from './boardArchive.js';
 import { externalNameOf, itemsFor, parseBoardCards, peerNameOf, seatOf, type GateStatus, type MessageAck, type OpenRigBoardChanged, type OpenRigState } from '@ledge/protocol';
@@ -473,11 +475,11 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   let archiveAfterMs = readArchiveAfter(archivePath);
   /** What Ledge's own sessions say of a seat, for the board and the map alike. */
   const resting = (seat: string) => restingWithWork(store.all(), seat), deniedAt = (seat: string) => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat);
-  /** The Missions card of a task, from the board's last read. */
-  const cardOf = (rowId: string): string | undefined => board.cardOf(rowId);
-  const map = opts.map ?? createMap({ state: () => openrig.state(), http: fetchHttpIn(3000), path: join(openrigDir, 'last-map.json'), cardOf, background: resting, denied: deniedAt, ...(opts.home ? { home: opts.home } : {}) });
-  const board = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, denied: deniedAt, archiveAfter: () => archiveAfterMs });
-  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
+  /** The Missions card that shows a task, or a question to the person, from the board's last read. */
+  const cardOf = (rowId: string): string | undefined => board.cardShowing(rowId);
+  const map: MapService = opts.map ?? createMap({ state: () => openrig.state(), http: fetchHttpIn(3000), path: join(openrigDir, 'last-map.json'), cardOf, missionOf: id => { const on = cardOf(id); return on === undefined ? undefined : board.missionOf(on); }, background: resting, denied: deniedAt, acts: () => board.standing(), ...(opts.home ? { home: opts.home } : {}) });
+  const board: BoardService = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, workedAt: seat => map.workedAt(seat), denied: deniedAt, proofState: (ref, seat) => knownRequest(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs });
+  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id), missionOfRow: id => board.missionOfRow(id), teamOf: id => board.teamOf(id), ownRow: id => board.ownRow(id), refresh: () => board.read(), missed: () => board.missed() });
   // `rig` as the person, never as a seat, and on this machine's OpenRig, whatever host `rig host select` chose for the command line:
   // the API's calls go there too. A stop may take longer than a read.
   const seats = opts.seats ?? createSeats({ state: () => openrig.state(), run: execRun(async () => ({ ...await asLedge(), OPENRIG_HOST_SELECTED: 'local' }), platform), http: fetchHttpIn(60_000), exclusive: async work => await openrig.exclusive?.(work) ?? null });
@@ -513,8 +515,9 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     try {
       const cards = parseBoardCards(r.cards);
       if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
-      for (const e of await boardWatch.read(cards, board.merged())) notifyBoard?.(e);
-      const evening = await boardWatch.evening(await gate.journal(), q => board.cardOf(q), new Map(cards.map(c => [c.id, c.title])));
+      for (const e of await boardWatch.read(cards, board.merged(), board.ended(), board.asked())) notifyBoard?.(e);
+      const titles = new Map(cards.filter(c => told(c, board.asked())).map(c => [c.id, c.title]));
+      const evening = await boardWatch.evening(await gate.journal(), q => { const id = board.newsCardOf(q); return id !== undefined && titles.has(id) ? id : undefined; }, titles);
       if (evening) notifyBoard?.(evening);
     } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }
   };
@@ -1053,7 +1056,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1970,6 +1973,9 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.asks': followAsks(); return reply({ type: 'openrig.asksChanged', requestId: msg.requestId, ...await human.list() });
       case 'openrig.answer': {
         const r = await human.answer(msg.qitemId, msg.answer);
+        // The seat has its answer once OpenRig closed the question; not while other questions of it wait, nor when it was answered before.
+        const what = r.ok && r.outcome !== 'recorded' && r.outcome !== 'already' ? sentByAnswer(msg.answer) : undefined;
+        if (what) { board.sent(msg.qitemId, what); pushBoard(); }
         return reply({ type: 'openrig.answered', requestId: msg.requestId, ...r });
       }
       // Lot 2: the goals given to Max. Followed from the first front that asks, on the same OpenRig events as « À toi ».
@@ -2007,7 +2013,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return reply({ type: 'openrig.cardDetail', requestId: msg.requestId, ...d });
       }
       case 'openrig.archive': {
-        const a = await board.archive({ ...(msg.before ? { before: msg.before } : {}), ...(msg.limit ? { limit: msg.limit } : {}) });
+        const a = await board.archive({ ...(msg.before ? { before: msg.before } : {}), ...(msg.limit ? { limit: msg.limit } : {}), ...(msg.showing ? { showing: msg.showing } : {}) });
         return reply({ type: 'openrig.archived', requestId: msg.requestId, ...a });
       }
       case 'openrig.archiveAfter': {
@@ -2023,8 +2029,15 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return;
       }
       case 'openrig.request': { const r = await requests.request(msg); pushBoard(); return reply({ type: 'openrig.requested', requestId: msg.requestId, ...r }); }
-      case 'openrig.unblock': { const r = await requests.unblock(msg); pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r }); }
+      case 'openrig.unblock': {
+        // The row the gesture acts on, taken now: the board may be read again before the gesture ends.
+        const row = rowOfUnblock(msg, id => board.lastRow(id));
+        const r = await requests.unblock(msg);
+        if (r.ok && (msg.gesture === 'wake' || msg.gesture === 'resume')) board.sent(row, msg.gesture === 'wake' ? 'woken' : 'lifted');
+        pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r });
+      }
       case 'openrig.note': { const r = await requests.note(msg); pushBoard(); return reply({ type: 'openrig.noted', requestId: msg.requestId, ...r }); }
+      case 'openrig.attach': { const r = await requests.attach(msg); pushBoard(); return reply({ type: 'openrig.attached', requestId: msg.requestId, ...r }); }
       // « OpenRig › Infrastructure » (#164), to the asker only. A failure is not detailed: it may name a path.
       case 'openrig.infra': return reply({ type: 'openrig.infraState', requestId: msg.requestId, ...await infra.read().then(read => ({ infra: read }), () => ({ error: 'failed' })) });
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
@@ -2376,7 +2389,14 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         // Only a decision the terminal took lands in the thread, through the `Decided` it carries: that settles the
         // permission it answered and no other (an older one answered in the terminal keeps its own state).
         // Who decides: the device the gateway names, else the PC (a local front).
-        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto, note);
+        const told = () => { if (s.rig) { board.sentTo(s.rig.seat, decision === 'deny' ? 'refused' : 'allowed'); pushBoard(); } };
+        try {
+          if (await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto, note)) told();
+        } catch (e) {
+          // The refusal was taken, only its note was not typed.
+          if (e instanceof NoteNotTyped) told();
+          throw e;
+        }
         return;
       }
       case 'session.reply': {

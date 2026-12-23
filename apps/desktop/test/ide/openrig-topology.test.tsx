@@ -97,7 +97,7 @@ describe('the map', () => {
     expect(screen.getByRole('heading', { name: 'Topologie' })).toBeTruthy();
     expect(screen.getByText('3 rigs · 10 sièges · 6 tâches en vol')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Équipes' }).getAttribute('aria-pressed')).toBe('true');
-    for (const name of [/^Dev back, Lâché, 1 tâche$/, /^Dev front, Travaille, 2 tâches$/, /^Relecteur, En arrière-plan, 1 tâche$/, /^qa, En pause, 1 tâche$/, /^ux, Disponible$/, /^Toi, T’attend, 1 tâche$/, /^Ledge, coordinateur, Travaille$/, /^run, Arrêté$/])
+    for (const name of [/^Dev back, Sans activité, 1 tâche$/, /^Dev front, Travaille, 2 tâches$/, /^Relecteur, En arrière-plan, 1 tâche$/, /^qa, En pause, 1 tâche$/, /^ux, Disponible$/, /^Toi, T’attend, 1 tâche$/, /^Ledge, coordinateur, Travaille$/, /^run, Arrêté$/])
       expect(screen.getByRole('button', { name }), String(name)).toBeTruthy();
     expect(screen.getByRole('button', { name: /^ledge-dev\b/ }).textContent).toBe('ledge-dev5 sièges');
     expect(screen.getByRole('button', { name: /^epic-qa\b/ }).textContent).toBe('epic-qaarrêté');
@@ -244,16 +244,16 @@ describe('the panels', () => {
     await click(/^Dev back,/);
     const p = within(panel());
     expect(p.getByText('dev-back@ledge-dev')).toBeTruthy(); expect(p.getByText('Claude Code')).toBeTruthy();
-    expect(p.getByText('Lâché depuis 40 min')).toBeTruthy(); expect(p.getByText('Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.')).toBeTruthy();
-    expect(facts()).toEqual({ Activité: 'Lâché', Modèle: 'sonnet-5-5 · enregistré', Équipe: 'ledge-dev', Contexte: '82 %' });
-    expect(p.getByText('Lâchée')).toBeTruthy(); expect(p.getByText('mission #164')).toBeTruthy();
+    expect(p.getByText('Sans activité depuis 40 min')).toBeTruthy(); expect(p.getByText('Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.')).toBeTruthy();
+    expect(facts()).toEqual({ Activité: 'Sans activité', Modèle: 'sonnet-5-5 · enregistré', Équipe: 'ledge-dev', Contexte: '82 %' });
+    /* The seat's activity, then its task's state. */ expect(p.getAllByText('Sans activité')).toHaveLength(2); expect(p.getByText('mission #164')).toBeTruthy();
     await click('Réveiller');
     expect(f.sent.find(m => m.type === 'openrig.unblock')).toMatchObject({ gesture: 'wake', machineId: 'local', qitemId: 'x-proto', seat: BACK });
     const maps = f.maps();
     await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
     expect(f.maps()).toBe(maps + 1);
     await click(/^Câbler le protocole/);
-    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-proto' });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-proto', row: 'x-proto' });
   });
 
   it('lien: its tasks, and a task without a card has no link', async () => {
@@ -265,7 +265,7 @@ describe('the panels', () => {
     expect(p.getByText('Un clic ouvre la carte dans Missions.')).toBeTruthy();
     expect(p.queryByRole('button', { name: /^Captures/ })).toBeNull();
     await click(/^Écran Infrastructure/);
-    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-infra' });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'missions', card: 'c-infra', row: expect.any(String) });
   });
 
   it('permission: what the agent waits for, answered in its thread', async () => {
@@ -294,7 +294,7 @@ describe('the panels', () => {
     const p = within(panel());
     expect(p.getByText('Laptop · 5 sièges · en marche')).toBeTruthy();
     await f.emit({ type: 'openrig.permissionList', requestId: f.last('openrig.permissions')!.requestId, machineId: 'local', rig: DEV, seats: [] });
-    expect(facts()).toMatchObject({ Spec: 'openrig/rig.yaml', Snapshot: '13:40', Tâches: '4 ouvertes, 1 lâchée' });
+    expect(facts()).toMatchObject({ Spec: 'openrig/rig.yaml', Snapshot: '13:40', Tâches: '4 ouvertes, 1 sans activité' });
     await click('Arrêter…');
     expect(f.acts()).toEqual([]);
     const ask = p.getByRole('group', { name: /ledge-dev/ });
@@ -402,6 +402,74 @@ describe('after its review', () => {
     expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
   });
 
+  describe('a wake, as the machine says it on the task', () => {
+    const TELLS = [machine({ daemon: { openrigBoard: true, openrigMap: true, openrigSeats: true, openrigTasks: true } })];
+    const woken = (id: string, o: Partial<MapTask> = {}) => ({ id, sent: { at: new Date(ago(1)).toISOString(), seat: BACK, what: 'woken' as const }, ...o });
+    /** The map once `x-proto` was woken: no longer let go. */
+    const waiting = () => map({ tasks: tasks().map(x => { const { kind: _, ...rest } = x; return x.id === 'x-proto' ? { ...rest, ...woken('x-proto') } : x; }) });
+    const status = () => within(panel()).queryByRole('status')?.textContent;
+
+    it('is said while the agent has not resumed, wherever it was sent from and in a panel opened since; let go again, the agent can be woken again', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS, map: waiting() });
+      await click(/^back, Disponible/);
+      expect(status()).toBe('Réveil envoyé.');
+      expect(within(panel()).queryByRole('button', { name: 'Réveiller' })).toBeNull();
+      expect(within(panel()).getByRole('button', { name: /^Câbler le protocole/ }).textContent).toContain('Réveil envoyé');
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: map() });
+      expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
+      expect(within(panel()).queryByText(/Réveil envoyé/)).toBeNull();
+    });
+
+    it('the agent works again, as Ledge sees before the machine does: its task no longer says what was sent', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS, map: waiting() });
+      const item = () => within(panel()).getByRole('button', { name: /^Câbler le protocole/ }).textContent;
+      await click(/^back, Disponible/);
+      expect(item()).toContain('Réveil envoyé');
+      await f.map({ map: { ...waiting(), teams: waiting().teams.map(t => ({ ...t, seats: t.seats.map(s => (s.seat === BACK ? { ...s, activity: 'running' } : s)) })) } });
+      expect(screen.getByRole('button', { name: /^back, Travaille/ })).toBeTruthy();
+      expect(item()).not.toContain('Réveil envoyé');
+    });
+
+    it('sent here, it is over once the agent resumed, though it rests again with its task open', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS });
+      await click(/^back, Sans activité/); await click('Réveiller');
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      expect(status()).toBe('Réveil envoyé.');
+      await f.map({ map: waiting() });
+      expect(status()).toBe('Réveil envoyé.');
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: map({ tasks: tasks().map(x => { const { kind: _, ...rest } = x; return x.id === 'x-proto' ? rest : x; }) }) });
+      expect(screen.getByRole('button', { name: /^back, Disponible/ })).toBeTruthy();
+      expect(within(panel()).queryByText(/Réveil envoyé/)).toBeNull();
+    });
+
+    it('of two tasks let go: the one that was woken says it, the other can be; let go again, the first can be too', async () => {
+      const two = (first: Partial<MapTask>) => map({ tasks: [task('Première', LEAD, BACK, { id: 'x-1', ...first }), task('Seconde', LEAD, BACK, { id: 'x-2', kind: 'stalled', since: ago(20) })] });
+      const { f } = await mount({ sessions: [], machines: TELLS, map: two({ kind: 'stalled' }) });
+      await click(/^back, Sans activité/); await click('Réveiller');
+      expect(f.last('openrig.unblock')).toMatchObject({ qitemId: 'x-1' });
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      await f.map({ map: two(woken('x-1')) });
+      expect(within(panel()).getByRole('button', { name: /^Réveiller$/ })).toBeTruthy();
+      expect(within(panel()).getByRole('button', { name: /^Réveiller$/ }).closest('.topo-box')!.textContent).not.toContain('Réveil envoyé');
+      expect([...panel().querySelectorAll('.topo-its .topo-it')].map(e => e.textContent!.includes('Réveil envoyé'))).toEqual([true, false]);
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: two({ kind: 'stalled' }) });
+      await click('Réveiller');
+      expect(f.last('openrig.unblock')).toMatchObject({ qitemId: 'x-1' });
+    });
+
+    it('an older Ledge does not say it: the panel keeps what it was answered while the task stays let go', async () => {
+      const { f } = await mount({ sessions: [] });
+      await click(/^back, Sans activité/); await click('Réveiller');
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      await f.map({ map: map() });
+      expect(status()).toBe('Réveil envoyé.');
+      expect(within(panel()).queryByRole('button', { name: 'Réveiller' })).toBeNull();
+    });
+  });
+
   it('a Ledge that would wake another row is not asked', async () => {
     await mount({ machines: [machine({ daemon: { openrigBoard: true, openrigMap: true } })] });
     await click(/^Dev back,/);
@@ -491,7 +559,7 @@ describe('after its review', () => {
   it.each([
     ['its task waits for the answer', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'question' })], 'idle', /^lead, T’attend/],
     ['it goes on with another task', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'question' }), task('Autre', LEAD, CHIEF)], 'running', /^lead, Travaille/],
-    ['it let a task go', [task('Export', LEAD, CHIEF, { kind: 'stalled' })], 'idle', /^lead, Lâché/],
+    ['it let a task go', [task('Export', LEAD, CHIEF, { kind: 'stalled' })], 'idle', /^lead, Sans activité/],
     ['its task is on hold', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'held' })], 'idle', /^lead, En pause/],
     ['nothing holds it', [], 'idle', /^lead, Disponible/]
   ])('an agent that asked: %s', async (_, held, activity, name) => {
@@ -534,7 +602,7 @@ describe('after its review', () => {
     const dots = [...container.querySelectorAll('.topo-dots .topo-dot')];
     expect(dots.slice(0, 3).map(d => d.className)).toEqual(['topo-dot ask', 'topo-dot parked', 'topo-dot idle']);
     expect(container.querySelector('.topo-dots')!.textContent).toBe(`+${50 - dots.length}`);
-    expect(screen.getByRole('button', { name: 'epic-split, 50 sièges · replié, 1 t’attend, 1 lâché' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'epic-split, 50 sièges · replié, 1 t’attend, 1 sans activité' })).toBeTruthy();
   });
 
   it('two teams of one name are two frames, each with its own agents', async () => {
@@ -621,6 +689,22 @@ describe('a card named by the navigation', () => {
     await f.emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true }, missions: [], cards: [
       { id: 'c-proto', column: 'waiting', kind: 'stalled', since: new Date(NOW).toISOString(), title: 'Câbler le protocole', asks: [], updates: 0 }] });
     expect(screen.getByRole('complementary', { name: /Câbler le protocole/ })).toBeTruthy();
+  });
+
+  it('a task clicked here opens its mission, being neither the first of its rows nor the one that decides', async () => {
+    const f = fake(), nav: { section: 'topology' | 'missions'; card?: string } = { section: 'topology' };
+    const page = () => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" {...nav} sessions={[]} asks={[]} output={[]} projects={null} notify={() => {}} onTab={vi.fn()} onLaunch={vi.fn()}
+      dispatch={a => { if (a.type === 'openrig' && a.section === 'missions') Object.assign(nav, { section: a.section, card: a.card }); }} /></LangProvider>;
+    const r = render(page());
+    const M = 'mission:export';
+    await f.emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true }, missions: [{ id: 'export', title: 'Exporter en CSV' }], cards: [
+      { id: M, column: 'running', kind: 'working', since: new Date(NOW).toISOString(), title: 'Exporter en CSV', asks: [], updates: 0, mission: 'export', row: 'last' }] });
+    await f.emit({ type: 'openrig.state', requestId: f.last('openrig.status')!.requestId, machineId: 'local', state: state() });
+    await f.map({ map: map({ tasks: [task('Première', LEAD, FRONT, { id: 'first', card: M }), task('Celle du milieu', LEAD, BACK, { id: 'middle', card: M }), task('Dernière', LEAD, REVIEW, { id: 'last', card: M })] }) });
+    await click(/^back,/);
+    await click(/^Celle du milieu/);
+    r.rerender(page());
+    expect(screen.getByRole('complementary', { name: 'Carte : Exporter en CSV' })).toBeTruthy();
   });
 });
 
@@ -738,19 +822,21 @@ describe('two rigs of one name, with the same seats', () => {
   it.each([['first', () => [twin(), dev()]], ['last', () => [dev(), twin()]]])('each agent has its own panel, and what is said of the address is the running one’s (stopped %s)', async (_n, teams) => {
     await mount({ map: map({ teams: [ledge(), ...teams()] }) });
     // The session and the tasks are the running agent's.
-    await click('Dev back, Lâché, 1 tâche');
-    expect(facts()).toMatchObject({ Activité: 'Lâché' });
+    await click('Dev back, Sans activité, 1 tâche');
+    expect(facts()).toMatchObject({ Activité: 'Sans activité' });
     await click('back, Arrêté');
     expect(facts()).toMatchObject({ Activité: 'Arrêté' }); expect(within(panel()).getByText('Aucune tâche ouverte.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'back, Arrêté' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Dev back, Lâché, 1 tâche' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Dev back, Sans activité, 1 tâche' }).getAttribute('aria-pressed')).toBe('false');
   });
 });
 
 it('on hold: what the card waits for is said only of the agent that holds it', async () => {
   const held = (card: object) => { (BOARD.read!.cards as unknown[]).push({ id: 'c-held', column: 'waiting', kind: 'held', since: '', title: 't', asks: [], updates: 0, waitsOn: { kind: 'wake', text: 'La fin de la CI' }, holder: { seat: QA }, ...card }); };
-  const tasks_ = [task('Tester l’export CSV', BUILD, QA, { state: 'blocked', kind: 'held', card: 'c-held' })];
-  for (const [card, said] of [[{}, 'La fin de la CI'], [{ holder: { seat: BUILD } }, 'Tester l’export CSV'], [{ kind: 'question' }, 'Tester l’export CSV']] as const) {
+  const tasks_ = [task('Tester l’export CSV', BUILD, QA, { id: 'x-held', state: 'blocked', kind: 'held', card: 'c-held' })];
+  for (const [card, said] of [[{}, 'La fin de la CI'], [{ holder: { seat: BUILD } }, 'Tester l’export CSV'], [{ kind: 'question' }, 'Tester l’export CSV'],
+    // A mission's card says what the task that decides it waits for: another of its tasks does not.
+    [{ row: 'x-held' }, 'La fin de la CI'], [{ row: 'x-other' }, 'Tester l’export CSV']] as const) {
     held(card);
     await mount({ map: map({ tasks: tasks_ }) });
     await click(/^qa, En pause/);

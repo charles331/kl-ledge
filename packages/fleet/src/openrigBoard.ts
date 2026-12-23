@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
+  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigAttach, type OpenRigAttached, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
   type OpenRigRequest, type OpenRigRequested, type OpenRigUnblock, type OpenRigUnblocked
 } from '@ledge/protocol';
 import type { DaemonClient } from './client';
@@ -73,24 +73,36 @@ export function useOpenRigBoard(client: DaemonClient, machine: string): OpenRigB
 }
 
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
-/** One card's thread, proofs and history, asked when `id` is set (opening a card: the daemon counts its updates seen from then). */
-export function useCardDetail(client: DaemonClient, machine: string, id: string | null): { loading: boolean; detail?: CardDetail } {
-  const [got, setGot] = useState<{ key: string; detail: CardDetail } | null>(null);
+/** One card's detail, asked when `id` is set (opening a card: the daemon counts its updates seen from then) and again each time `rev`
+ *  changes. What was read stays meanwhile, and when that new read fails: only its error is then added. An answer is taken unless a later
+ *  question was already answered. */
+export function useCardDetail(client: DaemonClient, machine: string, id: string | null, rev = 0): { loading: boolean; detail?: CardDetail } {
+  const [got, setGot] = useState<{ key: string; order: number; detail: CardDetail } | null>(null);
   const key = id === null ? null : `${machine}\u0000${id}`;
-  const asked = useRef<string | null>(null);
+  /** What was asked of the card shown, each with its place in the order asked. */
+  const asked = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (key === null) return;
+    asked.current = new Map();
+    return client.onMessage(m => {
+      if (m.type !== 'openrig.cardDetail') return;
+      const order = asked.current.get(m.requestId);
+      if (order === undefined) return;
+      const { type: _t, requestId: _r, machineId: _m, ...detail } = m;
+      setGot(was => {
+        const had = was?.key === key ? was : null;
+        if (had && had.order > order) return had;
+        // `partial` comes with what could be read; any other error comes with nothing.
+        return { key, order, detail: had && detail.error && detail.error !== 'partial' ? { ...had.detail, error: detail.error } : detail };
+      });
+    });
+  }, [client, key]);
   useEffect(() => {
     if (id === null) return;
-    const requestId = `openrig-card-${++next}`;
-    asked.current = requestId;
-    const k = `${machine}\u0000${id}`;
-    const off = client.onMessage(m => {
-      if (m.type !== 'openrig.cardDetail' || m.requestId !== asked.current) return;
-      const { type: _t, requestId: _r, machineId: _m, ...detail } = m;
-      setGot({ key: k, detail });
-    });
+    const order = ++next, requestId = `openrig-card-${order}`;
+    asked.current.set(requestId, order);
     client.send({ type: 'openrig.card', requestId, machineId: machine, id });
-    return off;
-  }, [client, machine, id]);
+  }, [client, machine, id, rev]);
   if (key === null) return { loading: false };
   return got?.key === key ? { loading: false, detail: got.detail } : { loading: true };
 }
@@ -117,6 +129,9 @@ export const sendUnblock = (client: DaemonClient, machine: string, u: Fields<Ope
 /** A note on a card: comment, say now, relaunch. */
 export const sendNote = (client: DaemonClient, machine: string, n: Fields<OpenRigNote>): Promise<OpenRigNoted> =>
   ask<OpenRigNoted>(client, 'openrig.noted', requestId => ({ type: 'openrig.note', requestId, machineId: machine, ...n }), 'openrig-note');
+/** Files a task without a mission under one (`null`: a new one). Through a fleet, a daemon without `openrigTasks` answers `outdated`. */
+export const sendAttach = (client: DaemonClient, machine: string, a: Fields<OpenRigAttach>): Promise<OpenRigAttached> =>
+  ask<OpenRigAttached>(client, 'openrig.attached', requestId => ({ type: 'openrig.attach', requestId, machineId: machine, ...a }), 'openrig-attach');
 /** A step of the gate's setup on `machine`: `connect`, then `restart`. */
 export const setupGate = (client: DaemonClient, machine: string, step: 'connect' | 'restart'): Promise<OpenRigGateSetupDone> =>
   ask<OpenRigGateSetupDone>(client, 'openrig.gate.setupDone', requestId => ({ type: 'openrig.gate.setup', requestId, machineId: machine, step }), 'openrig-gate');
@@ -130,6 +145,7 @@ export interface OpenRigArchiveState {
   /** The missions these cards name. */ missions: { id: string; title: string }[];
   /** How many tasks left « Livré » in all; with `partial`, at least that many. Absent before the first page. */ total?: number;
   /** More pages to read (« Plus anciennes »). */ hasMore: boolean;
+  /** The card that shows the row asked with `showing`, when one does and the daemon says it. */ shows?: string;
   /** A page is being read. */ loading: boolean;
   partial: boolean;
   /** Why the last page did not come: `outdated` (a daemon without the archive), `offline`, or the daemon's word. */ error?: string;
@@ -137,13 +153,16 @@ export interface OpenRigArchiveState {
   /** Reads the archive again from its newest page. */ reload: () => void;
 }
 
-/** One machine's archive: read from its newest page while `active` (the archive is open), the next page on `more()`. */
-export function useOpenRigArchive(client: DaemonClient, machine: string, active: boolean): OpenRigArchiveState {
-  type Got = { key: string; cards: BoardCard[]; missions: { id: string; title: string }[]; total?: number; next?: string; partial: boolean; error?: string };
+/** One machine's archive: read from its newest page while `active` (the archive is open), the next page on `more()`. `showing`: a row whose
+ *  card the first page's answer is to name too. */
+export function useOpenRigArchive(client: DaemonClient, machine: string, active: boolean, showing?: string): OpenRigArchiveState {
+  type Got = { key: string; cards: BoardCard[]; missions: { id: string; title: string }[]; total?: number; next?: string; shows?: string; partial: boolean; error?: string };
   const [got, setGot] = useState<Got | null>(null);
   const [loading, setLoading] = useState(false);
   const [round, setRound] = useState(0);
   const asked = useRef<string | null>(null);
+  const wanted = useRef(showing);
+  wanted.current = showing;
   const key = `${machine}\u0000${round}`;
 
   const page = useCallback((before: string | undefined, k: string) => {
@@ -164,10 +183,10 @@ export function useOpenRigArchive(client: DaemonClient, machine: string, active:
         const missions = new Map([...base.missions, ...(a.missions ?? [])].map(x => [x.id, x]));
         const { error: _e, ...kept } = base;
         return { ...kept, key: k, cards: [...base.cards, ...parseBoardCards(a.cards).filter(c => !seen.has(c.id))], missions: [...missions.values()],
-          ...(a.total !== undefined ? { total: a.total } : {}), ...(a.next ? { next: a.next } : { next: undefined }), partial: base.partial || a.partial === true };
+          ...(a.total !== undefined ? { total: a.total } : {}), ...(a.next ? { next: a.next } : { next: undefined }), ...(a.shows ? { shows: a.shows } : {}), partial: base.partial || a.partial === true };
       });
     });
-    client.send({ type: 'openrig.archive', requestId, machineId: machine, ...(before ? { before } : {}) });
+    client.send({ type: 'openrig.archive', requestId, machineId: machine, ...(before ? { before } : wanted.current !== undefined ? { showing: wanted.current } : {}) });
   }, [client, machine]);
 
   useEffect(() => {
@@ -181,6 +200,6 @@ export function useOpenRigArchive(client: DaemonClient, machine: string, active:
   const reload = useCallback(() => setRound(r => r + 1), []);
   return {
     cards: mine?.cards ?? [], missions: mine?.missions ?? [], ...(mine?.total !== undefined ? { total: mine.total } : {}),
-    hasMore: !!mine?.next, loading: active && loading, partial: mine?.partial ?? false, ...(mine?.error ? { error: mine.error } : {}), more, reload
+    ...(mine?.shows ? { shows: mine.shows } : {}), hasMore: !!mine?.next, loading: active && loading, partial: mine?.partial ?? false, ...(mine?.error ? { error: mine.error } : {}), more, reload
   };
 }

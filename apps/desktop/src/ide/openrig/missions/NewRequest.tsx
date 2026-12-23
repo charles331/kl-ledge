@@ -3,11 +3,11 @@ import type { DaemonClient } from '@ledge/fleet';
 import { sendRequest } from '@ledge/fleet/openrigBoard';
 import type { OpenRigRequest } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
-import { useErrorText } from './ReplyField';
+import { useErrorText } from './errorText';
+import { newId } from './model';
 
 /** The person whose requests these are: never the coordinator agent (`coord-agent@ledge`), which only receives them. */
 export const PERSON = 'ledge@external';
-const newId = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
 type To = 'coordinator' | 'team' | 'seat';
 

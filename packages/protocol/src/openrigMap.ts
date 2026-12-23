@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BoardSentSchema } from './openrig.js';
 
 /** « OpenRig › Topologie » (#164, lot 3): one read of a machine's teams, their links and the open tasks between agents. Times are ms.
  *  A task is told by its title, never by its message's text. */
@@ -25,6 +26,8 @@ export const MapTaskSchema = z.object({
   /** What keeps it from moving: let go by its agent, put on hold, or waiting for the person. */
   kind: z.enum(['stalled', 'held', 'permission', 'question']).optional().catch(undefined),
   /** Since when it is so. */ since: z.number(), /** `held`: when OpenRig looks at it again. */ until: z.number().optional(),
+  /** #217: what the person sent its agent, not seen back at work since, as its card on Missions says it. Never on a task that waits on
+   *  the person. */ sent: BoardSentSchema.optional().catch(undefined),
   /** Its card on Missions, when it has one. */ card: z.string().optional()
 });
 export type MapTask = z.infer<typeof MapTaskSchema>;

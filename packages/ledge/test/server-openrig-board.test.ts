@@ -2,12 +2,13 @@
 // `ledge@external`), the board pushed to the fronts that asked, the gate's setup, and the board's notices on the phone.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createECDH, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage } from '@ledge/protocol';
-import { createRequests, MISSION_TO_CHOOSE, requestBody } from '../src/daemon/openrigRequests.js';
+import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type ForgeStateMessage, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage, type Session } from '@ledge/protocol';
+import { knownRequest } from '../src/daemon/openrigProofs.js';
+import { createRequests, missionLine, requestBody } from '../src/daemon/openrigRequests.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import type { BoardWatch } from '../src/daemon/boardNotices.js';
@@ -62,9 +63,10 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     const { svc, calls } = setup();
     const out = await svc.request(req({ project: 'kl-ledge/hold', branch: 'main', doneWhen: 'les tests passent' }));
     expect(out).toEqual({ ok: true, qitemId: 'qitem-ledge-req-abcd1234', wake: 'verified' });
+    const mission = 'ledge-ajouter-l-export-csv-abcd1234';
     expect(calls).toEqual([['queue', 'create', '--source', PERSON, '--destination', COORD, '--id', 'qitem-ledge-req-abcd1234', '--summary', 'Ajouter l\'export CSV',
-      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nRésultat attendu : les tests passent\n' + MISSION_TO_CHOOSE,
-      '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--priority', 'routine', '--verify', '--json']]);
+      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nRésultat attendu : les tests passent\n' + missionLine(mission),
+      '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--mission', mission, '--priority', 'routine', '--verify', '--json']]);
   });
 
   it('a long first line is cut to 120; no project, no « ask before »: only the ledge-request tag; urgent', async () => {
@@ -74,10 +76,10 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(a[a.indexOf('--summary') + 1]).toHaveLength(120);
     expect(a[a.indexOf('--tags') + 1]).toBe('ledge-request');
     expect(a[a.indexOf('--priority') + 1]).toBe('urgent');
-    expect(requestBody({ text: ' hi ' })).toBe('hi');
+    expect(requestBody({ text: ' hi ' }, 'm')).toBe(`hi\n\n${missionLine('m')}`);
   });
 
-  it('to a mission: its lead, the seat holding its newest open row (never a person), with --mission', async () => {
+  it('to a mission the board has no card of: the seat holding its newest open row (never a person), with --mission', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ target: { kind: 'mission', id: 'site' } }))).toMatchObject({ ok: true });
     const a = calls[0]!;
@@ -207,11 +209,11 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(await svc.note({ type: 'openrig.note', requestId: 'n1', qitemId: 'root-1', mode: 'comment', text: 'Pense au cas 10 000 photos' })).toEqual({ ok: true, qitemId: 'w1' });
     expect(posts).toEqual([{ url: `${BASE}/api/mission-control/action`, body: { verb: 'annotate', qitemId: 'w1', annotation: 'Pense au cas 10 000 photos', actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } } }]);
     expect(await svc.note({ type: 'openrig.note', requestId: 'n2', qitemId: 'w1', mode: 'say_now', text: 'Arrête, c\'est la mauvaise branche' })).toEqual({ ok: true, qitemId: 'w1' });
-    const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif' });
-    expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n3' });
+    const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif', relaunchId: 'relaunch-3' });
+    expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-relaunch-3' });
     expect(calls).toEqual([
       ['send', '--', BACK, 'Arrête, c\'est la mauvaise branche'],
-      ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-n3', '--summary', 'Relance : Reprends le correctif',
+      ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-relaunch-3', '--summary', 'Relance : Reprends le correctif',
         '--body', 'Reprends le correctif\n\nRelance de w1, par la personne via Ledge.', '--tags', 'ledge-request,relaunch-of:w1', '--json']
     ]);
     expect(calls.flat()).not.toContain(COORD);
@@ -248,15 +250,16 @@ function fakeBoard() {
   let cards: BoardCard[] = [];
   const reads: number[] = [];
   let seenFn: ((id: string) => string | undefined) | undefined;
-  const archives: unknown[] = [];
+  const archives: unknown[] = [], sent: unknown[] = [];
   const board: BoardService = {
+    sent: (row, what) => { sent.push([row, what]); }, sentTo: (seat, what) => { sent.push([seat, what]); }, standing: () => [],
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
-    lastRow: () => undefined, cardOf: () => undefined, openRows: () => [], merged: () => new Map(),
+    lastRow: () => undefined, cardOf: () => undefined, cardShowing: () => undefined, newsCardOf: () => undefined, missed: () => false, openRows: () => [], missionOf: () => undefined, missionOfRow: async () => null, teamOf: () => undefined, ownRow: () => undefined, merged: () => new Map(), ended: () => new Map(), asked: () => new Set(),
     async archive(o) { archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
   };
-  return { board, archives, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
+  return { board, archives, sent, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
 }
 function fakeGate(initial: GateStatus = READY) {
   const calls: string[] = [];
@@ -283,10 +286,10 @@ let close: Array<() => Promise<void>> = [];
 beforeEach(() => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-board-')); });
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 
-async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch } = {}) {
+async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch; store?: Store; tmux?: Tmux; human?: HumanChannelService; untilMs?: number } = {}) {
   const b = fakeBoard(), g = fakeGate(o.status);
-  const srv = await startServer({ store: new Store(), tmux: fakeTmux(), port: 0, human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
-    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
+  const srv = await startServer({ store: o.store ?? new Store(), tmux: o.tmux ?? fakeTmux(), port: 0, human: o.human ?? human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
+    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.untilMs ? { untilMs: o.untilMs } : {}), ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
     ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}), ...(o.boardWatch ? { boardWatch: o.boardWatch } : {}) });
   close.push(() => srv.close());
   const c = await open(srv.port); close.push(async () => { c.ws.close(); });
@@ -304,51 +307,52 @@ describe('#194 a request without project or branch reaches the right seat, in ea
   const arg = (a: string[], flag: string) => (a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined);
   const text = 'Dans kl-ledge/hold, ajouter l\'export CSV';
 
-  it('to Ledge with no mission: the coordinator, the words, « Résultat attendu », the mission left to choose; no project tag, no --mission', async () => {
+  it('to Ledge with no mission: the coordinator, the words, « Résultat attendu », a mission of its own; no project tag', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, doneWhen: 'le bouton exporte un CSV', mission: null }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe(COORD);
-    expect(arg(a, '--body')).toBe(`${text}\n\nRésultat attendu : le bouton exporte un CSV\n${MISSION_TO_CHOOSE}`);
+    const mission = 'ledge-dans-kl-ledge-hold-ajouter-l-export-csv-abcd1234';
+    expect(arg(a, '--body')).toBe(`${text}\n\nRésultat attendu : le bouton exporte un CSV\n${missionLine(mission)}`);
     expect(arg(a, '--tags')).toBe('ledge-request,ask-before-team');
-    expect(a).not.toContain('--mission');
+    expect(arg(a, '--mission')).toBe(mission);
   });
 
-  it('to Ledge with a chosen mission: filed under it, no mission line', async () => {
+  it('to Ledge with a chosen mission: filed under it, with its line', async () => {
     const { svc, calls } = setup();
     await svc.request(req({ text, mission: 'site' }));
     expect(arg(calls[0]!, '--mission')).toBe('site');
-    expect(arg(calls[0]!, '--body')).toBe(text);
+    expect(arg(calls[0]!, '--body')).toBe(`${text}\n\n${missionLine('site')}`);
   });
 
-  it('to a mission\'s team: its lead, filed under the mission, no mission line', async () => {
+  it('to a mission\'s team the board has no card of: the seat with its open row, filed under the mission, with its line', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'mission', id: 'site' }, mission: null, askBeforeTeam: false }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe('dev-front@ledge-dev');
     expect(arg(a, '--mission')).toBe('site');
-    expect(arg(a, '--body')).toBe(text);
+    expect(arg(a, '--body')).toBe(`${text}\n\n${missionLine('site')}`);
     expect(arg(a, '--tags')).toBe('ledge-request');
   });
 
-  it('to a seat with no mission: that seat, and no mission line (only the coordinator attaches a request to a mission)', async () => {
+  it('to a seat with no mission: that seat, and a mission of its own too (#217)', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'seat', seat: LEAD }, mission: null, askBeforeTeam: false, doneWhen: '  ' }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe(LEAD);
-    expect(arg(a, '--body')).toBe(text);
-    expect(arg(a, '--body')).not.toContain('Mission :');
+    const mission = 'ledge-dans-kl-ledge-hold-ajouter-l-export-csv-abcd1234';
+    expect(arg(a, '--body')).toBe(`${text}\n\n${missionLine(mission)}`);
     expect(arg(a, '--tags')).toBe('ledge-request');
-    expect(a).not.toContain('--mission');
+    expect(arg(a, '--mission')).toBe(mission);
   });
 
   it('an older client still sending project and branch: both lines and the project tag, as before', async () => {
     const { svc, calls } = setup();
     await svc.request(req({ text, project: 'kl-ledge/hold', branch: 'main', target: { kind: 'mission', id: 'site' } }));
     const a = calls[0]!;
-    expect(arg(a, '--body')).toBe(`${text}\n\nProjet : kl-ledge/hold\nBranche : main`);
+    expect(arg(a, '--body')).toBe(`${text}\n\nProjet : kl-ledge/hold\nBranche : main\n${missionLine('site')}`);
     expect(arg(a, '--tags')).toBe('ledge-request,project:kl-ledge/hold,ask-before-team');
-    expect(requestBody({ text: 'x', project: ' ', branch: '' })).toBe('x');
+    expect(requestBody({ text: 'x', project: ' ', branch: '' }, 'm')).toBe(`x\n\n${missionLine('m')}`);
   });
 });
 
@@ -372,6 +376,22 @@ describe('#162 the server', () => {
     expect(of(other.got, 'openrig.boardChanged')).toEqual([]);
     // The gate's status is read once, not on each push (it runs two `rig` commands).
     expect(gate.calls.filter(x => x === 'status')).toHaveLength(1);
+  });
+
+  it('says daemon.openrigTasks; openrig.attach tags the row, answers the asker and pushes the board (#217)', async () => {
+    const f = fakeRig({ rows: [row('w1', LEAD, BACK, 'in-progress', '10:00')] });
+    const requests = createRequests({ state: async () => WITH_COORD, run: fakeRun().run, http: f.http });
+    const { c, set } = await serve({ requests });
+    expect(of(c.got, 'snapshot')[0]!.daemon?.openrigTasks).toBe(true);
+    set([card('w1', { loose: true })]);
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    set([card('w1', { mission: 'M1' })]);
+    c.send({ type: 'openrig.attach', requestId: 't1', qitemId: 'w1', mission: 'M1' });
+    await until(() => of(c.got, 'openrig.attached').length > 0);
+    expect(of(c.got, 'openrig.attached')[0]).toEqual({ type: 'openrig.attached', requestId: 't1', ok: true, mission: 'M1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 1);
+    expect(of(c.got, 'openrig.boardChanged')[1]).toMatchObject({ cards: [{ id: 'w1', mission: 'M1' }] });
   });
 
   it('openrig.gate.setup runs the step, answers, and reads the gate again', async () => {
@@ -448,9 +468,9 @@ describe('#162 the server', () => {
   it('openrig.archive asks the board for the page after `before` and answers the asker', async () => {
     const { c, archives } = await serve();
     c.send({ type: 'openrig.archive', requestId: 'r1' });
-    c.send({ type: 'openrig.archive', requestId: 'r2', before: `${T0}|x`, limit: 10 });
+    c.send({ type: 'openrig.archive', requestId: 'r2', before: `${T0}|x`, limit: 10, showing: 'row-1' });
     await until(() => of(c.got, 'openrig.archived').length > 1);
-    expect(archives).toEqual([{}, { before: `${T0}|x`, limit: 10 }]);
+    expect(archives).toEqual([{}, { before: `${T0}|x`, limit: 10, showing: 'row-1' }]);
     expect(of(c.got, 'openrig.archived')[0]).toMatchObject({ requestId: 'r1', cards: [{ id: 'old', column: 'delivered' }], total: 51, next: `${T0}|old` });
   });
 
@@ -495,5 +515,122 @@ describe('#162 the server', () => {
     // With a phone that takes pushes, the watch reads the board.
     await quiet(fakeMobile().mobile);
     expect(reads.length).toBeGreaterThan(0);
+  });
+});
+
+describe('#217 what the person sent is told to the board once it succeeded', () => {
+  it('an answer: a permission\'s choice, a choice, words; not a refusal, a part, a repeat nor news marked seen', async () => {
+    let answer: Record<string, unknown> = { ok: true, outcome: 'answered' };
+    const { c, sent, reads } = await serve({ human: { ...human, async answer(q: string) { return { qitemId: q, ...answer }; } } as unknown as HumanChannelService });
+    c.send({ type: 'openrig.board', requestId: 'b' });
+    await until(() => reads.length > 0);
+    const send = async (qitemId: string, a: Record<string, unknown>) => {
+      const n = of(c.got, 'openrig.answered').length;
+      c.send({ type: 'openrig.answer', requestId: `r${n}`, qitemId, answer: a });
+      await until(() => of(c.got, 'openrig.answered').length > n);
+      return sent.splice(0);
+    };
+    const choice = (questionId: string, optionId: string) => ({ kind: 'choice', questionId, optionId });
+    expect(await send('p1', choice('permission', 'oui'))).toEqual([['p1', 'allowed']]);
+    expect(await send('p1', choice('permission', 'allow'))).toEqual([['p1', 'allowed']]);
+    expect(await send('p1', choice('permission', 'deny'))).toEqual([['p1', 'refused']]);
+    // The agent's own option ids, as OpenRig 0.8.1 passes them on (ACP's kinds are the usual ones).
+    for (const id of ['allow_once', 'allow-once', 'proceed_once']) expect(await send('p1', choice('permission', id))).toEqual([['p1', 'allowed']]);
+    for (const id of ['reject', 'reject_once', 'reject-once', 'reject_always']) expect(await send('p1', choice('permission', id))).toEqual([['p1', 'refused']]);
+    // Given for good is not « once ».
+    expect(await send('p1', choice('permission', 'allow_always'))).toEqual([['p1', 'answered']]);
+    expect(await send('p1', choice('permission', 'non'))).toEqual([['p1', 'refused']]);
+    expect(await send('p1', choice('permission', 'plus-tard'))).toEqual([['p1', 'answered']]);
+    expect(await send('q1', choice('q', 'oui'))).toEqual([['q1', 'answered']]);
+    expect(await send('q1', { kind: 'words', text: 'Oui' })).toEqual([['q1', 'answered']]);
+    expect(await send('n1', { kind: 'seen' })).toEqual([]);
+    for (const no of [{ ok: false, error: 'refused' }, { ok: true, outcome: 'already' }, { ok: true, outcome: 'recorded' }]) {
+      answer = no;
+      expect(await send('p1', choice('permission', 'oui'))).toEqual([]);
+    }
+  });
+
+  it('a wake and a lifted wait, on the row they acted on; not a refusal nor another gesture', async () => {
+    let ok = true;
+    const requests = { async unblock() { return ok ? { ok } : { ok, error: 'refused' }; } } as unknown as ReturnType<typeof createRequests>;
+    const { c, sent, board } = await serve({ requests });
+    const send = async (m: Record<string, unknown>) => {
+      const n = of(c.got, 'openrig.unblocked').length;
+      c.send({ type: 'openrig.unblock', requestId: `u${n}`, qitemId: 'card', ...m });
+      await until(() => of(c.got, 'openrig.unblocked').length > n);
+      return sent.splice(0);
+    };
+    expect(await send({ gesture: 'wake' })).toEqual([['card', 'woken']]);
+    expect(await send({ gesture: 'resume', row: 'task-1' })).toEqual([['task-1', 'lifted']]);
+    expect(await send({ gesture: 'cancel', reason: 'plus utile' })).toEqual([]);
+    // Topologie names the row itself, with its seat: the card of the same id may have its work on another row.
+    board.lastRow = id => (id === 'card' ? 'task-2' : undefined);
+    expect(await send({ gesture: 'wake' })).toEqual([['task-2', 'woken']]);
+    expect(await send({ gesture: 'wake', seat: BACK })).toEqual([['card', 'woken']]);
+    expect(await send({ gesture: 'wake', seat: BACK, row: 'task-1' })).toEqual([['task-1', 'woken']]);
+    ok = false;
+    expect(await send({ gesture: 'wake' })).toEqual([]);
+  });
+
+  it('a decision taken in a seat\'s session, once the terminal took it; not in a session of no rig, nor one it did not take', async () => {
+    const PROMPT = `x\n${'─'.repeat(40)}\n Bash command\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend`;
+    const store = new Store();
+    const mk = (id: string, seat?: string) => store.upsert({ id, name: id, tool: 'claude', cwd: '/w/x', project: 'x', title: id, tmuxSession: `ledge-${id}`, state: 'waiting_permission',
+      pending: { kind: 'permission', text: 'npm test', source: 'hook' }, helpers: [], startedAt: T0, lastActivityAt: T0, source: 'launcher',
+      ...(seat ? { rig: { id: 'r1', name: 'ledge-dev', seat } } : {}) } as Session);
+    const panes: Record<string, string[]> = { 'ledge-yes': [PROMPT, PROMPT, 'Running…'], 'ledge-no': [PROMPT, PROMPT, 'Running…'], 'ledge-alone': [PROMPT, PROMPT, 'Running…'], 'ledge-stuck': [PROMPT] };
+    const tmux = { ...fakeTmux(), async capture(n: string) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; }, async hasSession() { return true; } } as Tmux;
+    const { c, sent } = await serve({ store, tmux });
+    mk('yes', LEAD); mk('no', BACK); mk('alone'); mk('stuck', LEAD);
+    c.send({ type: 'session.decide', id: 'alone', decision: 'accept' });
+    await until(() => store.get('alone')?.state === 'working');
+    c.send({ type: 'session.decide', id: 'stuck', decision: 'accept' });
+    await until(() => store.get('stuck')?.state === 'error', 5000);
+    expect(sent).toEqual([]);
+    c.send({ type: 'session.decide', id: 'yes', decision: 'accept' });
+    await until(() => sent.length === 1);
+    c.send({ type: 'session.decide', id: 'no', decision: 'deny' });
+    await until(() => sent.length === 2);
+    expect(sent).toEqual([[LEAD, 'allowed'], [BACK, 'refused']]);
+  });
+
+  it('a refusal the terminal took, its note not typed: refused all the same', async () => {
+    const pane = readFileSync(new URL('./fixtures/panes/claude2-permission-bash.txt', import.meta.url), 'utf8');
+    const store = new Store(), panes = [pane, '● Bash(mkdir zz-ledge-probe)\n  ⎿  Interrupted by user'];
+    const tmux = { ...fakeTmux(), async capture() { return panes.length > 1 ? panes.shift()! : panes[0]!; }, async hasSession() { return true; } } as Tmux;
+    const { c, sent } = await serve({ store, tmux, untilMs: 300 });
+    store.upsert({ id: 'a', name: 'a', tool: 'claude', cwd: '/w/x', project: 'x', title: 'a', tmuxSession: 'ledge-a', state: 'waiting_permission', rig: { id: 'r1', name: 'ledge-dev', seat: BACK },
+      pending: { kind: 'permission', text: 'mkdir zz-ledge-probe', tool: 'Bash', source: 'hook' }, helpers: [], startedAt: T0, lastActivityAt: T0, source: 'launcher' } as Session);
+    c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use pnpm' });
+    await until(() => of(c.got, 'error').length > 0, 5000);
+    expect(of(c.got, 'error')[0]).toMatchObject({ code: 'note_not_typed' });
+    expect(sent).toEqual([[BACK, 'refused']]);
+  });
+});
+
+describe('#217 the state of a request a row names, from what the daemon already read of it', () => {
+  const pr = (repo: string, number: number, state: string, host = 'github.com') => ({ id: `${host}/${repo}#${number}`, host, repo, number, ref: `#${number}`, url: `https://${host}/${repo}/pull/${number}`, state });
+  const forge = (prs: unknown[], mine: unknown[] = [], status = 'ok') => ({ type: 'forge.state', prs, mine, forges: [{ host: 'github.com', status }] }) as unknown as ForgeStateMessage;
+  const at = (repoId: string, seat = BACK) => ({ id: repoId, state: 'working', repoId, rig: { id: 'r1', name: 'ledge-dev', seat } }) as unknown as Session;
+
+  it('a number is one of the repository its seat works in; an address is its own', () => {
+    const f = forge([pr('o/a', 12, 'review'), pr('o/b', 12, 'merged')], [pr('o/a', 13, 'closed'), pr('o/a', 14, 'draft')]);
+    const known = (ref: string, sessions: Session[] = [at('github.com/o/a')]) => knownRequest(f, sessions, ref, BACK);
+    expect([known('12'), known('#13'), known('14')].map(k => [k?.id, k?.state])).toEqual([['github.com/o/a#12', 'open'], ['github.com/o/a#13', 'closed'], ['github.com/o/a#14', 'open']]);
+    // Its repository is known, the request is not.
+    expect(known('99')).toEqual({ id: 'github.com/o/a#99' });
+    expect(known('https://github.com/o/b/pull/12', [])).toEqual({ id: 'github.com/o/b#12', state: 'merged' });
+    // No session says the repository, another seat's says nothing of this one, or it has two, whether or not both have the number.
+    expect(known('12', [])).toBeUndefined();
+    expect(known('12', [at('github.com/o/a', LEAD)])).toBeUndefined();
+    expect(known('12', [at('github.com/o/a'), at('github.com/o/b')])).toBeUndefined();
+    expect(known('13', [at('github.com/o/a'), at('github.com/o/b')])).toBeUndefined();
+  });
+
+  it('nothing read, or an open one on a forge no longer readable: unknown', () => {
+    expect(knownRequest(undefined, [], 'https://github.com/o/a/pull/12', BACK)).toBeUndefined();
+    const f = forge([pr('o/a', 12, 'open'), pr('o/a', 13, 'merged')], [], 'error');
+    expect(knownRequest(f, [], 'https://github.com/o/a/pull/12', BACK)).toEqual({ id: 'github.com/o/a#12' });
+    expect(knownRequest(f, [], 'https://github.com/o/a/pull/13', BACK)?.state).toBe('merged');
   });
 });

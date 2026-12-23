@@ -45,6 +45,28 @@ describe('OpenRig board messages', () => {
     expect(BoardCardSchema.safeParse(card).success).toBe(true);
   });
 
+  it('a mission card carries its lead and deciding row, a task without a mission says so; an older card has none of them (#217)', () => {
+    const full = { ...card, id: 'mission:M1', mission: 'M1', lead: 'lead@rig', row: 'q-9' };
+    expect(BoardCardSchema.parse(full)).toEqual(full);
+    expect(BoardCardSchema.parse({ ...card, loose: true }).loose).toBe(true);
+    expect(BoardCardSchema.safeParse({ ...card, loose: false }).success).toBe(false);
+    expect(BoardCardSchema.parse(card)).toEqual(card);
+  });
+
+  it('a card says what was sent, a detail its tasks, request and deliverables; each is optional, and an unknown value drops only itself (#217)', () => {
+    const sent = { at: '2026-12-21T10:05:00Z', seat: 'dev@rig', what: 'allowed' };
+    expect(BoardCardSchema.parse({ ...card, sent }).sent).toEqual(sent);
+    expect(parseBoardCards([{ ...card, sent: { ...sent, what: 'new' } }]).map(c => [c.id, c.sent])).toEqual([['q-1', undefined]]);
+    const base = { type: 'openrig.cardDetail', requestId: 'r', id: 'q', thread: [], history: [] };
+    const task = { id: 't', title: 'T', seat: 'dev@rig', state: 'running', kind: 'working', at: 'x', text: 'note' };
+    const request = { at: 'x', text: 'Do it', followups: [{ at: 'y', text: 'And that' }], answers: [{ at: 'z', question: 'Merge?', text: 'Yes' }] };
+    const whole = { ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'merged' }], tasks: [task], request, reports: [{ id: 'n', at: 'x', by: 'dev@rig', title: 'Done', text: '# Done', cut: true }] };
+    expect(ServerMessageSchema.parse(whole)).toEqual(whole);
+    const newer = ServerMessageSchema.parse({ ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'new' }], tasks: [{ ...task, state: 'new', kind: 'new' }] });
+    if (newer.type !== 'openrig.cardDetail') throw new Error('type');
+    expect([newer.proofs[0]?.state, newer.tasks?.[0]?.state, newer.tasks?.[0]?.kind]).toEqual([undefined, 'waiting', undefined]);
+  });
+
   it('#196: carries an auto-mode refusal, and a reader that does not know it still reads the card', () => {
     const denied = { tool: 'Bash', text: 'git push origin fix/x', reason: 'Pushing needs the owner\'s go', at: '2026-12-22T17:00:00Z',
       earlier: [{ tool: 'Bash', text: 'rm -rf dist', at: '2026-12-22T16:59:00Z' }] };

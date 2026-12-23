@@ -721,14 +721,28 @@ export type BoardDeniedAction = z.infer<typeof BoardDeniedActionSchema>;
 export const BoardDeniedSchema = BoardDeniedActionSchema.extend({ earlier: z.array(BoardDeniedActionSchema).optional() });
 export type BoardDenied = z.infer<typeof BoardDeniedSchema>;
 
-/** One card of the board: a request, followed from its root row (`id`) to where it is now. */
+/** The person's act the board remembers until its seat is seen back at work (#217): an answer, a permission given or refused, a wake, a
+ *  wait lifted. */
+export const BoardSentSchema = z.object({ at: z.string(), seat: z.string(), what: z.enum(['answered', 'allowed', 'refused', 'woken', 'lifted']) });
+export type BoardSent = z.infer<typeof BoardSentSchema>;
+
+/** One card of the board: a mission (#217), every row tagged with it or linked to its request, or a request with no mission, followed
+ *  from its root row to where it is now. */
 export const BoardCardSchema = z.object({
-  /** The root row's qitem id. */ id: z.string(), column: BoardColumnSchema, kind: BoardKindSchema, since: z.string(), title: z.string().max(300),
+  /** The root row's qitem id, the first request's for a mission; `mission:<id>` for a mission the person made no request of. */ id: z.string(), column: BoardColumnSchema, kind: BoardKindSchema, since: z.string(), title: z.string().max(300),
   mission: z.string().optional(), waitsOn: BoardWaitsOnSchema.optional(),
   holder: z.object({ seat: z.string(), activity: z.string().optional(), step: z.string().optional() }).optional(),
   /** The `HumanAsk` ids that wait on the person for this card. */ asks: z.array(z.string()),
   /** Progress the person has not seen yet. */ updates: z.number().int().nonnegative(),
   stalledSince: z.string().optional(), partial: z.boolean().optional(),
+  /** #217: an open task a seat created with no mission and no link to one. */ loose: z.literal(true).optional(),
+  /** Who leads what the person asked for: the seat their request was given to, or the one an operator (Ledge's coordinator, Max) gave it to. */ lead: z.string().optional(),
+  /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
+  /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
+   *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined),
+  /** #217: the one fact of a running or a delivered card, in the queue's own words: the last note of its work, else the title of the task
+   *  that decides its column, when that is not the card's. The other cards say theirs with `waitsOn`. */ fact: z.string().max(300).optional().catch(undefined),
+  /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional(),
   /** #196: the auto-mode refusal the holder's last turn stopped on. Alone it makes the card a `permission` in `mine`, whose `waitsOn`
    *  says `<tool> : <action>` (what an older reader shows); with the seat's own ask, the ask leads and this is the drawer's. */
   denied: BoardDeniedSchema.optional()
@@ -779,7 +793,8 @@ export const OpenRigArchiveAfterSetSchema = z.object({
 export const ARCHIVE_PAGE = 50;
 export const OpenRigArchiveSchema = z.object({
   type: z.literal('openrig.archive'), requestId: ReqIdSchema, machineId: z.string().optional(),
-  before: z.string().max(400).optional(), limit: z.number().int().min(1).max(100).optional()
+  before: z.string().max(400).optional(), limit: z.number().int().min(1).max(100).optional(),
+  /** A row or a card's former id: the answer also says which card shows it (`shows`). */ showing: z.string().min(1).max(200).optional()
 });
 export const OpenRigArchivedSchema = z.object({
   type: z.literal('openrig.archived'), requestId: z.string(), machineId: z.string().optional(),
@@ -787,15 +802,62 @@ export const OpenRigArchivedSchema = z.object({
   /** The missions these cards name, as the board lists its own. */ missions: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   /** How many tasks left « Livré » in all; with `partial`, at least that many. */ total: z.number().int().nonnegative().optional(),
   /** The cursor of the next page; absent on the last. */ next: z.string().optional(),
+  /** The card that shows the row asked (`showing`), on the board or on any page of the archive. Absent when none does, and from an older daemon. */ shows: z.string().optional(),
   partial: z.boolean().optional(), error: z.string().optional()
 });
 
 export const OpenRigCardSchema = z.object({ type: z.literal('openrig.card'), requestId: ReqIdSchema, machineId: z.string().optional(), id: z.string().min(1) });
+/** The longest title or line, and the longest whole text, a card's detail carries; longer ones are cut with an ellipsis. */
+export const CARD_LINE_MAX = 300;
+export const CARD_TEXT_MAX = 16_000;
+/** One piece of a card's work (#217): a chain of handoffs is one task, and work a seat delegated is a task of its own. */
+export const CardTaskSchema = z.object({
+  /** The row a gesture on the task takes. */ id: z.string(), title: z.string().max(CARD_LINE_MAX), seat: z.string(),
+  /** Where the board's own rules put it. */ state: z.enum(['mine', 'running', 'waiting', 'done', 'canceled']).catch('waiting'),
+  /** Why, in the board's words. */ kind: BoardKindSchema.optional().catch(undefined),
+  at: z.string(),
+  /** What it waits on, its outcome, or its holder's last note. */ text: z.string().max(CARD_LINE_MAX).optional(),
+  /** A task with no mission. */ loose: z.literal(true).optional()
+});
+export type CardTask = z.infer<typeof CardTaskSchema>;
+/** A permission the person settled (#217), beside the words of their answer: what they gave, absent when it was neither « once » nor a
+ *  refusal, and the action it was about, on a line of its own or several, cut to CARD_LINE_MAX. */
+const SettledPermission = { permission: z.enum(['allowed', 'refused']).optional().catch(undefined), action: z.string().max(CARD_LINE_MAX).optional() };
+/** What the person asked (#217): the mission's first request, the ones added later and the person's answers, each list oldest first. */
+export const CardRequestSchema = z.object({
+  at: z.string(), text: z.string().max(CARD_TEXT_MAX),
+  followups: z.array(z.object({ at: z.string(), text: z.string().max(CARD_TEXT_MAX) })),
+  answers: z.array(z.object({ at: z.string(), question: z.string().max(CARD_TEXT_MAX), text: z.string().max(CARD_TEXT_MAX), ...SettledPermission }))
+});
+export type CardRequest = z.infer<typeof CardRequestSchema>;
+/** The longest text of a report, and how many reports, a card's detail carries. */
+export const CARD_REPORT_MAX = 64_000;
+export const CARD_REPORTS_MAX = 20;
+/** What an agent reported to the person about the card's work (#217): a piece of news of OpenRig's queue, never a question. */
+export const CardReportSchema = z.object({
+  id: z.string(), at: z.string(), by: z.string(), title: z.string().max(CARD_LINE_MAX),
+  /** The whole body, in Markdown. */ text: z.string().max(CARD_REPORT_MAX),
+  /** The end of the text is missing. */ cut: z.literal(true).optional().catch(undefined)
+});
+export type CardReport = z.infer<typeof CardReportSchema>;
+/** A deliverable's state as the daemon knows it; `unverified` when nothing it holds says so. */
+export const ProofStateSchema = z.enum(['open', 'merged', 'closed', 'passed', 'failed', 'unverified']);
+export type ProofState = z.infer<typeof ProofStateSchema>;
 export const OpenRigCardDetailSchema = z.object({
   type: z.literal('openrig.cardDetail'), requestId: z.string(), machineId: z.string().optional(), id: z.string(),
-  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
-  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string() })),
-  history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string() })),
+  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note'), ...SettledPermission })),
+  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string(),
+    state: ProofStateSchema.optional().catch(undefined) })),
+  /** The rows of the card's work, `to` being who has each now. */
+  history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string(), title: z.string().optional(),
+    /** #217: only for a row given to another seat since (`rig queue fallback`): the moves its journal has, oldest first, with the reason someone typed… */
+    moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), reason: z.string().optional() })).optional(),
+    /** …and who it was first given to, absent when the journal does not say it. */ first: z.string().optional() })),
+  /** #217: the tasks the person attached to this mission, and when: to it as it was, or as the one it was made from. */
+  attached: z.array(z.object({ at: z.string(), title: z.string().max(CARD_LINE_MAX), as: z.enum(['existing', 'new']).catch('existing') })).optional(),
+  /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
+  /** #217: newest first. Absent from an older daemon, and when they could not be read. */ reports: z.array(CardReportSchema).optional(),
+  /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),
   error: z.string().optional()
 });
 
@@ -819,6 +881,7 @@ export const OpenRigRequestedSchema = z.object({
 export const OpenRigUnblockSchema = z.object({
   type: z.literal('openrig.unblock'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
   gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional(),
+  /** #217: the one task of the card the gesture acts on; with it, `cancel` drops that row alone. Sent only to `daemon.openrigTasks`. */ row: z.string().min(1).optional(),
   /** The seat the person saw holding this very row (« Topologie »): refused (`row_moved`) once the row is closed or another's. Absent, a
    *  card's id stands for its last row. */ seat: z.string().optional()
 });
@@ -829,10 +892,24 @@ export const OpenRigUnblockedSchema = z.object({
 /** A note on a card; « Répondre » to a question stays `openrig.answer`. */
 export const OpenRigNoteSchema = z.object({
   type: z.literal('openrig.note'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
-  mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000)
+  mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000),
+  /** The front's id of a relaunch, the same for a retry, so that it makes one row; without it, each relaunch is a new row.
+   *  Never `id`, which the fleet reads as a session's. */ relaunchId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/, 'not a request id').optional(),
+  /** #217: the one task of the card the note is about. Sent only to `daemon.openrigTasks`. */ row: z.string().min(1).optional(),
+  /** #217: the seat `say_now` speaks to, instead of the row's holder. Sent only to `daemon.openrigTasks`. */ to: z.string().optional()
 });
 export const OpenRigNotedSchema = z.object({
   type: z.literal('openrig.noted'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), qitemId: z.string().optional(), error: z.string().optional()
+});
+
+/** #217: files the open row of a task without a mission under one, for good: OpenRig's tags are only ever added. `mission` null opens a
+ *  new mission named from the task. Sent only to `daemon.openrigTasks`. */
+export const OpenRigAttachSchema = z.object({
+  type: z.literal('openrig.attach'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1), mission: z.string().nullable()
+});
+/** `error`: `already` (the task has a mission), `not_found`, `invalid`, `refused`, `unreachable`, `openrig_stopped`, or `uncertain` (the tag may have been written; sending again is safe). */
+export const OpenRigAttachedSchema = z.object({
+  type: z.literal('openrig.attached'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), mission: z.string().optional(), error: z.string().optional()
 });
 
 /** Sets the gate up on this machine (`connect`), then restarts OpenRig's daemon (`restart`). */
@@ -857,5 +934,7 @@ export type OpenRigUnblock = z.infer<typeof OpenRigUnblockSchema>;
 export type OpenRigUnblocked = z.infer<typeof OpenRigUnblockedSchema>;
 export type OpenRigNote = z.infer<typeof OpenRigNoteSchema>;
 export type OpenRigNoted = z.infer<typeof OpenRigNotedSchema>;
+export type OpenRigAttach = z.infer<typeof OpenRigAttachSchema>;
+export type OpenRigAttached = z.infer<typeof OpenRigAttachedSchema>;
 export type OpenRigGateSetup = z.infer<typeof OpenRigGateSetupSchema>;
 export type OpenRigGateSetupDone = z.infer<typeof OpenRigGateSetupDoneSchema>;
