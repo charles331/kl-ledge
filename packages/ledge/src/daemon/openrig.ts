@@ -293,10 +293,10 @@ export interface OpenRig {
   launch(l: RigLaunch): Promise<LaunchResult>;
   /** Brings a running rig's roles to `seats` (role -> count): copies of each role's first seat added, the last copies removed,
    *  the spec's links ensured where this OpenRig can, then a snapshot so a restart keeps the new size. `noRemove`: refused
-   *  (`remove_unconfirmed`) before anything runs when the plan removes a seat; `noPaths`: `commands` without the PC's paths.
+   *  (`remove_unconfirmed`) before anything runs when the plan removes a seat; `remove`, `add`: refused (`changed`) likewise when it does not remove or add exactly those; `noPaths`: `commands` without the PC's paths.
    *  The open tasks of a removed seat go to `fallback`, else to a live seat (`fallbackOf`); with none, refused (`no_fallback`) before anything runs, as by an
    *  OpenRig that cannot move them (`openrig_too_old`). `rerouted`: the tasks that moved, each receiving seat being told once. */
-  reseat(rig: string, seats: Record<string, number>, delegation?: 'pairs' | 'all', opts?: { noRemove?: boolean; noPaths?: boolean; fallback?: string }): Promise<ReseatResult>;
+  reseat(rig: string, seats: Record<string, number>, delegation?: 'pairs' | 'all', opts?: ReseatOptions): Promise<ReseatResult>;
   /** The machine's roles (agent specs), read-only. */
   roles(): Promise<RolesResult>;
   /** One role by library id: from its spec and from each seat that runs it. */
@@ -336,6 +336,8 @@ export interface RolesResult { roles: RoleSummary[]; openrigVersion?: string; er
 export interface RoleResult { role?: RoleDetail; error?: string }
 export interface DuplicateResult { ok: boolean; roleId?: string; path?: string; error?: string }
 export interface RoleFileResult { content?: string; size?: number; truncated?: boolean; error?: string }
+/** What may go with a change of seats (`OpenRigSeatsSchema`). */
+export interface ReseatOptions { noRemove?: boolean; remove?: string[]; add?: string[]; noPaths?: boolean; fallback?: string }
 export interface ReseatResult { ok: boolean; commands: string[]; added: string[]; removed: string[]; rerouted?: { to: string; qitems: string[] }[]; output?: string; error?: string; links?: number; linksUnsupported?: boolean }
 
 const realRoleIo = {
@@ -938,13 +940,18 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     void speak(['send', '--', to, text], TELL_MS).then(r => { if (r.code !== 0) log(`openrig: ${to} could not be told: ${failure(r)}`); }, () => undefined);
   }
 
-  async function reseat(rigName: string, seats: Record<string, number>, delegation: 'pairs' | 'all' = 'pairs', opts: { noRemove?: boolean; noPaths?: boolean; fallback?: string } = {}): Promise<ReseatResult> {
+  async function reseat(rigName: string, seats: Record<string, number>, delegation: 'pairs' | 'all' = 'pairs', opts: ReseatOptions = {}): Promise<ReseatResult> {
     const none = { added: [] as string[], removed: [] as string[] };
     const st = await state(true);
+    // Not read while another change runs: the plan would be made on a team that is no longer so when its turn comes.
+    if (acting) return { ok: false, commands: [], ...none, error: 'busy' };
     const rig = st.rigs.find(r => r.name === rigName);
     if (!rig || (rig.status !== 'running' && rig.status !== 'partial' && rig.running === 0)) return { ok: false, commands: [], ...none, error: 'rig_not_running' };
     const plan = seatPlan(rig.nodes, seats);
     if (plan.add.length === 0 && plan.remove.length === 0) return { ok: true, commands: [], ...none };
+    const other = (shown: string[] | undefined, planned: string[]) => shown !== undefined && [...new Set(shown)].sort().join(' ') !== [...planned].sort().join(' ');
+    // Before « nothing to do »: another window may have done it, and the caller did not see that.
+    if (!(opts.noRemove && plan.remove.length > 0) && (other(opts.remove, plan.remove) || other(opts.add, plan.add.map(a => `${a.pod}.${a.id}`)))) return { ok: false, commands: [], ...none, error: 'changed' };
     // Checked on this plan, the one that runs: a seat added meanwhile is not removed without the caller's confirmation.
     if (opts.noRemove && plan.remove.length > 0) return { ok: false, commands: [], ...none, error: 'remove_unconfirmed' };
     const takers = plan.remove.map(id => ({ id, to: fallbackOf(st, rig, id, plan.remove, opts.fallback) }));

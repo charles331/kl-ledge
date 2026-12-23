@@ -1956,7 +1956,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return;
       }
       case 'openrig.seats': {
-        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true, ...(msg.fallback !== undefined ? { fallback: msg.fallback } : {}) });
+        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true, ...(msg.remove ? { remove: msg.remove } : {}), ...(msg.add ? { add: msg.add } : {}), ...(msg.fallback !== undefined ? { fallback: msg.fallback } : {}) });
         reply({ type: 'openrig.reseated', requestId: msg.requestId, ...done });
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });
         return;

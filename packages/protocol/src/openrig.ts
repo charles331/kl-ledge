@@ -455,9 +455,13 @@ export const OpenRigSeatsSchema = z.object({
   noRemove: z.literal(true).optional(),
   /** The running seat that takes the open tasks of the removed ones (#164). Without it the daemon picks one: the coordinator first. */
   fallback: RigSeatNameSchema.optional(),
+  /** The very seats the person was shown leaving and coming (`pod.member`), an empty list for none (#164): refused as `changed`, before
+   *  anything runs, when the plan, computed on the rig as read then, holds others. An older daemon ignores both; one that has
+   *  `openrigSpecs` never does. */
+  remove: z.array(z.string().min(1).max(201)).max(200).optional(), add: z.array(z.string().min(1).max(201)).max(200).optional(),
   /** The answer's `commands` without the PC's paths, as `openrig.act`'s. */ noPaths: z.literal(true).optional()
 });
-/** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `rig_root_unknown` (its
+/** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `changed` (the plan is not `remove` and `add`: nothing ran), `rig_root_unknown` (its
  *  agents cannot be found to copy a seat), `no_fallback` (no running seat, or not the one named, can take the removed ones' tasks: nothing ran), `openrig_too_old` (it cannot move them: nothing ran), `busy`, the fleet's `offline` / `outdated`, or what `rig` said. */
 export const OpenRigReseatedSchema = z.object({
   type: z.literal('openrig.reseated'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),

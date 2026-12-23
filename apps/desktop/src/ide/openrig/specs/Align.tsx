@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
-import { COORDINATOR_SEAT, type RigSeat, type Session, type SpecEntry } from '@ledge/protocol';
+import { COORDINATOR_SEAT, seatPlan, type RigSeat, type Session, type SpecEntry } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import { isWorking, sessionOfSeat } from '../../../openrig/model';
@@ -79,7 +79,10 @@ export function Align(p: AlignProps): JSX.Element | null {
     const ended: string[] = [...done];
     const stop = (error: string | undefined, more = '') => {
       const n = ended.length - done.length, text = [n > 0 ? k.partly(n) : '', say(error), more].filter(Boolean).join(' ');
-      if (n > 0 || more) onChanged();
+      // Nothing was done: the screen behind reads the team again and shows its differences as they are now, not the ones of this window.
+      const changed = error === 'changed' || error === 'remove_unconfirmed';
+      if (n > 0 || more || changed) onChanged();
+      if (changed && alive.current) setOver(true);
       if (!alive.current) { p.notify(text); return; }
       setBusy(false); setDone(ended); setFailed(text);
     };
@@ -93,8 +96,9 @@ export function Align(p: AlignProps): JSX.Element | null {
     let moved = '';
     if (leaving.length + joining.length > 0) {
       const team = teamNow(), counts = team ? countsFor(team, opened, leaving, joining) : null;
-      if (!counts) return stop('changed');
-      const r = await askReseat(client, machine, p.rig, counts, leaving.length ? to : undefined);
+      if (!team || !counts) return stop('changed');
+      const plan = seatPlan(team.nodes, counts);
+      const r = await askReseat(client, machine, p.rig, counts, { remove: plan.remove, add: plan.add.map(a => `${a.pod}.${a.id}`) }, leaving.length ? to : undefined);
       moved = (r.rerouted ?? []).filter(x => x.qitems.length).map(x => k.rerouted(x.qitems.length, seatName({ session: x.to }))).join(' ');
       if (!r.ok || (joining.length && !r.added.length)) {
         const begun = mayHaveStarted(r);

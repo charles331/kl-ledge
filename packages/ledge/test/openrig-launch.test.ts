@@ -272,6 +272,18 @@ describe('removing a seat', () => {
   it('is refused, before anything runs, when no seat lives to take them', async () => {
     const b = bench({ rigs, nodes: team.map(n => ({ ...n, status: n.id === 'dev.build-2' ? 'running' : 'detached' })) });
     expect(await b.rig.reseat('team', { 'dev.build': 1, 'dev.qa': 2 })).toEqual({ ok: false, commands: [], added: [], removed: [], error: 'no_fallback' });
+  it('is refused, before anything runs, when it would remove or add other seats than the ones shown', async () => {
+    const b = bench({ rigs, nodes: team }), changed = { ok: false, commands: [], added: [], removed: [], error: 'changed' };
+    const reseat = (seats: Record<string, number>, opts: { remove?: string[]; add?: string[]; noRemove?: boolean }) => b.rig.reseat('team', seats, 'pairs', opts);
+    // `build-2` came while the window was open; a seat shown is gone; another one would leave in its place.
+    for (const remove of [[], ['dev.build-3', 'dev.build-2'], ['dev.build-3']]) expect(await reseat({ 'dev.build': 1 }, { remove })).toEqual(changed);
+    // Another window has added it already.
+    expect(await reseat({ 'dev.build': 2 }, { add: ['dev.build-2'] })).toEqual(changed);
+    expect(await reseat({ 'dev.build': 3 }, { remove: [], add: ['dev.build-2'] })).toEqual(changed);
+    expect(await reseat({ 'dev.build': 1 }, { noRemove: true, remove: [] })).toEqual({ ...changed, error: 'remove_unconfirmed' });
+    expect(b.calls.some(c => ['add', 'remove', 'edge', 'snapshot', 'send'].includes(c[0]!))).toBe(false);
+    expect(await reseat({ 'dev.build': 1 }, { remove: ['dev.build-2'], add: [] })).toMatchObject({ ok: true, removed: ['dev.build-2'] });
+  });
     expect(b.calls.some(c => ['add', 'remove', 'snapshot'].includes(c[0]!) && c[1] !== '--help')).toBe(false);
   });
   it('chooses for each removed seat, nearest to it', async () => {

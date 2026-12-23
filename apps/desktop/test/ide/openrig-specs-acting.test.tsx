@@ -32,7 +32,7 @@ const launch = { spec: 'dev', name: 'dev', cwd: '/w' }, id = '0123456789abcdef';
 type Bench = ReturnType<typeof setup>;
 const gestures: [string, string, (b: Bench) => Promise<{ ok: boolean; error?: string }>][] = [
   ['a launch', 'openrig.launch', b => askLaunch(b.client, 'server', launch)],
-  ['seats', 'openrig.seats', b => askReseat(b.client, 'server', 'dev', { 'dev.back': 2 })],
+  ['seats', 'openrig.seats', b => askReseat(b.client, 'server', 'dev', { 'dev.back': 2 }, { remove: [], add: ['dev.back-2'] })],
   ['an action', 'openrig.act', b => b.act('rig.resumeTeam')],
   ['a role’s copy', 'openrig.role.duplicate', b => askRoleCopy(b.client, 'server', id, 'copy')],
   ['a spec’s copy', 'openrig.specDuplicate', b => duplicateOpenRigSpec(b.client, 'server', id, 'copy')],

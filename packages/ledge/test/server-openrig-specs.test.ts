@@ -109,8 +109,9 @@ it('#164 a launch keeps its spec id, a change of seats the seat that takes the t
   asker.send({ type: 'openrig.launch', requestId: 'l', launch });
   asker.send({ type: 'openrig.seats', requestId: 's', rig: 'team', seats: { 'dev.build': 1 }, fallback: 'dev-qa@team' });
   asker.send({ type: 'openrig.seats', requestId: 't', rig: 'team', seats: { 'dev.build': 1 } });
-  await until(() => asker.got.filter(m => m.type === 'openrig.reseated').length === 2);
-  expect(asked).toEqual([launch, { noRemove: false, noPaths: false, fallback: 'dev-qa@team' }, { noRemove: false, noPaths: false }]);
+  asker.send({ type: 'openrig.seats', requestId: 'u', rig: 'team', seats: { 'dev.build': 1 }, remove: ['dev.build-2'], add: [] });
+  await until(() => asker.got.filter(m => m.type === 'openrig.reseated').length === 3);
+  expect(asked).toEqual([launch, { noRemove: false, noPaths: false, fallback: 'dev-qa@team' }, { noRemove: false, noPaths: false }, { noRemove: false, noPaths: false, remove: ['dev.build-2'], add: [] }]);
   expect(asker.got).toContainEqual(expect.objectContaining({ type: 'openrig.launched', error: 'rig_exists_stopped' }));
   expect(asker.got).toContainEqual(expect.objectContaining({ type: 'openrig.reseated', requestId: 's', error: 'no_fallback' }));
 });

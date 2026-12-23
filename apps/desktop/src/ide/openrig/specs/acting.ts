@@ -111,13 +111,14 @@ type RoleCopied = Pick<OpenRigRoleDuplicated, 'ok' | 'path' | 'error'>;
 export const askRoleCopy = (client: DaemonClient, machine: string, role: string, name: string): Promise<RoleCopied> =>
   ending<RoleCopied>(client, machine, () => duplicateRole(client, machine, role, name), ROLE_WAIT_MS, error => ({ ok: false, error }));
 
-/** Brings a team's roles to `seats`; the open tasks of those that leave go to `fallback`. */
-export function askReseat(client: DaemonClient, machine: string, rig: string, seats: Record<string, number>, fallback?: string): Promise<OpenRigReseated> {
+/** Brings a team's roles to `seats`, which removes and adds exactly the seats of `shown`: the machine refuses anything else (`changed`, or
+ *  `remove_unconfirmed` when none was to leave), the state here may be some seconds old. The open tasks of those that leave go to `fallback`. */
+export function askReseat(client: DaemonClient, machine: string, rig: string, seats: Record<string, number>, shown: { remove: string[]; add: string[] }, fallback?: string): Promise<OpenRigReseated> {
   const requestId = `openrig-align-${++next}`;
   let off = () => {};
   const ask = () => new Promise<OpenRigReseated>(resolve => {
     off = client.onMessage(m => { if (m.type === 'openrig.reseated' && m.requestId === requestId) resolve(m); });
-    client.send({ type: 'openrig.seats', requestId, machineId: machine, rig, seats, ...(fallback ? { fallback } : {}) });
+    client.send({ type: 'openrig.seats', requestId, machineId: machine, rig, seats, ...shown, ...(shown.remove.length ? {} : { noRemove: true as const }), ...(fallback ? { fallback } : {}) });
   });
   return ending<OpenRigReseated>(client, machine, ask, RESEAT_WAIT_MS, error => ({ type: 'openrig.reseated', requestId, ok: false, commands: [], added: [], removed: [], error })).finally(() => off());
 }

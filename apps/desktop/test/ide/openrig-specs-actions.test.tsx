@@ -244,6 +244,26 @@ describe('aligner', () => {
   it('a seat is never added twice: after a failure that may have come half way, the window sends nothing more', async () => {
     for (const end of ['edge add failed', null]) {
       const x = mount({ gaps: [BACK2, LEAD2] });
+  it('says to the machine which seats it showed leaving and coming: any other change is refused, and the differences read again', async () => {
+    for (const error of ['changed', 'remove_unconfirmed']) {
+      const x = mount({ gaps: [BACK2], state: state([rig()]) });
+      await press('Aligner…');
+      fireEvent.click(box(/^back-2 rejoint/));
+      await press('Aligner 1 écart');
+      expect(x.of('openrig.seats')[0]).toMatchObject({ seats: { 'dev.back': 2 }, noRemove: true, remove: [], add: ['dev.back-2'] });
+      await x.reseated({ ok: false, error });
+      expect(within(dlg()).getByRole('alert')).toHaveTextContent(/^L’équipe a changé entre-temps\. Ferme cette fenêtre et regarde à nouveau ses écarts\.$/);
+      expect(x.onChanged).toHaveBeenCalledOnce();
+      expect(button('Aligner 1 écart')).toBeDisabled();
+      cleanup();
+    }
+    const x = mount({ gaps: [EXTRA], state: state([TWO, COORD]) });
+    await press('Aligner…');
+    fireEvent.click(box(/^dev.back-2/));
+    await press(/^Aligner 1/);
+    expect(x.of('openrig.seats')[0]).toMatchObject({ seats: { 'dev.back': 1 }, remove: ['dev.back-2'], add: [] });
+    expect(x.of('openrig.seats')[0]).not.toHaveProperty('noRemove');
+  });
       await press('Aligner…');
       fireEvent.click(box(/^back-2 rejoint/));
       fireEvent.click(box(/^lead-2 rejoint/));

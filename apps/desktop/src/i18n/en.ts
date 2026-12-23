@@ -1800,7 +1800,7 @@ export const en: Messages = {
           reopen: 'Part of it may be done: close this window and look at the differences again.',
           errors: {
             no_fallback: 'No running seat can take over the open tasks: nothing was removed.', openrig_too_old: 'This OpenRig can’t move tasks from one seat to another: update it to remove a seat.',
-            changed: 'The team has changed meanwhile. Close this window and look at its differences again.', uncertain: 'The answer didn’t arrive: look at the team before trying again.', not_added: 'OpenRig added no seat.'
+            changed: 'The team has changed meanwhile. Close this window and look at its differences again.', remove_unconfirmed: 'The team has changed meanwhile. Close this window and look at its differences again.', uncertain: 'The answer didn’t arrive: look at the team before trying again.', not_added: 'OpenRig added no seat.'
           }
         },
         copy: {
