@@ -1916,6 +1916,7 @@ export const fr = {
         libraryFailed: 'Ledge n’a pas pu lire toute la bibliothèque d’OpenRig : il peut en manquer ici.',
         /** Text and code alternating (odd parts are code). */
         noRepo: ['Aucun ', 'openrig/*.yaml', ' dans les dossiers de tes projets.'] as readonly string[], searchOff: 'Ledge ne cherche pas dans les dossiers de tes projets.',
+        noTeamSpec: (rig: string) => `Ledge n’a pas trouvé la spec de ${rig} dans cette liste.`,
         emptyTitle: 'Aucune spec sur cette machine', nothingTitle: 'Aucune spec à montrer pour l’instant', emptyText: 'Une spec dit quels agents forment une équipe. Elle apparaît ici dès qu’un fichier existe.',
         offlineText: 'Les specs affichées datent de la dernière lecture.', offlineUnread: 'Ses specs reviennent avec la connexion.',
         failedTitle: (machine: string) => `Ledge n’a pas pu lire les specs de ${machine}.`, outdatedText: 'pour montrer les specs. Mets-le à jour pour les voir.',
@@ -2127,7 +2128,7 @@ export const fr = {
         tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
         stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
         outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
-        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', launch: 'Lancer un rig…',
+        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', viewSpecs: 'Voir les specs', launch: 'Lancer un rig…',
         close: 'Fermer le panneau',
         /** An agent's panel (`equipes`, `permission`, `kernel`). */
         waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
@@ -2148,7 +2149,7 @@ export const fr = {
         arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
         /** A team's panel (`rig`). */
         spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
-        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
+        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', viewSpec: 'Voir la spec', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
         /** The person's panel. */
         youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',
         /** What one can do to an agent, said before (`topo-ecrire`, `capture`, `modele`, `neuf`, `arreter`) and after. */

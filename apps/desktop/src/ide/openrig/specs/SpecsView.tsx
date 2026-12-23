@@ -9,7 +9,7 @@ import { tilde } from '../../../openrig/roles/model';
 import { forgetRoleFiles } from '../../../openrig/roles/bits';
 import type { RoleDirt, RolePart } from '../../../openrig/roles/RoleDetailView';
 import { RolesView } from '../../../openrig/roles/RolesView';
-import type { NavAction } from '../../../nav/state';
+import type { NavAction, TeamRef } from '../../../nav/state';
 import { openUrl } from '../../../tauri/bridge';
 import { cls } from '../../../shell/cls';
 import { Dialog } from '../infra/dialogs';
@@ -40,6 +40,7 @@ export interface SpecsViewProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string; view: OpenRigView; prefs: DaemonPrefs; sessions: readonly Session[];
   /** The machine's roles: « Rôles », the agents' pages, and what a member's card says of its role. */ roles?: RolesData;
   /** A role to open, seen from a seat (`rig/logicalId`) when there is one: a link to it from elsewhere. */ link?: { role: string; seat?: string };
+  /** The team whose spec to show: a link to it from « Topologie ». */ team?: TeamRef;
   /** The link was followed: whoever gave it forgets it, so that the same one works again. */ onLinked?(): void;
   /** Where an older Ledge's roles send to. */ dispatch?(action: NavAction): void;
   slots?: SpecSlots;
@@ -53,7 +54,7 @@ interface OpenRole { machine: string; from: 'agent' | 'roles'; entry: SpecEntry;
 
 /** « Spécifications » (#164; docs/mockups/ledge-openrig-screens-complete.html `spec`): the machine's team specs, and what one holds
  *  beside the team that runs from it. */
-export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, onLinked, dispatch, slots = {}, show }: SpecsViewProps): JSX.Element {
+export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, team: linkedTeam, onLinked, dispatch, slots = {}, show }: SpecsViewProps): JSX.Element {
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.specs;
   const shown = machines.find(m => m.id === machine), label = shown?.label ?? machine;
@@ -90,7 +91,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const dirt = useRef<RoleDirt | null>(null), [leaving, setLeaving] = useState<{ then(): void } | null>(null);
   const onDirt = useCallback((d: RoleDirt | null) => { dirt.current = d; }, []);
   const leave = (then: () => void) => { const go = () => { setOpen(null); then(); }; if (onRole && dirt.current) setLeaving({ then: go }); else go(); };
-  const pick = (next: string) => { setAwaited(null); if (next !== id || onRole) leave(() => setPicked({ machine, id: next })); };
+  const pick = (next: string) => { setAwaited(null); setMissing(null); if (next !== id || onRole) leave(() => setPicked({ machine, id: next })); };
   const showRole = (from: OpenRole['from'], of: RoleSummary, part?: RolePart, seat?: string) => { if (entry) setOpen({ machine, from, entry, role: of, ...(part ? { part } : {}), ...(seat ? { seat } : {}) }); };
 
   // A link opens its role once, when both the list and the roles are there.
@@ -105,6 +106,19 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
     leave(() => { setPicked({ machine, id: to.id }); setChosen({ at: `${machine} ${to.id}`, role: target.id }); setOpen({ machine, from: 'agent', entry: to, role: target, ...(seat ? { seat } : {}) }); });
     onLinked?.();
   }, [link, linked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A link to a team's spec likewise, when both the list and what OpenRig says of the team's file are there. An older Ledge has no list to
+  // look in, and its own bar says so.
+  const [missing, setMissing] = useState<{ machine: string; rig: string } | null>(null), sought = useRef<TeamRef | null>(null);
+  const teamKnown = error === 'outdated' || (list !== null && (view.state !== null || view.error !== undefined));
+  useEffect(() => {
+    if (!linkedTeam || !teamKnown || sought.current === linkedTeam) return;
+    sought.current = linkedTeam;
+    const spec = specOfRig(list?.specs ?? [], view.state, linkedTeam.rig, linkedTeam.id);
+    if (spec) leave(() => { setAwaited(null); setMissing(null); setPicked({ machine, id: spec.id }); setTab('composition'); });
+    else if (list) setMissing({ machine, rig: linkedTeam.rig });
+    onLinked?.();
+  }, [linkedTeam, teamKnown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The roles and their files are read once: again with the screen back on show, « Réessayer », OpenRig back, or an agent they do not
   // have (one just added).
@@ -170,6 +184,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   return frame(
     <>
       {bar}
+      {missing?.machine === machine && <div className="inf-bar" role="status"><span>{c.noTeamSpec(missing.rig)}</span></div>}
       <div className="spc">
         <SpecList list={{ ...list, specs: listed }} current={id} onPick={s => pick(s.id)} runs={s => !!teamOf(s, state)?.rig} installed={installed} action={slots.list} />
         {entry ? <section className="spc-pane spc-main" role="region" aria-label={entry.name}>{main(entry)}</section>

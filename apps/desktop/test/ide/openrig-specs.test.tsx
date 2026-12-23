@@ -66,19 +66,19 @@ const PERMS = [perm('pilot.lead', 'standard'), perm('dev.front', 'auto'), perm('
 const VALID: SpecCheck = { kind: 'validate', at: 2000, ok: true, stages: [], errors: [], warnings: [] };
 const SESSIONS = [['Dev back', 'dev-back'], ['Relecteur', 'review-codex']].map(([name, s]) => fakeSession(s!, { name: name!, machineId: 'local', rig: { seat: `${s}@ledge-dev`, name: 'ledge-dev' } }));
 
-type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots; show?: { id?: string; n: number } };
+type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots; show?: { id?: string; n: number }; team?: { rig: string; id?: string } };
 function mount(o: Opts = {}) {
-  const f = fake(), doing = vi.fn();
+  const f = fake(), doing = vi.fn(), onLinked = vi.fn();
   const machines = [{ id: 'local', label: 'Laptop', ready: true }, { id: 'pc', label: 'PC du bureau', ready: true }] as unknown as MachineState[];
   const tree = (p: Opts) => {
     const view = { state: p.state === undefined ? state() : p.state, pending: null, last: null, act: doing, refresh: vi.fn() } as unknown as OpenRigView;
     return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
-      <SpecsView client={f.client} machines={machines} machine={p.machine ?? 'local'} view={view} prefs={DAEMON_PREFS_DEFAULT} sessions={p.sessions ?? SESSIONS} {...(p.slots ? { slots: p.slots } : {})} {...(p.show ? { show: p.show } : {})} />
+      <SpecsView client={f.client} machines={machines} machine={p.machine ?? 'local'} view={view} prefs={DAEMON_PREFS_DEFAULT} sessions={p.sessions ?? SESSIONS} {...(p.slots ? { slots: p.slots } : {})} {...(p.show ? { show: p.show } : {})} {...(p.team ? { team: p.team } : {})} onLinked={onLinked} />
     </TabPlaceContext.Provider></LangProvider>;
   };
   let now = o;
   const r = render(tree(o));
-  return { f, doing, r, again: async (over: Opts) => { now = { ...now, ...over }; r.rerender(tree(now)); await settle(); } };
+  return { f, doing, onLinked, r, again: async (over: Opts) => { now = { ...now, ...over }; r.rerender(tree(now)); await settle(); } };
 }
 /** The list read, and the first spec opened with everything known of it. */
 async function opened(o: Opts = {}, d: SpecDetail = TEAM) {
@@ -97,6 +97,42 @@ const press = async (name: string) => { fireEvent.click(screen.getByRole('button
 const PLAN = JSON.stringify({ status: 'planned', stages: [{ stage: 'resolve_spec', status: 'ok' }, { stage: 'preflight', status: 'ok' }], errors: [], warnings: [] });
 const READY: Partial<OpenRigLaunched> = { check: { status: 'planned', errors: [], warnings: [] }, output: PLAN };
 const lines = () => within(panel()).getAllByRole('listitem').map(l => l.textContent);
+
+describe('a team’s spec, asked from Topologie', () => {
+  const STORY = ALL[1]!, title = () => document.querySelector('.spc-main h3')!.textContent;
+  const two = state({ rigs: [rig(), rig({ id: 'r2', name: 'export', specPath: STORY.path })] });
+  it('opens once the list is read, tells it once, and leaves the choice after that', async () => {
+    const x = mount({ state: two, team: { rig: 'export', id: 'r2' } });
+    expect(x.onLinked).not.toHaveBeenCalled();
+    await x.f.list({ list: list() });
+    expect(title()).toBe('story-development'); expect(x.onLinked).toHaveBeenCalledTimes(1);
+    await pick('bugfix');
+    expect(title()).toBe('bugfix'); expect(x.onLinked).toHaveBeenCalledTimes(1);
+    // The same button, pressed again.
+    await x.again({ team: { rig: 'export', id: 'r2' } });
+    expect(title()).toBe('story-development'); expect(x.onLinked).toHaveBeenCalledTimes(2);
+  });
+  it('waits for OpenRig to say which file the team comes from', async () => {
+    const x = mount({ state: null, team: { rig: 'bugfix' } });
+    await x.f.list({ list: list() });
+    expect(x.onLinked).not.toHaveBeenCalled();
+    await x.again({ state: state({ rigs: [rig({ name: 'bugfix', specPath: STORY.path })] }) });
+    expect(title()).toBe('story-development');
+  });
+  it('a spec that is not in the list is said, until another one is picked', async () => {
+    const x = mount({ state: state({ rigs: [rig({ specPath: '/elsewhere/rig.yaml' })] }), team: { rig: 'ledge-dev', id: 'r' } });
+    await x.f.list({ list: list() });
+    expect(screen.getByText('Ledge n’a pas trouvé la spec de ledge-dev dans cette liste.')).toBeInTheDocument();
+    expect(x.onLinked).toHaveBeenCalledTimes(1);
+    await pick('bugfix');
+    expect(screen.queryByText(/n’a pas trouvé la spec/)).toBeNull();
+  });
+  it('an older Ledge, which has no list, forgets it', async () => {
+    const x = mount({ team: { rig: 'ledge-dev' } });
+    await x.f.list({ error: 'outdated' });
+    expect(x.onLinked).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the list', () => {
   it('groups the specs in the mockup’s order, with what each one is', async () => {

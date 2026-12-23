@@ -1141,7 +1141,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const o = place.kind === 'openrig' && (place.machine ?? 'local') === tab.ref ? place : null;
         // Another tab has the focus: this one, perhaps beside it, stays on the section it was left on. A link to a role is followed once, never again from there.
         const at = o ?? lastOpenRig.current.get(tab.ref);
-        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={at?.section ?? 'missions'} role={o?.role} seat={o?.seat} card={o?.card} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} projects={projects} notify={tell} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
+        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={at?.section ?? 'missions'} role={o?.role} seat={o?.seat} card={o?.card} team={o?.team} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} projects={projects} notify={tell} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
       }
       if (tab.kind === 'rig') {
         const r = parseRigRef(tab.ref);

@@ -231,6 +231,8 @@ describe('roles', () => {
     expect(specOfRig([here, other], state(rig([], { specPath: other.path })), 'ledge-dev')).toBe(other);
     expect(specOfRig([here], state(rig([], { specPath: '/x/rig.yaml' })), 'ledge-dev')).toBeUndefined();
     expect(specOfRig([here], state(rig([], { specPath: '/x/rig.yaml', status: 'stopped', running: 0, lifecycleState: 'stopped' })), 'ledge-dev')).toBeUndefined();
+    // Of two rigs of one name, the one whose id is given.
+    expect(specOfRig([here, other], state(rig([], { id: 'a', specPath: here.path }), rig([], { id: 'b', specPath: other.path })), 'ledge-dev', 'b')).toBe(other);
     // Its file is not known: the only spec of its name, and none of two.
     expect(specOfRig([here], null, 'ledge-dev')).toBe(here);
     expect(specOfRig([here, other], state(rig([])), 'ledge-dev')).toBeUndefined();

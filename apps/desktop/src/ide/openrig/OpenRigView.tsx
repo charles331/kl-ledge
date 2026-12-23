@@ -4,7 +4,7 @@ import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, Projects, ServerMessage, Session } from '@ledge/protocol';
 import { useI18n } from '../../i18n/lang';
-import { type NavAction, type OpenRigSection } from '../../nav/state';
+import { type NavAction, type OpenRigSection, type TeamRef } from '../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../openrig/install';
 import { coordinatorOffered, isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
@@ -24,7 +24,7 @@ import '../../styles/ide-openrig.css';
 /** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): the section's body at full width; its menu is the sidebar's
  *  OpenRig view (#194, OpenRigRail). */
 export interface OpenRigViewProps {
-  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined;
+  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined; /** Spécifications: the team whose spec to show. */ team?: TeamRef | undefined;
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[]; projects: Projects | null;
   /** A toast; `settings`: with the button that opens the editor's setting. */ notify(text: string, settings?: boolean): void;
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
@@ -47,7 +47,7 @@ const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string,
   client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
 });
 
-export function OpenRigView({ client, machines, machine, section, role, seat, card, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
+export function OpenRigView({ client, machines, machine, section, role, seat, card, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -123,7 +123,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
         {section === 'infrastructure'
           ? <Infrastructure client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />
           : section === 'specs'
-          ? <SpecsView client={client} machines={machines} machine={machine} view={view} prefs={prefs} sessions={sessions} roles={roles} {...(role !== undefined ? { link: { role, ...(seat !== undefined ? { seat } : {}) } } : {})}
+          ? <SpecsView client={client} machines={machines} machine={machine} view={view} prefs={prefs} sessions={sessions} roles={roles} {...(role !== undefined ? { link: { role, ...(seat !== undefined ? { seat } : {}) } } : {})} {...(team !== undefined ? { team } : {})}
               onLinked={() => dispatch({ type: 'openrig', machine, section: 'specs', role: null })} dispatch={onMachine} slots={specs.slots} show={show} />
           : section === 'topology'
           ? <Topology client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} dispatch={dispatch} onTab={onTab} onLaunch={onLaunch} />

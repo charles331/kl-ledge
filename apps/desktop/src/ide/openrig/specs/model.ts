@@ -111,9 +111,9 @@ export function teamOf(entry: SpecEntry, state: OpenRigState | null): Team | nul
   return named.specPath === undefined ? { rig: named, known: false } : { rig: null, other: named };
 }
 
-/** The spec a team comes from; else, when its file is not known, the only spec of its name. Never a namesake from another file. */
-export function specOfRig(specs: readonly SpecEntry[], state: OpenRigState | null, name: string): SpecEntry | undefined {
-  const rig = state?.rigs.find(r => r.name === name), teams = specs.filter(s => s.group !== 'agent');
+/** The spec a team comes from (`id`: its rig's, when two have its name); else, when its file is not known, the only spec of its name. Never a namesake from another file. */
+export function specOfRig(specs: readonly SpecEntry[], state: OpenRigState | null, name: string, id?: string): SpecEntry | undefined {
+  const rig = state?.rigs.find(r => (id === undefined ? r.name === name : r.id === id)), teams = specs.filter(s => s.group !== 'agent');
   if (rig?.specPath !== undefined || rig?.origin !== undefined) return teams.find(s => s.path === rig.origin) ?? teams.find(s => s.path === rig.specPath);
   const named = teams.filter(s => s.name === name);
   return named.length === 1 ? named[0] : undefined;

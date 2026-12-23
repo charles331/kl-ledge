@@ -147,6 +147,14 @@ describe('the OpenRig page sections travel in the navigation', () => {
     expect(place).not.toHaveProperty('seat');
   });
 
+  it('opens Spécifications on a team’s spec once, and no role left from before with it', () => {
+    const role = navReducer(s0, { type: 'openrig', machine: 'local', role: 'u1' });
+    const at = navReducer(role, { type: 'openrig', machine: 'local', section: 'specs', team: { rig: 'ledge-dev', id: 'r1' } });
+    expect(at.place).toMatchObject({ section: 'specs', team: { rig: 'ledge-dev', id: 'r1' } });
+    expect(at.place).not.toHaveProperty('role');
+    expect(navReducer(at, { type: 'openrig', section: 'specs' }).place).not.toHaveProperty('team');
+    expect(navReducer(role, { type: 'openrig', section: 'topology', team: { rig: 'ledge-dev' } }).place).not.toHaveProperty('team');
+  });
   it('opens Missions on a card once: the next navigation does not name it again', () => {
     const t0 = navReducer(s0, { type: 'openrig', machine: 'local', section: 'missions', card: 'q1' });
     expect(t0.place).toMatchObject({ section: 'missions', card: 'q1' });
