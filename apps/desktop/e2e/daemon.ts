@@ -71,7 +71,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
-    archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved' } };
+    archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved'; /** What the delay is counted from (now by default). */ now?: number } };
   /** Windows without WSL (docs/mockups/ledge-windows-native.md §4): what `agents.status` answers, and how an `agents.install`
    *  ends (`hold`: never, the install still running); a successful one marks the agent found. Give `daemon.agents` too. */
   agents?: { status: AgentStatus[]; install?: (tool: InstallableTool) => 'hold' | { ok: boolean; code: number | null; output?: string; version?: string } };
@@ -189,7 +189,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
         const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
         const arch = b.archive;
         const ended = () => [...(b.board.cards as BoardCard[]).filter(c => c.column === 'delivered'), ...(arch?.cards ?? [])].sort((x, y) => Date.parse(y.since) - Date.parse(x.since));
-        const young = (c: BoardCard) => Date.now() - Date.parse(c.since) < archiveAfterMs;
+        const young = (c: BoardCard) => (arch?.now ?? Date.now()) - Date.parse(c.since) < archiveAfterMs;
         const boardNow = () => (arch
           ? { ...b.board, archiveAfterMs, missions: [...b.board.missions, ...(arch.missions ?? [])], cards: [...(b.board.cards as BoardCard[]).filter(c => c.column !== 'delivered'), ...ended().filter(young)] }
           : b.board);

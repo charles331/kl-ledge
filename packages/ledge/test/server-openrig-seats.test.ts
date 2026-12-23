@@ -11,6 +11,7 @@ import { Store } from '../src/daemon/store.js';
 import type { Tmux } from '../src/tmux.js';
 import { authHeaders, until } from './helpers.js';
 import { flush, setup, stopAll } from './helpers/gateway.js';
+import { linuxOnly } from './platform.js';
 
 const tmux: Tmux = {
   async newSession() {}, async sendText() {}, async sendKeys() {}, async capture() { return ''; }, async hasSession() { return false; }, async listSessions() { return []; },
@@ -58,7 +59,7 @@ describe('#164 the daemon takes the gestures on a seat', () => {
     expect(answers(asker.got)).toEqual([{ type: 'openrig.seatAnswer', requestId: 's2', answer: { ok: false, reason: 'failed' } }]);
   });
 
-  it('runs `rig` on this machine, whatever host the person selected for the command line', async () => {
+  linuxOnly('shebang')('runs `rig` on this machine, whatever host the person selected for the command line', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ledge-rig-')), said = join(dir, 'said');
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'bin', 'rig'), `#!/bin/sh\nprintf '%s' "$OPENRIG_HOST_SELECTED" > '${said}'\necho '{"content":"a screen"}'\n`);

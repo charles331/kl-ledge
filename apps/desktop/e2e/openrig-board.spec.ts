@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { OpenRigState } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
-import { BOARD, BOARD_ASKS, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS } from './openrig-fixtures';
+import { BOARD, BOARD_ASKS, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS, ARCHIVE_NOW } from './openrig-fixtures';
 
 // #162: the OpenRig page's Missions section (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2)
 // against the fake daemon: the board, a card's drawer, the reply modes, the unblock gestures, the new request and the gate card.
@@ -32,7 +32,7 @@ async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters
     projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
     asks: { channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
     board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS },
-      ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
+      ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, now: ARCHIVE_NOW, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();

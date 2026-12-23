@@ -7,6 +7,7 @@ import { OpenRigMapSchema, type BoardDenied, type OpenRigMap, type OpenRigState 
 import { createMap, type MapRead } from '../src/daemon/openrigMap.js';
 import type { RigHttp } from '../src/daemon/openrigHuman.js';
 import { BACK, fakeRig, FRONT, LEAD, node, NOW, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
+import { isWindows } from './platform.js';
 
 const PERSON = 'ledge@external';
 const STOPPED: OpenRigState = { ...RUNNING, daemon: { state: 'stopped' }, rigs: [] };
@@ -209,7 +210,7 @@ describe('#164 the last map', () => {
     const live = await read(s);
     expect(live.stale).toBeUndefined();
     await s.service.settled();
-    expect(statSync(s.path).mode & 0o777).toBe(0o600);
+    if (!isWindows) expect(statSync(s.path).mode & 0o777).toBe(0o600);
     s.at.state = STOPPED; s.at.now = NOW + 60_000;
     expect(await read(s)).toEqual({ ...live, stale: true });
     s.at.state = { ...STOPPED, daemon: { state: 'stale' } };
