@@ -4,6 +4,27 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.85.0 - 2026-12-23
+
+### Nouveautés
+
+- **OpenRig › Topologie : tes équipes sur une carte.** Elle montre qui dirige qui (« Équipes ») ou les tâches en vol (« Flux »), et « Toi » rassemble ce que les équipes te demandent. Elle remplace « Rigs ».
+- **Un clic sur un agent, et tu agis** : le réveiller, lui écrire, voir son terminal, changer son modèle, le relancer à neuf ou l'arrêter. Avant un arrêt, tu vois les tâches qu'il tient et tu choisis à qui elles vont.
+- **OpenRig › Spécifications : les recettes de tes équipes.** Celles de tes dépôts, les tiennes, celles de Ledge et celles d'OpenRig, avec la composition, le YAML et ce que fait chaque rôle. Cette section remplace « Rôles ».
+- **Lance une équipe depuis sa spec**, avec un nom, un dossier et un modèle par rôle. Tu peux aussi dupliquer une spec pour l'adapter.
+- **Une équipe qui s'est écartée de sa spec le dit, et « Aligner… » la ramène.** Ledge montre d'abord qui rejoint, qui part et quel modèle change. Si l'équipe a changé entre-temps, il ne fait rien et te remontre les écarts.
+- **Mets OpenRig à jour depuis Ledge.** Un point ambre signale une nouvelle version. Ledge l'essaie à part, arrête OpenRig, sauvegarde ses données, installe et redémarre. Les agents restent ouverts pendant ce temps. Rien ne démarre sans ton accord.
+- **Si la nouvelle version ne démarre pas, tu choisis** : « Réessayer », ou revenir à l'ancienne version avec les données sauvegardées.
+- **« Sauvegardes… »**, dans OpenRig › Infrastructure, garde une copie des données d'OpenRig quand tu le demandes et avant chaque mise à jour. Ledge n'en supprime jamais une de lui-même.
+
+### Améliorations
+
+- Réglages › OpenRig gagne deux choix : l'annonce des mises à jour d'OpenRig, et la recherche des specs dans tes dépôts.
+
+### Corrections
+
+- **Une mission dont le travail a été délégué plusieurs fois de suite ne paraît plus « bloquée »** : Ledge suit la chaîne jusqu'à l'agent qui travaille vraiment.
+
 ## 0.84.0 - 2026-12-22
 
 ### Nouveautés
