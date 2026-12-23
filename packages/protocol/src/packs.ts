@@ -24,7 +24,9 @@ export const PackColorsSchema = z.object({ base: HexSchema, coral: HexSchema });
 /** A tool's mascot: `rest` in every state, `working` in its place while the agent works; `backdrop` behind that agent's thread and
  *  terminal, in place of the surfaces' image. */
 export const PackMascotSchema = z.object({ rest: PackFileSchema, working: PackFileSchema.optional(), backdrop: PackFileSchema.optional() });
-const mascot = PackMascotSchema.optional();
+export const PACK_FAMILY_MAX = 8;
+/** One mascot for all of a tool's agents, or a family: each agent keeps the same member of it, picked from its id. */
+const mascot = z.union([PackMascotSchema, z.array(PackMascotSchema).min(1).max(PACK_FAMILY_MAX)]).optional();
 const file = PackFileSchema.optional();
 export const PACK_PROPS_MAX = 8;
 /** The Atelier's scenery. `floor`: the ground under every table; `zone`: a project's place, `table`: its table (both stretch with the
@@ -44,7 +46,7 @@ export type PackManifest = z.infer<typeof PackManifestSchema>;
 
 /** The images a manifest names, each once. */
 export function packFiles(m: PackManifest): string[] {
-  const names = [...Object.values(m.mascots ?? {}).flatMap(x => (x ? [x.rest, x.working, x.backdrop] : [])), ...Object.values(m.surfaces ?? {}),
+  const names = [...Object.values(m.mascots ?? {}).flatMap(x => x ?? []).flatMap(x => [x.rest, x.working, x.backdrop]), ...Object.values(m.surfaces ?? {}),
     m.atelier?.floor, m.atelier?.zone, m.atelier?.table, ...(m.atelier?.props ?? [])];
   return [...new Set(names.filter((n): n is string => n !== undefined))];
 }

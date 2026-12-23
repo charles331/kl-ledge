@@ -20,6 +20,12 @@ describe('packs', () => {
     for (const atelier of [{ floor: '../map.jpg' }, { props: ['a.svg'] }, { props: Array(9).fill('a.png') }, { walls: 'no' }])
       expect(PackManifestSchema.safeParse({ ...manifest, atelier }).success, JSON.stringify(atelier)).toBe(false);
   });
+  it('takes a family of mascots, and names all of its images', () => {
+    const family = { ...manifest, surfaces: undefined, atelier: undefined, mascots: { codex: [{ rest: 'a.png' }, { rest: 'b.png', working: 'c.png', backdrop: 'a.png' }] } };
+    expect(packFiles(PackManifestSchema.parse(family))).toEqual(['a.png', 'b.png', 'c.png']);
+    for (const codex of [[], Array(9).fill({ rest: 'a.png' }), [{ working: 'a.png' }], [{ rest: '../a.png' }]])
+      expect(PackManifestSchema.safeParse({ ...manifest, mascots: { codex } }).success, JSON.stringify(codex)).toBe(false);
+  });
   it('names each image once', () => {
     expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'sea.jpg', 'wood.jpg', 'harbour.jpg', 'crate.png']);
     expect(packFiles({ ledgePack: 1, name: 'x' })).toEqual([]);
