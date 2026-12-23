@@ -21,7 +21,8 @@ const openBix = async (tui: Awaited<ReturnType<typeof startTui>>) => {
   await until(() => tui.frame().includes('Rien encore') || tui.frame().includes('Regarde'));
 };
 
-describe('ledge tui: images in a session reply', () => {
+// Each test starts a TUI and goes through several screens: on a loaded Windows runner that passes vitest's 5 s, while `until` still bounds each step.
+describe('ledge tui: images in a session reply', { timeout: 20_000 }, () => {
   it('Alt+V shows a chip, stores the image on the session, and ↵ sends the reply with its id alone', async () => {
     const tui = await startTui({ readImage: async () => pasted() });
     tui.daemon.thread('bix', []);

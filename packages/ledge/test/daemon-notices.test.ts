@@ -5,6 +5,8 @@ import { createAskWatch, createNoticeFeed, noticesOf } from '../src/daemon/notic
 import { boardPushPayload, createBoardWatch, EVENING_HOUR, told } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { createResultWatch, seeNews } from '../src/daemon/boardResults.js';
+import { readSeen } from '../src/daemon/boardSeen.js';
+import { until } from './helpers.js';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -325,7 +327,8 @@ describe('3A: createResultWatch, a delivered request said once', () => {
     seen = T(6);
     w.read([delivered('a'), delivered('b')], mine);
     expect(w.results()).toEqual([]);
-    await new Promise(r => setTimeout(r, 50));
+    // The file is written in the background: a loaded CI machine took longer than a fixed wait.
+    await until(() => readSeen(path).has('a'));
     const again = createResultWatch({ path, seen: () => undefined });
     again.read([delivered('a')], mine);
     expect(again.results()).toEqual([]);
