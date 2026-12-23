@@ -21,8 +21,5 @@
 .ide-rigs-conf .ide-rigs-go button.pri { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
 .ide-rigs-conf .ide-rigs-go button.pri:hover { background: var(--primary-hover); }
 
-/* Issue #1 (docs/mockups/ledge-background-work.html): a seat available with work in the background, a hollow blue circle; its rig
-   counts them, before its number of seats. */
+/* Issue #1 (docs/mockups/ledge-background-work.html): a seat available with work in the background, a hollow blue circle. */
 .ide-rigs-dot.d-bg { background: none; width: 9px; height: 9px; border: 1.5px solid var(--info); }
-.ide-rigs-bgn { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; color: var(--info); }
-.ide-rigs-bgn i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; }

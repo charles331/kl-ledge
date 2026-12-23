@@ -11,6 +11,17 @@
         "title": "Follow a request from start to finish",
         "text": "In OpenRig › Missions, a request is a single card, even with several agents. Open it to see who is working, answer the one waiting for you and read the report."
       }
+    },
+    {
+      "id": "openrig-topology",
+      "title": "Tes équipes sur une carte",
+      "text": "OpenRig › Topologie montre qui dirige qui et les tâches en vol. Un agent lâché ? Clique dessus et réveille-le. « Toi » rassemble ce que les équipes te demandent.",
+      "video": "openrig-topology.mp4",
+      "poster": "openrig-topology-poster.png",
+      "en": {
+        "title": "Your teams on one map",
+        "text": "OpenRig › Topology shows who leads whom and the tasks in flight. An agent stalled on its task? Click it and wake it. “You” gathers what the teams ask of you."
+      }
     }
   ]
 }

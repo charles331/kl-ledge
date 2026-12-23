@@ -1139,7 +1139,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       }
       if (tab.kind === 'openrig') {
         const o = place.kind === 'openrig' && (place.machine ?? 'local') === tab.ref ? place : null;
-        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={o?.section ?? 'missions'} role={o?.role} seat={o?.seat} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
+        // Another tab has the focus: this one, perhaps beside it, stays where it was left.
+        const at = o ?? lastOpenRig.current.get(tab.ref);
+        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={at?.section ?? 'missions'} role={at?.role} seat={at?.seat} card={o?.card} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
       }
       if (tab.kind === 'rig') {
         const r = parseRigRef(tab.ref);

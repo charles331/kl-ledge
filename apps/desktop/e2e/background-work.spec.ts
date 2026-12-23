@@ -6,7 +6,7 @@ import { ideReady } from './ide';
 
 // Issue #1 (docs/mockups/ledge-background-work.html): an available session with work in the background no longer looks at rest:
 // a ring on its logo, its subagents' counter in blue, its background command under the task, a count on its project. For OpenRig
-// (#194, docs/mockups/ledge-openrig-background-work.html): a count on the rig's card, a hollow blue circle on the seat's node.
+// (#194, docs/mockups/ledge-openrig-background-work.html): « En arrière-plan » on the seat of the map, a hollow blue circle on the seat's node.
 test.use({ viewport: { width: 1600, height: 1000 }, reducedMotion: 'reduce' });
 test.setTimeout(90_000);
 
@@ -48,7 +48,7 @@ async function boot(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en') {
 const row = (page: Page, name: string) => page.locator('.st-tree .st-agent').filter({ has: page.getByRole('button', { name: new RegExp(`^${name}`) }) }).first();
 
 for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['light', 'en']] as const) {
-  test(`background work (${theme}, ${lang}): « Projets », then OpenRig's rig card and topology`, async ({ page }) => {
+  test(`background work (${theme}, ${lang}): « Projets », then OpenRig's map and the rig's tab`, async ({ page }) => {
     const fr = lang === 'fr';
     await boot(page, theme, lang);
     await expect(row(page, 'Nova').locator('.st-bg-ring')).toBeVisible();
@@ -63,16 +63,13 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
     await page.screenshot({ path: `e2e/.results/background-work/projects-${theme}-${lang}.png` });
 
     await page.getByRole('navigation', { name: fr ? 'Barre d’activité' : 'Activity bar' }).getByRole('button', { name: fr ? 'Rigs OpenRig' : 'OpenRig rigs' }).click();
-    await page.getByRole('navigation', { name: fr ? 'Sections d’OpenRig' : 'OpenRig sections' }).getByRole('button', { name: /^Rigs/ }).click();
-    const card = page.locator('.ide-orp').getByRole('region', { name: 'Rigs' }).getByRole('article', { name: 'ledge-dev', exact: true });
-    // One seat of two available with work in the background: the count before « en marche », the rig's own dot unchanged.
-    const count = card.locator('.ide-orp-card-h .ide-rigs-bgn');
-    await expect(count).toHaveText('1');
-    await expect(count).toHaveAttribute('title', fr ? '1 en arrière-plan' : '1 in the background');
-    await expect(card.locator('.ide-orp-card-h > .ide-rigs-dot')).not.toHaveClass(/d-bg/);
-    await page.screenshot({ path: `e2e/.results/background-work/rig-card-${theme}-${lang}.png` });
+    await page.getByRole('navigation', { name: fr ? 'Sections d’OpenRig' : 'OpenRig sections' }).getByRole('button', { name: fr ? 'Topologie' : 'Topology' }).click();
+    const map = page.locator('.ide-orp').getByRole('region', { name: fr ? 'Topologie' : 'Topology' });
+    await expect(map.getByRole('button', { name: fr ? /^dev-front, En arrière-plan/ : /^dev-front, In the background/ })).toBeVisible();
+    await page.screenshot({ path: `e2e/.results/background-work/map-${theme}-${lang}.png` });
 
-    await card.getByRole('button', { name: 'ledge-dev', exact: true }).click();
+    await map.getByRole('button', { name: /^ledge-dev/ }).click();
+    await map.getByRole('button', { name: fr ? 'Ouvrir l’onglet Rig' : 'Open the Rig tab' }).click();
     const front = page.locator('.ide-rig .ide-rig-node').filter({ hasText: 'dev-front' });
     await expect(front.locator('.ide-rig-dot.d-bg')).toBeVisible();
     await expect(front).toHaveAttribute('title', fr ? 'Disponible · 2 sous-agents au travail' : 'Available · 2 subagents working');

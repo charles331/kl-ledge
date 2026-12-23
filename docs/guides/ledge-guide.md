@@ -187,7 +187,7 @@ Y renvoyer l'utilisateur pour retrouver une session, ou une session archivée.
 
 #### Rigs (`rigs`)
 
-Le menu d'OpenRig sur une machine : celle de l'onglet OpenRig au premier plan, sinon la dernière affichée ; on en change dans la page OpenRig, section « Infrastructure ». En tête, l'état d'OpenRig avec « Redémarrer » et « Arrêter », ou « Démarrer » quand il est arrêté ; un arrêt ou un redémarrage peut demander confirmation juste dessous. Puis les quatre sections de la page OpenRig, « Missions », « Rigs », « Rôles » et « Infrastructure », décrites plus bas : un clic ouvre la page dessus. En bas, « Réglages OpenRig » et « Lancer un rig… ». La pastille ambre de l'icône Rigs compte les demandes d'OpenRig qui attendent une réponse ; elles se lisent dans « Missions », colonne « À toi ». Le kernel (ou le coordinateur) et chaque rig ont leur carte dans la section « Rigs », avec leurs boutons démarrer, redémarrer et arrêter ; le nom de la carte ouvre sa vue Rig, où sont ses sièges. Un cercle creux bleu sur la carte donne le nombre de sièges disponibles avec du travail en arrière-plan (sous-agents, commande).
+Le menu d'OpenRig sur une machine : celle de l'onglet OpenRig au premier plan, sinon la dernière affichée ; on en change dans la page OpenRig, section « Infrastructure ». En tête, l'état d'OpenRig avec « Redémarrer » et « Arrêter », ou « Démarrer » quand il est arrêté ; un arrêt ou un redémarrage peut demander confirmation juste dessous. Puis les quatre sections de la page OpenRig, « Missions », « Topologie », « Rôles » et « Infrastructure », décrites plus bas : un clic ouvre la page dessus. En bas, « Réglages OpenRig » et « Lancer un rig… ». La pastille ambre de l'icône Rigs compte les demandes d'OpenRig qui attendent une réponse ; elles se lisent dans « Missions », colonne « À toi ». Les rigs et leurs sièges se voient dans « Topologie », où chaque rig se démarre, se redémarre et s'arrête. Le coordinateur et le kernel y ont aussi leur panneau ; leurs boutons démarrer, redémarrer et arrêter sont dans leur onglet Rig, ouvert par « Ouvrir l'onglet Rig » de ce panneau ou par la palette (« Vue Rig : ledge », « Vue Rig : kernel »).
 
 Y renvoyer l'utilisateur pour démarrer, redémarrer ou arrêter OpenRig, ouvrir une section de la page OpenRig ou lancer un rig.
 
@@ -270,7 +270,7 @@ Y renvoyer l'utilisateur pour régler une routine, activer la demande d'une sess
 
 #### Rig (`rig`)
 
-La vue d'un rig (« Rig · nom »), ouverte d'un clic sur un rig ou sur le kernel :
+La vue d'un rig (« Rig · nom »), ouverte par « Ouvrir l'onglet Rig » dans le panneau d'un rig, du coordinateur ou du kernel (page OpenRig, Topologie), ou par la palette :
 - l'en-tête : son état, ses sièges, sa machine, « Redémarrer » et « Arrêter » (ou « Démarrer ») ;
 - la topologie : les sièges et leurs liens ; un clic sur un siège ouvre son fil ;
 - les réglages : la spec, les permissions du rig (Spec, Auto, Standard, Ouvert, YOLO, Verrouillé), les sièges par rôle avec un ± quand le rig tourne, le dernier snapshot et « Snapshot maintenant » ;
@@ -284,7 +284,7 @@ Y renvoyer l'utilisateur pour régler un rig, changer le nombre de ses sièges o
 
 La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu OpenRig de la barre latérale (icône « Rigs ») ou par la palette. Ce menu donne l'état d'OpenRig, « Redémarrer » et « Arrêter » (ou « Démarrer »), les quatre sections de la page, « Réglages OpenRig » et « Lancer un rig… » :
 - « Missions » : ce qu'OpenRig fait, une carte par mission, en colonnes (« À toi », « En attente », « En cours », « Livré ») ; le menu compte ce qui attend l'utilisateur. Son usage est décrit plus bas ;
-- « Rigs » : une carte par rig, kernel compris, avec « Ouvrir la vue Rig → ». Tant que le kernel tourne, « Coordination » propose de le remplacer par un coordinateur, un seul agent nommé Ledge (« Remplacer le kernel », ou « Plus tard ») ; il a alors sa carte, et « Revenir au kernel » fait marche arrière ;
+- « Topologie » : la carte des rigs, avec leurs sièges, qui dirige qui et les tâches en vol ;
 - « Rôles » : chaque rôle, sa description, son modèle, les rigs qui l'utilisent et son fichier de consignes ;
 - « Infrastructure » : ce qui fait tourner OpenRig sur la machine, en cartes. Dans le menu, un point rouge ou ambre dit qu'il y a quelque chose à régler, un cercle creux qu'OpenRig est arrêté.
 
@@ -307,6 +307,19 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
 
 OpenRig arrêté : « Missions » le dit si le tableau n'a pas encore été lu ; sinon le dernier tableau lu reste affiché, marqué « hors ligne ».
 
+La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre par rig, et l'utilisateur (« Toi ») en bas. Chaque siège porte l'état de son agent (« Travaille », « Disponible », « En arrière-plan », « T'attend », « En pause », « Lâché », « Arrêté », ou « Inconnue » quand ni Ledge ni OpenRig ne le savent, par exemple sur une machine hors ligne) et le nombre de tâches qu'il tient. Un rig de plus de huit sièges est replié ; un clic sur son titre le déplie. « Équipes » montre qui dirige qui, « Flux » les tâches en vol d'un siège à l'autre ; un clic sur leur nombre les liste. En haut, le menu choisit la machine ; en bas, « − » et « + » règlent le zoom, « Ajuster » montre toute la carte. Un clic ouvre un panneau à côté de la carte, `Échap` le ferme :
+- **un rig :** ses sièges, ses permissions, son dernier snapshot, sa spec, « Relancer… » et « Arrêter… » (ou « Démarrer ») et « Ouvrir l'onglet Rig » ;
+- **un siège :** ce qu'il fait, son modèle, son contexte, ses tâches ; « Terminal », « Écrire » (un texte tapé dans son terminal, sans créer de tâche), « Capturer » (une photo de son écran), et :
+  - « Changer de modèle… » : à sa prochaine reprise, ou tout de suite, ce qui interrompt ce qu'il fait ;
+  - « Relancer à neuf… » : une conversation vide, à qui Ledge peut redonner ses derniers échanges ; il garde ses tâches ;
+  - « Arrêter le siège… » : ses tâches passent d'abord au coordinateur ou à un autre siège, ou lui restent si l'utilisateur le choisit. OpenRig refuse d'arrêter un agent qu'il n'a pas démarré ;
+- **un siège arrêté :** « Redémarrer ce siège » quand son rig tourne, sinon « Démarrer son rig… ». « Sa conversation est introuvable. » : son agent n'a plus la conversation à reprendre ; « Relancer à neuf… », proposé à côté, est la seule façon de le faire repartir ;
+- **le coordinateur ou le kernel :** son activité, ses tâches et « Ouvrir l'onglet Rig » ;
+- **un siège « Lâché » :** il tient une tâche sans avancer ; « Réveiller » lui renvoie sa tâche ;
+- **« Toi » :** ce que les équipes demandent, à ouvrir dans « Missions ».
+
+OpenRig arrêté, la carte garde sa dernière lecture, avec l'heure. Un Ledge trop ancien sur la machine montre les rigs sans les tâches ni les liens.
+
 Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant :
 - « Supervision » : quel service fait tourner OpenRig et le tmux des sièges. « dépend de Ledge » en rouge : redémarrer Ledge arrêterait OpenRig. « Réparer et redémarrer OpenRig… » le remet dans son service, après confirmation ; les sièges continuent dans tmux. Si c'est le tmux des sièges qui dépend de Ledge, redémarrer OpenRig ne le répare pas, et la carte le dit. Si le service n'est pas installé, `ledge setup` l'installe ;
 - « Daemon » : version, adresse, durée, réactivité, Node, « Redémarrer… » et « Arrêter… » ; la confirmation dit ce qui s'interrompt. OpenRig arrêté : « Démarrer OpenRig » ou « Démarrer sans les rigs » ;
@@ -316,7 +329,7 @@ Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant 
 
 En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig et les commandes `rig` lancées depuis Ledge ; « Copier le rapport » montre puis copie un résumé pour demander de l'aide, sans jeton, sans contenu de message, sans chemin personnel. Une machine hors ligne garde sa dernière lecture ; un Ledge trop ancien sur la machine ne montre que le daemon, le coordinateur et les machines.
 
-Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, faire une demande, suivre ses missions, répondre à un agent d'un rig, voir ses rôles, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
+Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, faire une demande, suivre ses missions, répondre à un agent d'un rig, voir ses équipes et ses rôles, écrire à un siège, changer son modèle, le relancer ou l'arrêter, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
 
 #### Atelier (`atelier`)
 
@@ -433,7 +446,7 @@ Y renvoyer l'utilisateur pour donner la même consigne à toutes les sessions d'
 
 #### Lancer un rig (`rigLaunch`)
 
-S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs) ou de la section « Rigs » de la page OpenRig, sur la machine affichée, ou par la palette. `Ctrl+Entrée` lance, `Échap` ferme.
+S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs), ou de la section « Topologie » quand la machine n'a encore aucun rig, sur la machine affichée, ou par la palette. `Ctrl+Entrée` lance, `Échap` ferme.
 - **Partir de :** un rig arrêté de la machine (relance, depuis son dernier snapshot ou à neuf), une spec de la bibliothèque, un rig vide (la spec `factory` avec un lead et un siège d'implémentation), ou « Composer avec l'operator » (le kernel doit tourner). Un rig en marche est grisé.
 - **Champs :** nom, machine, dossier de travail, sièges par rôle, permissions (Spec, Auto, Standard, Ouvert, YOLO, Verrouillé) ; « Plus d'options » : harnais, modèle et permission par rôle, délégation, garder la spec, « Vérifier ». La commande `rig` exacte est affichée et suit les champs.
 - « Lancer » ouvre la vue Rig du rig. Daemon arrêté : la fenêtre propose « Démarrer OpenRig ».
@@ -569,7 +582,7 @@ Ces écrans ne sont pas des adresses : l'application les montre d'elle-même, se
 | trancher une décision, suivre une tâche | la vue Tâches (`Ctrl+/`) (desktop), le fil de la session (mobile), l'écran Session et `D` (`ledge tui`), `ledge decide` |
 | demander un travail à OpenRig, suivre une mission, répondre à un agent d'un rig, lire un compte rendu | page OpenRig, « Missions » (desktop) |
 | suivre une MR ou une PR, la faire corriger, la fusionner | vue et onglet MR et PR |
-| démarrer, arrêter, lancer ou régler un rig OpenRig | vue Rigs, vue Rig, page OpenRig, Lancer un rig |
+| démarrer, arrêter, lancer ou régler un rig OpenRig | vue Rigs, vue Rig, page OpenRig (Topologie), Lancer un rig |
 | ajouter un serveur | Réglages › Machines |
 | lier un téléphone | Réglages › Accès mobile |
 | changer l'agent proposé au lancement | Réglages › Général › Agent par défaut |

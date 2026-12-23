@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { BoardCard, CardReport, HumanAsk, OpenRigState, Session } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
-import { BOARD, BOARD_ASKS, permissionOf, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS, walk, WALK, type WalkStep } from './openrig-fixtures';
+import { BOARD, BOARD_ASKS, permissionOf, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS, ARCHIVE_NOW, walk, WALK, type WalkStep } from './openrig-fixtures';
 
 // #162: the OpenRig page's Missions section (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2)
 // against the fake daemon: the board, a card's panel, its answers and gestures, the new request and the gate card.
@@ -34,7 +34,7 @@ async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters
     projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : DAEMON,
     asks: { ...(o.answered ? { answered: o.answered as never } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: o.asks ?? BOARD_ASKS },
     board: { ...(o.delayMs ? { delayMs: o.delayMs } : {}), board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS, ...(o.reports ? { h1: { ...BOARD_DETAILS.h1!, reports: o.reports } } : {}) }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
-      ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
+      ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, now: ARCHIVE_NOW, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();

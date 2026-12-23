@@ -159,7 +159,7 @@
 :root[data-skin="atelier"] .launch-modal .launch-modal-agent { border-radius: 12px; }
 :root[data-skin="atelier"] select.set-input { border: 1px solid var(--at-line2); }
 /* Cards of the pages, as round as the panels they sit in. */
-:root[data-skin="atelier"] .fg-blk, :root[data-skin="atelier"] .ide-orp-card { border-radius: var(--radius-lg); }
+:root[data-skin="atelier"] .fg-blk { border-radius: var(--radius-lg); }
 /* Text fields of the pages take the buttons' radius. */
 :root[data-skin="atelier"] .ide input[type="text"], :root[data-skin="atelier"] .ide input[type="search"], :root[data-skin="atelier"] .ide input:not([type]),
 :root[data-skin="atelier"] .ide textarea, :root[data-skin="atelier"] .ide select { border-radius: 8px; }

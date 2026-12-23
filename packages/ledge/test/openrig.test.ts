@@ -294,6 +294,20 @@ describe('daemon start, seat attention, spec path', () => {
     expect(read).toBe(0);
   });
 
+  it.each([
+    ['claude-code', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-6'], ['codex', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.1-terra'],
+    ['claude-code', 'claude-opus-5-6', 'claude-opus-5-6', undefined], ['claude-code', 'claude-opus-5-6[1m]', 'claude-opus-5-6', undefined], ['claude-code', 'claude-haiku-4-5', 'claude-haiku-4-5-20251001', undefined],
+    ['claude-code', 'global.anthropic.claude-opus-5-6', 'claude-opus-5-6', undefined],
+    // What an alias stands for is Claude Code's to say, and a seat without a saved model runs its own default.
+    ['claude-code', 'opus', 'claude-opus-5-6', undefined], ['claude-code', null, 'claude-opus-5-6', undefined]
+  ])('toSeat: on %s, saved %s and seen on %s, it runs on %s', (runtime, model, seen, want) => {
+    const raw = { logicalId: 'dev.a', canonicalSessionName: 'dev-a@t', runtime, model };
+    const got = toSeat({ ...raw, modelObservation: [seen, 'claude-assistant-response', '2026-12-22T23:22:55.252Z'] })!;
+    expect([got.model, got.runningModel]).toEqual([model, want]);
+    // The compact list of 0.8.1: a triple once the model is seen, else null or the reason why not.
+    for (const modelObservation of [undefined, null, [], { status: 'unknown', reason: 'record-predates-current-occupant' }]) expect(toSeat({ ...raw, modelObservation })).not.toHaveProperty('runningModel');
+  });
+
   it('toSeat: attention is needsAttention when it is a boolean', () => {
     const base = NODES[0]!;
     expect(toSeat({ ...base, needsAttention: true })!.attention).toBe(true);

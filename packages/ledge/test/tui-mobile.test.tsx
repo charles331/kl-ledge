@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MobileState } from '@ledge/protocol';
 import { startTui } from './tui-fixture.js';
 import { until } from './helpers.js';
@@ -15,7 +15,7 @@ const online = (): MobileState => ({
 } as MobileState);
 
 let tui: Awaited<ReturnType<typeof startTui>> | undefined;
-afterEach(async () => { await tui?.cleanup(); tui = undefined; });
+afterEach(async () => { vi.useRealTimers(); await tui?.cleanup(); tui = undefined; });
 
 /** `,` then `j` four times: the « Accès mobile » row of Réglages, then ↵. */
 async function open(t: NonNullable<typeof tui>) {
@@ -292,6 +292,8 @@ async function openAt(devices: MobileState['devices'], n: number, over: Partial<
 
 describe('Accès mobile › the devices box', () => {
   it('lists the devices, counted, with glyph, name and hint', async () => {
+    // Noon: just after midnight, « 2 min ago » is yesterday.
+    vi.setSystemTime(new Date().setHours(12, 0, 0, 0));
     tui = await startTui({ mobile: state({ devices: two() }) });
     await open(tui);
     const f = tui.frame();
