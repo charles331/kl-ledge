@@ -7,7 +7,6 @@ import type { Helper, OpenRigState, Rig, RigGraph, RigSeat, Session } from '@led
 import { newestCommand, restingWithWork } from '../src/session/background';
 import { rigsViewOf } from '../src/ide/rigs/model';
 import { layoutOf } from '../src/ide/rig/model';
-import { RigCard } from '../src/ide/openrig/sections/RigCard';
 import { LangProvider } from '../src/i18n/lang';
 import { boot, closeDaemons, PROJECTS } from './helpers';
 
@@ -79,27 +78,9 @@ describe('« Rigs »: the seat, then the rig', () => {
   });
 });
 
-// #194 (docs/mockups/ledge-openrig-background-work.html): the old sidebar view's places are the rig card and the topology's node.
-describe('#194: the rig card and the « Rig · name » topology', () => {
-  const client = { send: () => {}, onMessage: () => () => {} } as unknown as DaemonClient;
-  const rig = (o: Partial<Rig> = {}): Rig => ({ id: 'web', name: 'web', status: 'running', lifecycleState: 'running', seats: 4, running: 4, attention: 0, uptime: null, snapshot: null, nodes: [], ...o });
-  const card = (background: number, o: Partial<Rig> = {}, running = true) => render(<LangProvider lang="fr"><RigCard client={client} machine="local" rig={rig(o)} kernel={false} running={running} dot="idle"
-    background={background} power={null} under={null} onOpen={() => {}} /></LangProvider>);
-
-  it('the card counts its seats in the background before « en marche », titled; nothing at 0 nor once stopped', () => {
-    card(2);
-    const n = screen.getByLabelText('2 en arrière-plan');
-    expect(n).toHaveClass('ide-rigs-bgn');
-    expect(n).toHaveAttribute('title', '2 en arrière-plan');
-    expect(n).toHaveTextContent(/^2$/);
-    expect(n.nextElementSibling).toHaveTextContent('en marche');
-    cleanup();
-    card(0);
-    expect(document.querySelector('.ide-rigs-bgn')).toBeNull();
-    cleanup();
-    card(2, { status: 'stopped', lifecycleState: 'stopped' }, false);
-    expect(document.querySelector('.ide-rigs-bgn')).toBeNull();
-  });
+// #194 (docs/mockups/ledge-openrig-background-work.html): one of the old sidebar view's places is the node of a Rig tab. The others, the
+// seats on « Topologie », are in ide/openrig-topology.test.tsx.
+describe('#194: the « Rig · name » topology', () => {
   it('the topology rings a seat available with work in the background (no longer « available »); others keep their dot', () => {
     const graph: RigGraph = {
       pods: [{ id: 'dev', label: 'Dev' }],

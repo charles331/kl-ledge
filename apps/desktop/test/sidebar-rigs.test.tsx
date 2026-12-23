@@ -158,7 +158,7 @@ describe('one read per machine (review P3)', () => {
 describe('opening an OpenRig dialog from the sidebar', () => {
   it('the openrig action carries the dialog to open, not on the roles view', () => {
     const nav = initialNav({ view: 'atelier', helpers: true, paused: false });
-    expect(navReducer(nav, { type: 'openrig', section: 'rigs', open: { launch: true } }).place).toMatchObject({ kind: 'openrig', open: { launch: true } });
+    expect(navReducer(nav, { type: 'openrig', section: 'topology', open: { launch: true } }).place).toMatchObject({ kind: 'openrig', open: { launch: true } });
     expect(navReducer(nav, { type: 'openrig', machine: 'ec2', open: { reseat: 'ledge-dev' } }).place).toMatchObject({ kind: 'openrig', machine: 'ec2', open: { reseat: 'ledge-dev' } });
     expect(navReducer(nav, { type: 'openrig', section: 'roles', open: { launch: true } }).place).not.toHaveProperty('open');
     expect(navReducer(nav, { type: 'openrig' }).place).not.toHaveProperty('open');

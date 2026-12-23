@@ -155,6 +155,26 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(await gone.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'cancel' })).toEqual({ ok: false, error: 'unreachable' });
   });
 
+  it('unblock with the seat the person saw: that very row, even when its id is also a card\'s, and only while it is that seat\'s and open', async () => {
+    const r = fakeRun(), f = fakeRig({ rows: [row('card-1', COORD, BACK, 'in-progress', '10:00'), row('last-1', BACK, LEAD, 'in-progress', '11:00'), row('over-1', COORD, BACK, 'done', '09:00')] });
+    const posts: { body: { qitemId?: string } }[] = [];
+    const http: typeof f.http = async (m, url, body) => { if (m === 'POST') { posts.push({ body: body as { qitemId?: string } }); return { status: 200, json: { ok: true } }; } return f.http(m, url, body); };
+    const svc = createRequests({ state: async () => WITH_COORD, run: r.run, http, lastRow: id => (id === 'card-1' ? 'last-1' : undefined), openRows: id => (id === 'card-1' ? ['card-1', 'last-1'] : []) });
+    const ask = (qitemId: string, over: object = {}) => svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId, gesture: 'wake', seat: BACK, ...over });
+    expect(await ask('card-1')).toEqual({ ok: true });
+    expect(r.calls).toEqual([['send', '--', BACK, 'Ledge : la ligne card-1 attend ton travail.']]);
+    expect(await ask('last-1')).toEqual({ ok: false, error: 'row_moved' });
+    expect(await ask('over-1')).toEqual({ ok: false, error: 'row_moved' });
+    expect(await ask('gone')).toEqual({ ok: false, error: 'not_found' });
+    expect(await ask('last-1', { gesture: 'reassign', to: BACK })).toEqual({ ok: false, error: 'row_moved' });
+    expect(r.calls).toHaveLength(1);
+    expect(await ask('card-1', { gesture: 'cancel' })).toEqual({ ok: true });
+    expect(posts.map(p => p.body.qitemId)).toEqual(['card-1']);
+    // Without it, as the board asks: the card's last row.
+    expect(await ask('card-1', { seat: undefined })).toEqual({ ok: true });
+    expect(r.calls.at(-1)).toEqual(['send', '--', LEAD, 'Ledge : la ligne last-1 attend ton travail.']);
+  });
+
   it('nothing the person types can be read by `rig` as an option: `--` before the positionals, ids and seats checked first', async () => {
     const { svc, calls } = setup();
     await svc.note({ type: 'openrig.note', requestId: 'n', qitemId: 'w1', mode: 'say_now', text: '--text-file=/home/x/.ssh/id_rsa' });

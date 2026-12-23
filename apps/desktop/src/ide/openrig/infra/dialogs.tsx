@@ -5,6 +5,7 @@ import type { OpenRigLogText } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
+import { cls } from '../../../shell/cls';
 import { Modal } from '../../../shell/Modal';
 import { trapTab } from '../../../shell/trapTab';
 import { Seg } from '../../../openrig/roles/bits';
@@ -22,8 +23,8 @@ export interface Frame {
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
  *  inside the dialog never runs (nothing needs one). */
-export function Dialog({ title, doc, keepFocus, onClose, onEscape = onClose, face, children }: Frame & {
-  title: string; onClose(): void;
+export function Dialog({ title, doc, keepFocus, className, onClose, onEscape = onClose, face, children }: Frame & {
+  title: string; className?: string; onClose(): void;
   /** What Escape does, when it is not to close. */ onEscape?(): void;
   /** What the dialog shows; when that changes under the focus, the button that had it is gone, and the dialog takes it. */ face?: string;
   children: ReactNode;
@@ -45,7 +46,7 @@ export function Dialog({ title, doc, keepFocus, onClose, onEscape = onClose, fac
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);
   }, [doc]);
-  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className={cls('inf-dialog', className)}>{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */

@@ -2,6 +2,17 @@
   "version": "0.85.0",
   "items": [
     {
+      "id": "openrig-topology",
+      "title": "Tes équipes sur une carte",
+      "text": "OpenRig › Topologie montre qui dirige qui et les tâches en vol. Un agent lâché ? Clique dessus et réveille-le. « Toi » rassemble ce que les équipes te demandent.",
+      "video": "openrig-topology.mp4",
+      "poster": "openrig-topology-poster.png",
+      "en": {
+        "title": "Your teams on one map",
+        "text": "OpenRig › Topology shows who leads whom and the tasks in flight. An agent stalled on its task? Click it and wake it. “You” gathers what the teams ask of you."
+      }
+    },
+    {
       "id": "openrig-update",
       "title": "Mets OpenRig à jour depuis Ledge",
       "text": "Un point jaune au menu signale une nouvelle version. Sur ton accord, Ledge sauvegarde la base, installe et redémarre, puis garde la sauvegarde dans « Sauvegardes ».",

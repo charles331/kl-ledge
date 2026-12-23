@@ -7,7 +7,7 @@ import { COORDINATOR_RIG, COORDINATOR_SEAT, KERNEL_RIG, RIG_POLICIES, operatorOf
 
 export const isRunning = (r: Rig): boolean => r.status === 'running' || r.status === 'partial' || r.running > 0;
 /** Who receives OpenRig's operator messages on a machine (#163): `coordinator` once its seat is the receiver (the rig `ledge`, which may
- *  not be listed while it is down), else `kernel` while the kernel rig exists, else `none`. The Rigs section, the sidebar and the switch
+ *  not be listed while it is down), else `kernel` while the kernel rig exists, else `none`. Topologie, Infrastructure, the sidebar and the switch
  *  card all read this one rule. */
 export function coordinationOf(s: OpenRigState): { mode: 'kernel' | 'coordinator' | 'none'; rig?: Rig } {
   if (s.receiver === COORDINATOR_SEAT) {

@@ -129,7 +129,7 @@ describe('calme', () => {
     await userEvent.click(btn('Revenir au kernel'));
     expect(m.f.acts()).toEqual([{ kind: 'coordinator.disable' }]);
   });
-  it('a machine still on the kernel offers to replace it, as « Rigs » does; « Plus tard » leaves the card and the link', async () => {
+  it('a machine still on the kernel offers to replace it; « Plus tard » leaves the card and the link', async () => {
     const { receiver: _r, ...kernel } = state({ kernel: { state: 'ready' }, coordinator: { state: 'absent' }, rigs: [rig('kernel', [seat('operator.agent', 'kernel')])] });
     calm({}, infra(), kernel);
     expect(btn('Remplacer le kernel')).toBeEnabled();
