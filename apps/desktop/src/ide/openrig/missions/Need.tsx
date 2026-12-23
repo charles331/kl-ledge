@@ -309,7 +309,7 @@ function PromptNeed({ card, session, prompt, guard, openSeat, refocus }: { card:
   );
 }
 
-/** Wakes the agent of a card, on its row when the daemon knows rows. `sent` holds until the card says something else. */
+/** Wakes the agent of a card, on its row when the daemon knows rows: the very agent the person read, nobody if the row moved since. `sent` holds until the card says something else. */
 function useWake({ client, machine, card, perTask, onSent }: { client: DaemonClient; machine: string; card: BoardCard; perTask: boolean; onSent(): void }) {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -321,9 +321,9 @@ function useWake({ client, machine, card, perTask, onSent }: { client: DaemonCli
     if (flying.current) return;
     flying.current = true;
     setState({ busy: true, sent: false, failed: null });
-    const r = await sendUnblock(client, machine, { qitemId: card.id, gesture: 'wake', ...(perTask && card.row ? { row: card.row } : {}) });
+    const r = await sendUnblock(client, machine, { qitemId: card.id, gesture: 'wake', ...(perTask && card.row ? { row: card.row, ...(card.holder ? { seat: card.holder.seat } : {}) } : {}) });
     flying.current = false;
-    setState({ busy: false, sent: r.ok, failed: r.ok ? null : m.failed(errorText(r.error)) });
+    setState({ busy: false, sent: r.ok, failed: r.ok ? null : r.error === 'row_moved' ? t.ide.openrigPage.topology.rowMoved : m.failed(errorText(r.error)) });
     if (r.ok) onSent();
   };
   return { ...state, wake: () => void wake() };

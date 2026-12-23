@@ -1370,12 +1370,18 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(need()).toHaveClass('stall');
       const b = button('Réveiller dev-2');
       act(() => { b.click(); b.click(); });
-      expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', row: 'qitem-l6', gesture: 'wake' })]);
+      expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', row: 'qitem-l6', seat: seat('dev-2'), gesture: 'wake' })]);
       expect(button('Réveiller dev-2')).toHaveAttribute('aria-disabled', 'true');
       await settle(m, 'openrig.unblocked');
       expect(need()).toHaveTextContent(/^Envoyé\.$/);
       m.f.board([{ ...CARD, sent: { at: ago(0), seat: seat('dev-2'), what: 'woken' } }]);
       expect(need()).toHaveTextContent('Réveil envoyé · dev-2');
+    });
+    it('its task went to another agent since the person read the panel: nothing is sent, and it says so as Topologie does', async () => {
+      const m = await open(CARD);
+      await userEvent.click(button('Réveiller dev-2'));
+      await settle(m, 'openrig.unblocked', 'row_moved');
+      expect(within(need()!).getByRole('alert').textContent).toBe('Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.');
     });
     it('a wake that failed says why, and can be sent again', async () => {
       const m = await open(CARD);
@@ -1878,7 +1884,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(button('Réassigner…'));
       await userEvent.click(button('Réassigner'));
       expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ gesture: 'wake' }), expect.objectContaining({ gesture: 'reassign', to: seat('dev') })]);
-      for (const u of m.f.of('openrig.unblock')) expect(u).not.toHaveProperty('row');
+      for (const u of m.f.of('openrig.unblock')) { expect(u).not.toHaveProperty('row'); expect(u).not.toHaveProperty('seat'); }
     });
     it('a blocked card is reassigned or canceled, an untaken one woken or reassigned', async () => {
       const m = await open(BLOCKED, { machine: OLD });
