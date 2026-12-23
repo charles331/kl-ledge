@@ -26,7 +26,7 @@ export interface TabMenuProps {
   /** Opens another session: the relief, or the one relieved. */
   onOpenSession?(id: string): void;
   /** « Diviser à droite »; absent in a detached window (v27: one group there). */
-  onSplit?(): void; onClose(): void; onCloseOthers(): void; onDismiss(): void;
+  onSplit?(): void; /** « Diviser en bas »: shown with « Diviser à droite », no shortcut. */ onSplitDown?(): void; onClose(): void; onCloseOthers(): void; onDismiss(): void;
   /** #128 « Pages »: « Ouvrir dans une nouvelle fenêtre »; absent for the only tab of a detached window (it is one already). */
   onNewWindow?(): void;
   /** The windows already open other than the tab's: « Déplacer vers « name » », the main window (name null) as « Ramener ». */
@@ -77,6 +77,7 @@ export function TabMenu(p: TabMenuProps): JSX.Element {
           <small aria-hidden="true"><Kbd>{t.ide.splitKey}</Kbd></small>
         </MenuItem>
       )}
+      {p.onSplitDown && <MenuItem onSelect={p.onSplitDown}><span><Icon d={SHELL_ICONS.splitDown} size={14} />{t.ide.splitDown}</span></MenuItem>}
       {p.onNewWindow && <MenuItem onSelect={p.onNewWindow}><span><Icon d={SHELL_ICONS.detach} size={14} />{t.ide.windows.newWindow}</span></MenuItem>}
       {p.windows?.map(win => <MenuItem key={win.id} onSelect={win.onSelect}><span><Icon d={win.name === null ? SHELL_ICONS.restore : SHELL_ICONS.arrowRight} size={14} />{win.name === null ? t.ide.windows.toMain : t.ide.windows.moveTo(win.name)}</span></MenuItem>)}
       {p.onDetachGroup && <MenuItem onSelect={p.onDetachGroup}><span><Icon d={SHELL_ICONS.files} size={14} />{t.ide.windows.detachGroup}</span></MenuItem>}

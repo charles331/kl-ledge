@@ -172,7 +172,7 @@ describe('the Settings page', () => {
     }
     expect(desktopKeyRows(fr).map(r => r.shown)).toEqual([
       'Ctrl / ⌘ K', 'Ctrl ,', 'Alt 1…9', 'Alt ← / →', 'Alt ↑ / ↓', 'Alt Début', 'Ctrl ⇧ E',
-      'Ctrl W', 'Ctrl ⇧ T', 'Ctrl Tab / Ctrl ⇧ Tab', 'Ctrl Pg↓ / Pg↑', 'Ctrl 1…9', 'Ctrl ⇧ `', 'Ctrl Alt ← / →', 'Ctrl \\', 'Ctrl B', 'Ctrl J', 'Ctrl /'
+      'Ctrl W', 'Ctrl ⇧ T', 'Ctrl Tab / Ctrl ⇧ Tab', 'Ctrl Pg↓ / Pg↑', 'Ctrl 1…9', 'Ctrl ⇧ `', 'Ctrl Alt ← / →', 'Ctrl Alt ↑ / ↓', 'Ctrl \\', 'Ctrl B', 'Ctrl J', 'Ctrl /'
     ]);
     expect(takenByLedge('Ctrl Alt ArrowLeft', en)).toBe('Move the tab to the group on the left / right');
   });

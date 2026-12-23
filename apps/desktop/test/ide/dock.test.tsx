@@ -96,13 +96,13 @@ describe('the dock host draws the main window\'s groups side by side', () => {
 });
 
 describe('split, the empty group, the link square, many groups', () => {
-  it('« Diviser à droite » at the end of the strip, after « + »: an empty group right, drawn, focused, with its content', async () => {
+  it('« Diviser à droite » after « + », then « Diviser en bas »: an empty group right, drawn, focused, with its content', async () => {
     const store = createWorkspaceStore(open(empty(), A));
     render(<Host store={store} />);
     await waitFor(() => expect(groupviews()).toHaveLength(1));
     const tools = groupviews()[0]!.querySelector('.ide-strip-tools')!;
     const buttons = [...tools.querySelectorAll('button')];
-    expect(buttons.map(b => b.getAttribute('title'))).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)']);
+    expect(buttons.map(b => b.getAttribute('title'))).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)', 'Diviser en bas']);
     await userEvent.setup().click(buttons[1]!);
     expect(store.get().groups.map(g => g.tabs.length)).toEqual([1, 0]);
     const g2 = store.get().groups[1]!.id;
@@ -119,8 +119,8 @@ describe('split, the empty group, the link square, many groups', () => {
     render(<Host store={store} />);
     await waitFor(() => expect(groupviews()).toHaveLength(2));
     const titles = (g: Element) => [...g.querySelectorAll('.ide-strip-tools button')].map(b => b.getAttribute('title'));
-    expect(titles(groupviews()[0]!)).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)']);
-    expect(titles(groupviews()[1]!)).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)', 'Fermer le groupe (Ctrl+W)']);
+    expect(titles(groupviews()[0]!)).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)', 'Diviser en bas']);
+    expect(titles(groupviews()[1]!)).toEqual(['Nouvelle session (N)', 'Diviser à droite (Ctrl+\\)', 'Diviser en bas', 'Fermer le groupe (Ctrl+W)']);
     await userEvent.setup().click(within(groupviews()[1] as HTMLElement).getByRole('button', { name: 'Fermer le groupe (Ctrl+W)' }));
     await waitFor(() => expect(groupviews()).toHaveLength(1));
     expect(store.get().groups.map(g => g.id)).toEqual(['g1']);

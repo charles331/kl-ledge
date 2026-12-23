@@ -1,0 +1,16 @@
+{
+  "version": "0.88.0",
+  "items": [
+    {
+      "id": "split-down",
+      "title": "Divise un groupe vers le bas",
+      "text": "Le bouton à côté de « Diviser à droite », le menu de l'onglet ou la palette ouvrent un groupe en dessous. Tu peux aussi glisser un onglet vers le bas d'un groupe.",
+      "video": "split-down.mp4",
+      "poster": "split-down-poster.png",
+      "en": {
+        "title": "Split a group down",
+        "text": "The button next to « Split right », the tab menu or the palette open a group below. You can also drag a tab to the bottom of a group."
+      }
+    }
+  ]
+}

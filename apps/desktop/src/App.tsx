@@ -101,7 +101,7 @@ import { ATELIER_TAB, SETTINGS_TAB, createWorkspaceStore, loadWorkspace as loadI
 import { bootWorkspace, capture, loadBoot, loadDispositions, plan, saveCurrent, saveDispositions, signature, upsert, useCurrentDisposition, useDispositions } from './workspace/dispositions';
 import { layoutFor, loadLayout, saveLayout, type LayoutAction, type SideView } from './workspace/layout';
 import { TasksView, tasksBadge, type ReportHandlers } from './tasks/TasksView';
-import { agentTerminalTab, beside, changesBeside, close as dropTab, closeGroup, cycleTab, detachGroup, emptyProposals, find as findTab, focusGroup, focusNth, focused, keyOf, MAIN, move as moveTab, moveActive, moveTo as moveTabTo, moveToWindow, open as openTab, pageMoves, pages, parseRigRef, pin, rigTabRef, sessionOf, reconcile as reconcileTabs, setView, split as splitGroup, windowOf, type Tab } from './workspace/model';
+import { agentTerminalTab, beside, changesBeside, close as dropTab, closeGroup, cycleTab, detachGroup, emptyProposals, find as findTab, focusGroup, focusNth, focused, keyOf, MAIN, move as moveTab, moveActive, moveActiveVertical, moveTo as moveTabTo, moveToWindow, open as openTab, pageMoves, pages, parseRigRef, pin, rigTabRef, sessionOf, reconcile as reconcileTabs, setView, split as splitGroup, windowOf, type Tab } from './workspace/model';
 import { hasTerminal, projectLabel, providerOf, tabAlert, tabView } from './workspace/sessionTab';
 import { ChangesTabLabel, SessionTabLabel, tabProjectColour } from './ide/SessionTabLabel';
 import { TabMenu } from './ide/TabMenu';
@@ -794,7 +794,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   }, [termStore, panelStore, onLayout, t]);
   // A tile dragged into the dock: its terminal tab where it was dropped, the same shell or agent screen (its view moves the
   // xterm, nothing is relaunched). The panel emptied so hides, without « Dernier terminal fermé » (nothing was closed).
-  const panelToDock = useCallback((ref: string, to: { group: string; index?: number } | { rightOf: string } | { window: 'new' }) => {
+  const panelToDock = useCallback((ref: string, to: { group: string; index?: number } | { rightOf: string } | { below: string } | { window: 'new' }) => {
     const r = tileToDock({ ws: wsStore, panel: panelStore, terms: termStore }, ref, to);
     if (r.moved && r.empty) onLayout({ type: 'show', panel: 'bottom', on: false });
   }, [termStore, panelStore, wsStore, onLayout]);
@@ -836,7 +836,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       wsStore.update(w => focusNth(w, n));
       requestAnimationFrame(() => focusFrontTab());
     },
-    moveTab: step => wsStore.update(w => moveActive(w, step)) }), [onLayout, wsStore, termStore, dispatch]);
+    moveTab: step => wsStore.update(w => moveActive(w, step)), moveTabVertical: step => wsStore.update(w => moveActiveVertical(w, step)) }), [onLayout, wsStore, termStore, dispatch]);
   termPanel.current.group = n => ideKeys.focusGroup?.(n);
   useKeys(dispatch, { state: nav, order, screen: screenKeys, undo, confirming: actions.pending ? { cancel: actions.cancel } : pairing ? { cancel: pairing.dismiss } : null, toTerminal, ide: ideKeys });
   const close = () => dispatch({ type: 'modal', modal: null });
@@ -1256,7 +1256,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const menu = <TabMenu at={tabMenu.at} tab={tab} name={title(tab)} terminal={view === 'terminal'} others={hit.group.tabs.length > 1}
           {...(session && { session, editor: { name: editorEntry.name, open: () => openInEditor(session) } })} tags={menuExtras?.tags ?? null} {...(external && { onExternal: external })} onOpenSession={id => dispatch({ type: 'open', id })}
           {...(canSwitch && { onView: () => wsStore.update(w => setView(w, key, view === 'terminal' ? 'thread' : 'terminal')) })}
-          {...(hit.group.window === MAIN && { onSplit: () => wsStore.update(w => { const h = findTab(w, key); return h ? splitGroup(w, h.group.id) : w; }) })}
+          {...(hit.group.window === MAIN && { onSplit: () => wsStore.update(w => { const h = findTab(w, key); return h ? splitGroup(w, h.group.id) : w; }), onSplitDown: () => wsStore.update(w => { const h = findTab(w, key); return h ? splitGroup(w, h.group.id, true) : w; }) })}
           {...(moves?.newWindow && { onNewWindow: moves.newWindow })} {...(moves && moves.to.length > 0 && { windows: moves.to })} {...(moves?.group && { onDetachGroup: moves.group })}
           onClose={() => wsStore.close(key)} onCloseOthers={() => wsStore.closeOthers(key)} onDismiss={() => setTabMenu(null)} />;
         // In a detached window (#128) the menu is drawn in that window's document, where the right click was.
@@ -1295,6 +1295,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           })(),
           cmd('terminal', p.terminal, () => { const k = pickDefault(); openShell(k, menuDir(k, shellDir()), id => wsStore.update(w => openTab(w, { kind: 'terminal', ref: id }, 'active'))); }),
           cmd('split', p.split, () => wsStore.update(w => splitGroup(w, w.focus))),
+          cmd('split-down', p.splitDown, () => wsStore.update(w => splitGroup(w, w.focus, true))),
           ...pageCommands(),
           cmd('bottom', p.bottom, () => onLayout({ type: 'toggle', panel: 'bottom' })),
           cmd('routines', p.routines, showRoutinesView),

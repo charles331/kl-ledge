@@ -58,6 +58,8 @@ export const SHELL_ICONS = {
   // session.tsx: the side pane's plan tab (planIcon) and « Agrandir » (splitIcon).
   plan: ['M9 4h6v3H9z', 'M7 5H5v16h14V5h-2', 'm9 12 1.5 1.5L14 10', 'M9 17h6'],
   split: ['M3 4h18v16H3z', 'M12 4v16'],
+  // The split turned a quarter: its line across, the new group below (« Diviser en bas »).
+  splitDown: ['M4 3h16v18H4z', 'M4 12h16'],
   // The « Navigateur » tab and the session head's button: a browser window.
   browser: ['M3 4h18v16H3z', 'M3 9h18', 'M6 6.5h.01', 'M9 6.5h.01'],
   /** The detached Atelier (#21): out to its own window. */

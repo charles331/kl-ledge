@@ -5,6 +5,8 @@
  * - a group emptied disappears, except the last one of the main window; a secondary window without groups closes;
  * - colour-linked groups follow the session chosen in any group of the same colour, across windows: their Changes
  *   and Terminal tabs switch to that session;
+ * - a main-window group sits in a column: a window's groups read left to right, column by column, top to bottom inside one
+ *   (docs/mockups/ledge-split-down.md, one level: a column splits down, never right inside itself);
  * - a group holds at most one preview tab (docs/superpowers/specs/2026-11-26-preview-tabs-design.md): a single click shows
  *   a thing in it, the next single click replaces it in place, and acting in it (or moving it) keeps it.
  * Every function returns a new state, or the same object when nothing changed.
@@ -22,6 +24,9 @@ export interface Group {
   id: string; window: string; tabs: Tab[]; active: number; link: Link | null; /** split from: the session the user left. */ from?: string;
   /** The key of the group's preview tab, the one the next preview opened here replaces; absent when every tab is kept. */
   preview?: string;
+  /** « Diviser en bas »: this group sits under the main-window group listed before it, in the same column. Absent, it heads a
+   *  column. Optional, so the workspace stays version 1: a Desktop that does not know it draws its groups as one row. */
+  below?: true;
 }
 export interface Workspace { version: 1; windows: string[]; groups: Group[]; focus: string; next: number }
 export type Where = 'active' | 'right' | 'window';
@@ -55,6 +60,29 @@ export function find(w: Workspace, key: string): { group: Group; index: number }
 
 function replaceGroup(w: Workspace, g: Group): Workspace { return { ...w, groups: w.groups.map(x => (x.id === g.id ? g : x)) }; }
 
+/** A window's columns, left to right: each the group heading it, then the groups under it, top to bottom. */
+export function columns(w: Workspace, win: string = MAIN): Group[][] {
+  const cols: Group[][] = [];
+  for (const g of w.groups) {
+    if (g.window !== win) continue;
+    const last = cols.at(-1);
+    if (g.below && last) last.push(g); else cols.push([g]);
+  }
+  return cols;
+}
+const columnOf = (w: Workspace, g: Group): Group[] => columns(w, g.window).find(c => c.includes(g)) ?? [g];
+const unstacked = (g: Group): Group => { if (!g.below) return g; const { below: _, ...rest } = g; return rest; };
+
+/** The groups without `id`. When it headed a column, the group under it heads that column now, so it never joins the column
+ *  on its left. */
+function withoutGroup(groups: readonly Group[], id: string): Group[] {
+  const gone = groups.find(g => g.id === id);
+  if (!gone) return [...groups];
+  const at = groups.indexOf(gone);
+  const under = groups.slice(at + 1).find(g => g.window === gone.window);
+  return groups.filter(g => g !== gone).map(g => (g === under && !gone.below ? unstacked(g) : g));
+}
+
 /** The group with tab `key` kept: no longer its preview. The field is removed rather than emptied, so a group without a
  *  preview serialises as it did before previews existed. */
 function kept(g: Group, key?: string): Group {
@@ -63,12 +91,19 @@ function kept(g: Group, key?: string): Group {
   return rest;
 }
 
-/** A new empty group right after `after` (same window), or at the end of a new window. A detached window holds one group
- *  (lot 9, option A): a group asked right of one of its groups opens in the main window, after its last (v27). */
-function addGroup(w: Workspace, place: { after: Group } | { window: 'new' }): { w: Workspace; group: Group } {
+/** A new empty group: a column right of `after`'s column, right under `below` in its column, or at the end of a new window.
+ *  A detached window holds one group (lot 9, option A): a group asked beside one of its groups opens in the main window,
+ *  after its last (v27). */
+function addGroup(w: Workspace, place: { after: Group } | { below: Group } | { window: 'new' }): { w: Workspace; group: Group } {
   const id = `g${w.next}`;
-  if ('after' in place) {
-    const after = place.after.window === MAIN ? place.after : w.groups.filter(g => g.window === MAIN).at(-1)!;
+  if ('below' in place && place.below.window === MAIN) {
+    const group: Group = { id, window: MAIN, tabs: [], active: 0, link: null, below: true };
+    const i = w.groups.indexOf(place.below);
+    return { w: { ...w, next: w.next + 1, groups: [...w.groups.slice(0, i + 1), group, ...w.groups.slice(i + 1)] }, group };
+  }
+  if ('after' in place || 'below' in place) {
+    const ref = 'after' in place ? place.after : place.below;
+    const after = ref.window === MAIN ? columnOf(w, ref).at(-1)! : w.groups.filter(g => g.window === MAIN).at(-1)!;
     const group: Group = { id, window: MAIN, tabs: [], active: 0, link: null };
     const i = w.groups.indexOf(after);
     return { w: { ...w, next: w.next + 1, groups: [...w.groups.slice(0, i + 1), group, ...w.groups.slice(i + 1)] }, group };
@@ -84,7 +119,7 @@ function dropIfEmpty(w: Workspace, groupId: string): Workspace {
   const g = groupById(w, groupId);
   if (!g || g.tabs.length > 0) return w;
   if (g.window === MAIN && w.groups.filter(x => x.window === MAIN).length === 1) return w;
-  const groups = w.groups.filter(x => x.id !== groupId);
+  const groups = withoutGroup(w.groups, groupId);
   const windows = w.windows.filter(win => win === MAIN || groups.some(x => x.window === win));
   const focus = w.focus !== groupId ? w.focus : (groups.find(x => x.window === g.window) ?? groups.find(x => x.window === MAIN)!).id;
   return { ...w, groups, windows, focus };
@@ -95,7 +130,14 @@ function repair(w: Workspace): Workspace {
   let out = w;
   if (!out.groups.some(g => g.window === MAIN)) out = { ...out, next: out.next + 1, groups: [{ id: `g${out.next}`, window: MAIN, tabs: [], active: 0, link: null }, ...out.groups] };
   const windows = out.windows.filter(win => win === MAIN || out.groups.some(g => g.window === win));
-  const groups = out.groups.map(g => ({ ...g, active: Math.max(0, Math.min(g.active, g.tabs.length - 1)) }));
+  // A group under nothing (the first of its window) or outside the main window heads its column.
+  const seen = new Set<string>();
+  const groups = out.groups.map(g => {
+    const first = !seen.has(g.window);
+    seen.add(g.window);
+    const fixed = g.below && (first || g.window !== MAIN || g.below !== true) ? unstacked(g) : g;
+    return { ...fixed, active: Math.max(0, Math.min(g.active, g.tabs.length - 1)) };
+  });
   const focus = groups.some(g => g.id === out.focus) ? out.focus : groups.find(g => g.window === MAIN)!.id;
   return { ...out, windows, groups, focus };
 }
@@ -138,8 +180,8 @@ export function open(w: Workspace, tab: Tab, where: Where = 'active', opts: Open
   const hit = find(w, key);
   if (hit) return activate(opts.preview ? w : pin(w, key), hit.group.id, hit.index);
   const base = focused(w);
-  const mains = w.groups.filter(g => g.window === MAIN);
-  const right = opts.preview && where === 'right' && base.window === MAIN ? mains[mains.indexOf(base) + 1] : undefined;
+  const cols = columns(w);
+  const right = opts.preview && where === 'right' && base.window === MAIN ? cols[cols.findIndex(c => c.includes(base)) + 1]?.[0] : undefined;
   const { w: w1, group } = where === 'active' ? { w, group: base } : right ? { w, group: right } : where === 'right' ? addGroup(w, { after: base }) : addGroup(w, { window: 'new' });
   const { group: g, index } = addTab(groupById(w1, group.id)!, tab, opts);
   return activate(replaceGroup(w1, g), g.id, index);
@@ -195,7 +237,7 @@ export function changesBeside(w: Workspace, key: string): Link | null {
 
 /** Moves tab `key` to a group, to a new group right of one, or to a new window (a tab torn out of the window). A preview
  *  moved is kept (leaving its group goes through `close`). */
-export function move(w: Workspace, key: string, to: { group: string } | { rightOf: string } | { window: 'new' }): Workspace {
+export function move(w: Workspace, key: string, to: { group: string } | { rightOf: string } | { below: string } | { window: 'new' }): Workspace {
   const hit = find(w, key);
   if (!hit) return w;
   const tab = hit.group.tabs[hit.index]!;
@@ -204,6 +246,7 @@ export function move(w: Workspace, key: string, to: { group: string } | { rightO
   let target: Group | undefined;
   if ('group' in to) target = groupById(out, to.group);
   else if ('rightOf' in to) { const ref = groupById(out, to.rightOf); if (ref) { const r = addGroup(out, { after: ref }); out = r.w; target = r.group; } }
+  else if ('below' in to) { const ref = groupById(out, to.below); if (ref) { const r = addGroup(out, { below: ref }); out = r.w; target = r.group; } }
   else { const r = addGroup(out, { window: 'new' }); out = r.w; target = r.group; }
   if (!target) return w;
   const g = groupById(out, target.id)!;
@@ -213,7 +256,7 @@ export function move(w: Workspace, key: string, to: { group: string } | { rightO
 
 /** `move` with the arrival position: inserted at `index` (clamped) in a group, else at the end. The tab becomes active
  *  and its group focused. Within its own group it is a reorder. */
-export function moveTo(w: Workspace, key: string, to: { group: string; index?: number } | { rightOf: string }): Workspace {
+export function moveTo(w: Workspace, key: string, to: { group: string; index?: number } | { rightOf: string } | { below: string }): Workspace {
   if ('group' in to) {
     // Same group: a reorder, which `move` leaves alone.
     const here = find(w, key);
@@ -240,13 +283,13 @@ export function moveTo(w: Workspace, key: string, to: { group: string; index?: n
  *  else at the end), in a new group right of `to.rightOf`, or in a new window (a bottom-panel terminal torn out of the
  *  window). It becomes active, its group focused. A missing group: no change.
  *  (A terminal brought from the bottom panel: no other group is touched, an empty focused one stays.) */
-export function place(w: Workspace, tab: Tab, to: { group: string; index?: number } | { rightOf: string } | { window: 'new' }): Workspace {
+export function place(w: Workspace, tab: Tab, to: { group: string; index?: number } | { rightOf: string } | { below: string } | { window: 'new' }): Workspace {
   if (find(w, keyOf(tab))) return 'window' in to ? move(w, keyOf(tab), to) : moveTo(w, keyOf(tab), to);
   let out = w;
   let target: Group | undefined;
   if ('group' in to) target = groupById(w, to.group);
   else if ('window' in to) { const r = addGroup(w, { window: 'new' }); out = r.w; target = r.group; }
-  else { const ref = groupById(w, to.rightOf); if (ref) { const r = addGroup(w, { after: ref }); out = r.w; target = r.group; } }
+  else { const ref = groupById(w, 'rightOf' in to ? to.rightOf : to.below); if (ref) { const r = addGroup(w, 'rightOf' in to ? { after: ref } : { below: ref }); out = r.w; target = r.group; } }
   if (!target) return w;
   const g = groupById(out, target.id)!;
   const at = 'group' in to && to.index !== undefined ? Math.max(0, Math.min(to.index, g.tabs.length)) : g.tabs.length;
@@ -343,7 +386,7 @@ export function closeGroup(w: Workspace, groupId: string): Workspace {
   const siblings = w.groups.filter(x => x.window === g.window);
   if (g.window === MAIN && siblings.length === 1) return w;
   const at = siblings.indexOf(g);
-  const groups = w.groups.filter(x => x.id !== groupId);
+  const groups = withoutGroup(w.groups, groupId);
   const windows = w.windows.filter(win => win === MAIN || groups.some(x => x.window === win));
   const focus = w.focus !== groupId ? w.focus : (siblings[at - 1] ?? siblings[at + 1] ?? groups.find(x => x.window === MAIN)!).id;
   return { ...w, groups, windows, focus };
@@ -356,24 +399,38 @@ export function cycleTab(w: Workspace, groupId: string, step: 1 | -1): Workspace
   return activate(w, groupId, (g.active + step + g.tabs.length) % g.tabs.length);
 }
 
-/** Ctrl+1…9: the Nth group (from 1) of the main window, left to right, focused if there is one. */
+/** Ctrl+1…9: the Nth group (from 1) of the main window in reading order (columns left to right, top to bottom inside one),
+ *  focused if there is one. */
 export function focusNth(w: Workspace, n: number): Workspace {
   const g = w.groups.filter(x => x.window === MAIN)[n - 1];
   return g ? focusGroup(w, g.id) : w;
 }
 
-/** Ctrl+Alt+→ / ←: the focused group's active tab into the group on its right / left (same window). No group on the
+/** Ctrl+Alt+→ / ←: the focused group's active tab into the column on its right / left (its top group). No column on the
  *  right: a new one (unless the tab is its group's only one: nothing would change); none on the left: nothing. */
 export function moveActive(w: Workspace, step: 1 | -1): Workspace {
   const g = focused(w);
   const tab = g.tabs[g.active];
   // A detached window has one group: nothing on its left or right (v27).
   if (!tab || g.window !== MAIN) return w;
-  const siblings = w.groups.filter(x => x.window === g.window);
-  const next = siblings[siblings.indexOf(g) + step];
+  const cols = columns(w);
+  const next = cols[cols.findIndex(c => c.includes(g)) + step]?.[0];
   if (next) return moveTo(w, keyOf(tab), { group: next.id });
   if (step === -1 || g.tabs.length === 1) return w;
   return moveTo(w, keyOf(tab), { rightOf: g.id });
+}
+
+/** Ctrl+Alt+↓ / ↑: the focused group's active tab into the group under / above it in its column. Nothing under: a new group
+ *  there (unless the tab is its group's only one); nothing above: nothing. */
+export function moveActiveVertical(w: Workspace, step: 1 | -1): Workspace {
+  const g = focused(w);
+  const tab = g.tabs[g.active];
+  if (!tab || g.window !== MAIN) return w;
+  const col = columnOf(w, g);
+  const next = col[col.indexOf(g) + step];
+  if (next) return moveTo(w, keyOf(tab), { group: next.id });
+  if (step === -1 || g.tabs.length === 1) return w;
+  return moveTo(w, keyOf(tab), { below: g.id });
 }
 
 /** A tab closed by the user, where it was: what Ctrl+Shift+T brings back. */
@@ -400,15 +457,17 @@ export function reopenLast(w: Workspace, stack: readonly Closed[], keep: (t: Tab
   return { w, stack: rest };
 }
 
-/** Ctrl+\: an empty group right of `groupId`, remembering the session left (its Changes and Terminal are offered). Not in a
- *  detached window (v27: one group there). */
-export function split(w: Workspace, groupId: string): Workspace {
+/** Ctrl+\ (« Diviser à droite »): an empty column right of `groupId`'s column; « Diviser en bas » (`down`): an empty group
+ *  right under it in its column. Either remembers the session left (its Changes and Terminal are offered). Not in a detached
+ *  window (v27: one group there). */
+export function split(w: Workspace, groupId: string, down = false): Workspace {
   const g = groupById(w, groupId);
   if (!g || g.window !== MAIN) return w;
-  // Splitting with the front tab keeps it, should it be the preview (addGroup finds `after` by identity: the group as pinned).
+  // Splitting with the front tab keeps it, should it be the preview (addGroup finds the group by identity: the group as pinned).
   const front = g.tabs[g.active];
   const base = front ? pin(w, keyOf(front)) : w;
-  const { w: w1, group } = addGroup(base, { after: groupById(base, groupId)! });
+  const ref = groupById(base, groupId)!;
+  const { w: w1, group } = addGroup(base, down ? { below: ref } : { after: ref });
   const from = sessionOf(g.tabs[g.active]);
   return { ...replaceGroup(w1, from ? { ...group, from } : group), focus: group.id };
 }

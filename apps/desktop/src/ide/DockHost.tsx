@@ -5,7 +5,7 @@ import 'dockview-react/dist/styles/dockview.css';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { SHELL_ICONS } from '../shell/icons';
-import { activate, closeGroup, closeWindow, find, focusGroup, isPreview, keyOf, LINKS, MAIN, move, moveTo, pin, setLink, split, windowOf, type Group, type Link, type Tab, type Workspace } from '../workspace/model';
+import { activate, closeGroup, closeWindow, columns, find, focusGroup, isPreview, keyOf, LINKS, MAIN, move, moveTo, pin, setLink, split, windowOf, type Group, type Link, type Tab, type Workspace } from '../workspace/model';
 import { ACTING_KINDS, acts, noteClick, typing } from '../workspace/intent';
 import { Menu, MenuItem } from '../shell/Menu';
 import type { WorkspaceStore } from '../workspace/store';
@@ -33,11 +33,19 @@ export interface DockHostProps {
   emptyGroup(groupId: string): ReactNode;
   /** A bottom-panel tile (its ref: `shell:<n>`, `agent:<id>`) dropped on a group, a tab of its strip, its right edge or
    *  « nouveau groupe »: where it goes. The host moves it (the model and the panel); the dock only says where. */
-  onPanelDrop?(ref: string, to: { group: string; index?: number } | { rightOf: string } | { window: 'new' }): void;
+  onPanelDrop?(ref: string, to: { group: string; index?: number } | { rightOf: string } | { below: string } | { window: 'new' }): void;
   /** A detached window's name, from its active tab (v27: « Pim · ledge », « dev-front · ledge-dev »). Absent: its title. */
   windowTitle?(t: Tab): string;
   /** A detached window closed by the user: `n` tabs came back to the main window (the toast). */
   onWindowClosed?(n: number): void;
+}
+
+/** Whether a group added right or left of `dg` lands beside its whole column: true when `dg` is alone in it. When it
+ *  shares a column with groups above or below it, dockview would split that column instead (its own splitview, vertical,
+ *  holds them). */
+function aloneInColumn(dg: DockviewGroupPanel): boolean {
+  const split = dg.element.closest('.dv-split-view-container');
+  return !split?.classList.contains('dv-vertical') || (split.querySelector(':scope > .dv-view-container')?.childElementCount ?? 1) <= 1;
 }
 
 /** R6: a group is never narrower than this (mockup `.grow-row>.pane{min-width:300px}`); past it the editing area scrolls. */
@@ -45,7 +53,7 @@ export const GROUP_MIN_WIDTH = 300;
 
 /** What a panel reads to draw its tab's content: the latest of Shell's, each render. */
 const Content = createContext<{ tabOf(id: string): Tab | undefined; body: TabBody; title(t: Tab): string; label(t: Tab): ReactNode; alert(t: Tab): 'perm' | 'ask' | null; onTabMenu(t: Tab, at: { x: number; y: number }, doc: Document): void; onNewSession(groupId: string): void; groupOf(id: string): string | undefined; focus: string;
-  /** The model group a dockview group draws. */ modelOf(dg: unknown): Group | undefined; emptyGroup(groupId: string): ReactNode; split(groupId: string): void; setLink(groupId: string, link: Link | null): void;
+  /** The model group a dockview group draws. */ modelOf(dg: unknown): Group | undefined; emptyGroup(groupId: string): ReactNode; split(groupId: string, down?: boolean): void; setLink(groupId: string, link: Link | null): void;
   /** How many other groups of the window carry `link`. */ linkUse(groupId: string, link: Link): number;
   /** « Fermer le groupe »: an empty group goes; `lone` when it is the window's only group (it stays, without the button). */ closeGroup(groupId: string): void; lone: boolean;
   /** The preview tabs (spec 2026-11-26-preview-tabs): whether a tab is its group's preview, and keeping it. */ isPreview(id: string): boolean; pin(id: string): void } | null>(null);
@@ -146,7 +154,8 @@ function PanelTab({ api }: IDockviewPanelHeaderProps): JSX.Element | null {
     </span>
   );
 }
-/** The tools at the right of a group's tab strip (mockup groupHtml() `.tabs .tools`): « + », a new session, then the split;
+/** The tools at the right of a group's tab strip (mockup groupHtml() `.tabs .tools`): « + », a new session, then the split
+ *  right and the split down (docs/mockups/ledge-split-down.md §1);
  *  an empty group, unless it is the window's only one, ends with « × », which closes it (Ctrl+W too). */
 function StripTools({ group }: IDockviewHeaderActionsProps): JSX.Element {
   const c = useContext(Content);
@@ -161,6 +170,11 @@ function StripTools({ group }: IDockviewHeaderActionsProps): JSX.Element {
       {g?.window === MAIN && (
         <button type="button" title={t.ide.splitTip} aria-label={t.ide.splitTip} onClick={() => c!.split(g.id)}>
           <Icon d={SHELL_ICONS.split} size={14} />
+        </button>
+      )}
+      {g?.window === MAIN && (
+        <button type="button" title={t.ide.splitDown} aria-label={t.ide.splitDown} onClick={() => c!.split(g.id, true)}>
+          <Icon d={SHELL_ICONS.splitDown} size={14} />
         </button>
       )}
       {g && g.tabs.length === 0 && !c!.lone && (
@@ -225,16 +239,17 @@ export function keepScroll(root: HTMLElement): () => void {
 }
 
 /** Where a tab dropped over dockview goes in the model. */
-type Arrival = { key: string; to: { group: string; index?: number } | { rightOf: string } };
+type Arrival = { key: string; to: { group: string; index?: number } | { rightOf: string } | { below: string } };
 /** What dockview says of a drop, or of the overlay it is about to show for one (which has no `index`). */
 interface DropSpot {
   kind: DockviewGroupDropLocation; position: Position; group?: DockviewGroupPanel; index?: number; edge?: boolean;
   getData(): PanelTransfer | undefined;
 }
 /** A drop's arrival, or null when it is refused: anything but one of this dock's tabs (a group, a file from outside), a
- *  floating group, the top, bottom and left edges (lot 3 stacks no groups). A group's centre or strip end takes the tab at
- *  its end, a tab of the strip at that tab's place, its right edge opens a new group right of it. A drop that would change
- *  nothing (a group's only tab on its own centre or right edge) is refused, so no overlay promises it. */
+ *  floating group, a group's top and left parts (one way per direction, docs/mockups/ledge-split-down.md §7). A group's
+ *  centre or strip end takes the tab at its end, a tab of the strip at that tab's place; its right part opens a new column
+ *  right of its column, its bottom part a new group under it in its column. A drop that would change nothing (a group's
+ *  only tab on its own centre, right or bottom part) is refused, so no overlay promises it. */
 export function arrivalOf(e: DropSpot, viewId: string, modelOf: (dg: DockviewGroupPanel) => Group | undefined, outside: string | null = null): Arrival | null {
   const data = e.getData();
   if (e.edge) return null;
@@ -256,19 +271,20 @@ export function arrivalOf(e: DropSpot, viewId: string, modelOf: (dg: DockviewGro
     case 'content':
       if (e.position === 'center') return own ? null : { key, to: { group: g.id } };
       if (e.position === 'right') return popout || (own && g.tabs.length === 1) ? null : { key, to: { rightOf: g.id } };
+      if (e.position === 'bottom') return popout || (own && g.tabs.length === 1) ? null : { key, to: { below: g.id } };
       return null;
     default: return null;
   }
 }
 
-/** The editing area: dockview drawing the main window's groups side by side, kept in step both ways. Model → dockview:
- *  one dockview group per model group (window MAIN, left to right), panels added, removed, retitled and activated to
+/** The editing area: dockview drawing the main window's groups in columns, kept in step both ways. Model → dockview:
+ *  one dockview group per model group (window MAIN, column by column, top to bottom inside one), panels added, removed, retitled and activated to
  *  follow `ws`, the focused group made dockview's active one. Dockview → model: a tab chosen or a group clicked is
  *  `activate`d (which focuses its group), a tab closed is the store's `close` (remembered), an empty group clicked is focused. A model group without
  *  tabs is drawn as an empty dockview group showing its proposals. Each group keeps GROUP_MIN_WIDTH: the dock is as wide as
  *  its groups need and scrolls sideways in the editing area. A tab dragged goes through the model too: dockview's own move
  *  is cancelled, the model moves the tab (`moveTo`), and the sync moves its panel, whose content stays mounted. While a tab
- *  is dragged, a zone at the right end opens a new group. No floating groups, no stacked groups (lot 3). */
+ *  is dragged, a zone at the right end opens a new group. No floating groups; a column splits down one level only. */
 /** An open detached window: its dockview group, its page, and where its bar is drawn. */
 interface Popped { dg: DockviewGroupPanel; win: Window; bar: HTMLElement; banner: HTMLElement }
 
@@ -313,27 +329,40 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
   const latestModelOf = useRef(modelOf);
   latestModelOf.current = modelOf;
   const content = { tabOf: (id: string) => tabs.get(id)?.tab, body, title, label, alert, onTabMenu, onNewSession, groupOf: (id: string) => tabs.get(id)?.group.id, focus: ws.focus,
-    modelOf, emptyGroup, split: (id: string) => store.update(w => split(w, id)), setLink: (id: string, link: Link | null) => store.update(w => setLink(w, id, link)),
+    modelOf, emptyGroup, split: (id: string, down?: boolean) => store.update(w => split(w, id, down)), setLink: (id: string, link: Link | null) => store.update(w => setLink(w, id, link)),
     // The link holds across windows: every window's groups count.
     linkUse: (id: string, link: Link) => ws.groups.filter(g => g.id !== id && g.link === link).length,
     closeGroup: (id: string) => store.update(w => closeGroup(w, id)), lone: groups.length === 1,
     isPreview: (id: string) => isPreview(ws, id), pin: (id: string) => store.update(w => pin(w, id)) };
 
-  /** Draws each model group, left to right: its dockview group (made where it belongs if it has none) and its panels at
-   *  their places. A panel sitting elsewhere is moved there, never remade, so its content keeps its state; what puts its
-   *  scroll back goes in `scrolls`, run once it is on show. */
+  /** Draws each model group, column by column, top to bottom inside one: its dockview group (made where it belongs if it
+   *  has none) and its panels at their places. A panel sitting elsewhere is moved there, never remade, so its content keeps
+   *  its state; what puts its scroll back goes in `scrolls`, run once it is on show. */
   const draw = (api: DockviewApi, table: Map<string, DockviewGroupPanel>, scrolls: (() => void)[]) => {
     const live = new Set(api.groups);
     for (const [id, dg] of table) if (!live.has(dg) || !ws.groups.some(g => g.id === id)) table.delete(id);
-    let left: DockviewGroupPanel | undefined;
-    groups.forEach((g, gi) => {
-      let dg = table.get(g.id);
-      // A group not drawn yet: right of its left neighbour, else left of the next one drawn, else of the first.
+    const cols = columns(ws);
+    // Set once a column could not be put between its drawn neighbours: it and every column after it are made again at the
+    // right end, their tabs moved in, and the groups they leave go with the leftovers.
+    let anew = false;
+    cols.forEach((col, ci) => col.forEach((g, gi) => {
+      let dg = anew ? undefined : table.get(g.id);
       if (!dg) {
-        // Only a group of the main grid: `api.groups` also holds the detached windows' groups, and a group made beside one of
-        // those would land in that window (an empty « Démarrer » there, the main window left without it).
-        const next = groups.slice(gi + 1).map(n => table.get(n.id)).find(Boolean) ?? api.groups.find(x => x.api.location.type === 'grid');
-        dg = left ? api.addGroup({ referenceGroup: left, direction: 'right' }) : next ? api.addGroup({ referenceGroup: next, direction: 'left' }) : api.addGroup();
+        const above = gi > 0 ? table.get(col[gi - 1]!.id) : undefined;
+        if (above) dg = api.addGroup({ referenceGroup: above, direction: 'below' });
+        else {
+          // A column's top group: beside a neighbouring column that is one group (dockview splits a stacked column it is
+          // asked to add beside), else at an end of the grid. A main-grid end: a group made beside a detached window's would
+          // land in that window.
+          const drawnOf = (c: readonly Group[] | undefined) => (anew ? [] : (c ?? []).map(x => table.get(x.id)).filter((x): x is DockviewGroupPanel => !!x));
+          const before = cols.slice(0, ci).map(drawnOf).filter(c => c.length).at(-1);
+          const after = cols.slice(ci + 1).map(drawnOf).find(c => c.length);
+          if (before?.length === 1 && aloneInColumn(before[0]!)) dg = api.addGroup({ referenceGroup: before[0]!, direction: 'right' });
+          else if (after?.length === 1 && aloneInColumn(after[0]!)) dg = api.addGroup({ referenceGroup: after[0]!, direction: 'left' });
+          else if (!after) dg = api.addGroup({ direction: 'right' });
+          else if (!before) dg = api.addGroup({ direction: 'left' });
+          else { anew = true; dg = api.addGroup({ direction: 'right' }); }
+        }
         table.set(g.id, dg);
       }
       const into = dg;
@@ -348,8 +377,7 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
         p.api.moveTo({ group: into, position: 'center', index: i, skipSetActive: true });
       });
       if (dg.minimumWidth !== GROUP_MIN_WIDTH) dg.api.setConstraints({ minimumWidth: GROUP_MIN_WIDTH });
-      left = dg;
-    });
+    }));
   };
 
   /** Draws each secondary window's group as a popout. One not open yet: its first tab's panel (made if need be) is put in a

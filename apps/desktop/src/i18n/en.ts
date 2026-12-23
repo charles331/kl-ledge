@@ -818,7 +818,7 @@ export const en: Messages = {
     intro: 'Active while the window has focus. Navigation keys stay available for typing and the terminal when they have focus.',
     outro: 'Ctrl / ⌘ K opens the search from any view. Y and N only act on the pinned request of the open session, never while typing.',
     rows: [['Ctrl / ⌘ K','Search and open a session'],['Ctrl ,','Open the settings'],['Alt 1…9','Jump to the main sessions'],['Alt ← / →','Previous / next session'],['J / K or ↓ / ↑','Walk through the sessions (atelier)'],['Enter','Open the selected session'],['← / →','Fold / unfold a project (sidebar)'],['Alt ↑ / ↓','Move the session or the project up / down (sidebar)'],['Alt Home','To the top of the project, or of the list (sidebar)'],['E','Archive the selected session'],['H','Only projects with a live agent, or all (sidebar)'],['Ctrl ⇧ E','Focus the sidebar'],['N','New session'],['+ / −','Zoom the atelier in / out'],['0','Fit the atelier to the screen'],['Ctrl + wheel / pinch','Zoom under the pointer or the fingers'],['Space + drag','Pan the view'],['R','Write a reply to the agent'],['Y / N','Allow / deny the pending request'],['1…9','Pick a suggested answer'],['J / K','Next / previous file (Changes tab)'],['Ctrl `','Switch between the thread and the agent’s screen, the keyboard follows'],['Shift + drag, then Ctrl C','Copy from a terminal'],['Esc','Close the menu or dialog, or step back (task detail, atelier filter)'],['?','Show these shortcuts']],
-    ide: { title: 'Tabs and groups', rows: [['Ctrl W','Close the tab, or the empty group'],['Ctrl ⇧ T','Reopen the last closed tab'],['Ctrl Tab / Ctrl ⇧ Tab','Next / previous tab of the group'],['Ctrl PgDn / PgUp','Next / previous tab of the group'],['Ctrl 1…9','Go to group N, from a terminal too'],['Ctrl ⇧ `','Leave the terminal for its tab (← / → walk the tabs), or go back into it'],['Ctrl Alt ← / →','Move the tab to the group on the left / right'],['Ctrl \\','Split right'],['Ctrl B','Show / hide the sidebar'],['Ctrl J','Show / hide the bottom panel (terminals)'],['Ctrl /','Open or close Tasks']] }
+    ide: { title: 'Tabs and groups', rows: [['Ctrl W','Close the tab, or the empty group'],['Ctrl ⇧ T','Reopen the last closed tab'],['Ctrl Tab / Ctrl ⇧ Tab','Next / previous tab of the group'],['Ctrl PgDn / PgUp','Next / previous tab of the group'],['Ctrl 1…9','Go to group N, from a terminal too'],['Ctrl ⇧ `','Leave the terminal for its tab (← / → walk the tabs), or go back into it'],['Ctrl Alt ← / →','Move the tab to the group on the left / right'],['Ctrl Alt ↑ / ↓','Move the tab to the group above / below'],['Ctrl \\','Split right'],['Ctrl B','Show / hide the sidebar'],['Ctrl J','Show / hide the bottom panel (terminals)'],['Ctrl /','Open or close Tasks']] }
   },
   tray: { open: 'Open Ledge Desktop', newSession: 'New session', dnd: 'Do not disturb', dndOff: 'Resume alerts', quit: 'Quit Ledge Desktop' },
   notify: {
@@ -2371,7 +2371,7 @@ export const en: Messages = {
     replyPlaceholder: (name) => `Reply to ${name}…  Enter sends, Shift+Enter adds a line`,
     replyPlaceholderSeat: (name) => `Reply to ${name} (rig send)…  Enter sends, Shift+Enter adds a line`,
     newSession: 'New session (N)',
-    split: 'Split right', splitTip: 'Split right (Ctrl+\\)', splitKey: 'Ctrl \\', linkTip: 'Link this group: pick a colour', linkMenu: 'Link this group', linkNone: 'No link', linkCurrent: 'current', linkGroups: n => (n > 1 ? `${n} groups` : '1 group'),
+    split: 'Split right', splitTip: 'Split right (Ctrl+\\)', splitKey: 'Ctrl \\', splitDown: 'Split down', linkTip: 'Link this group: pick a colour', linkMenu: 'Link this group', linkNone: 'No link', linkCurrent: 'current', linkGroups: n => (n > 1 ? `${n} groups` : '1 group'),
     links: { violet: 'Violet', teal: 'Teal', rose: 'Rose', lime: 'Lime', fuchsia: 'Fuchsia', sand: 'Sand' },
     operations: 'Operations', usageOnce: (harness, window, line) => `${harness} · ${window}: ${line}`,
     closeGroupTip: 'Close group (Ctrl+W)',
@@ -2406,7 +2406,7 @@ export const en: Messages = {
       current: 'current', stopped: 'stopped',
       commands: {
         newSession: 'New session', atelier: 'Open the atelier', settings: 'Open settings', prs: 'MRs and PRs',
-        terminal: 'New terminal', split: 'Split the group to the right', bottom: 'Show or hide the bottom panel',
+        terminal: 'New terminal', split: 'Split the group to the right', splitDown: 'Split the group down', bottom: 'Show or hide the bottom panel',
         launchRig: 'Launch a rig…', rigView: (rig: string) => `Rig view: ${rig}`, orSection: (section: string) => `OpenRig: ${section}`, showMachine: (machine: string) => `Show machine: ${machine}`,
         saveDisposition: 'Save the layout…', disposition: (name: string) => `Layout: ${name}`,
         routines: 'Routines: show', newRoutine: 'Routines: new routine'

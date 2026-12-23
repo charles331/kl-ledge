@@ -19,7 +19,8 @@ export interface IdeKeys {
   /** Ctrl Shift T: the last tab closed comes back where it was. */ reopenTab?(): void;
   /** Ctrl Tab / Ctrl Shift Tab, Ctrl PageDown / PageUp: next / previous tab of the focused group. */ cycleTab?(step: 1 | -1): void;
   /** Ctrl 1…9: the Nth group of the main window. */ focusGroup?(n: number): void;
-  /** Ctrl Alt → / ←: the active tab into the group on the right / left. */ moveTab?(step: 1 | -1): void;
+  /** Ctrl Alt → / ←: the active tab into the column on the right / left. */ moveTab?(step: 1 | -1): void;
+  /** Ctrl Alt ↓ / ↑: the active tab into the group below / above in its column. */ moveTabVertical?(step: 1 | -1): void;
   /** Ctrl Shift ²: the keyboard back into the front tab's terminal, without changing its view; false if it shows none. */ enterTerminal?(): boolean;
 }
 
@@ -95,7 +96,7 @@ export function useKeys(dispatch: (a: NavAction) => void, ctx: { state: NavState
  *  them and `free` (no dialog owning the keyboard), then prevented and run. Behind a dialog they are left to it (Ctrl W
  *  is prevented before, whatever owns the keyboard). Letters, arrows and Tab by `key`, the
  *  digits by `code` (Ctrl + & on AZERTY is Ctrl 1). Shift + Tab alone stays the focus's. */
-type TabKeys = Pick<IdeKeys, 'closeTab' | 'reopenTab' | 'cycleTab' | 'focusGroup' | 'moveTab'>;
+type TabKeys = Pick<IdeKeys, 'closeTab' | 'reopenTab' | 'cycleTab' | 'focusGroup' | 'moveTab' | 'moveTabVertical'>;
 function tabKeys(e: KeyboardEvent, ide: TabKeys, mod: boolean, free: boolean): boolean {
   if (!mod) return false;
   const key = e.key.toLowerCase();
@@ -109,6 +110,8 @@ function tabKeys(e: KeyboardEvent, ide: TabKeys, mod: boolean, free: boolean): b
     else if (digit && !e.shiftKey) act = () => ide.focusGroup?.(Number(digit));
   } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.shiftKey && !e.getModifierState('AltGraph')) {
     act = () => ide.moveTab?.(e.key === 'ArrowRight' ? 1 : -1);
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.getModifierState('AltGraph')) {
+    act = () => ide.moveTabVertical?.(e.key === 'ArrowDown' ? 1 : -1);
   }
   if (!act || !free) return false;
   e.preventDefault();

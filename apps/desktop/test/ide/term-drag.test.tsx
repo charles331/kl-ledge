@@ -129,10 +129,18 @@ describe('a panel tile dragged over the dock', () => {
     expect(over(content(groupviews()[1]!))).toBe(true);
   });
 
-  it('the left, top and bottom edges are refused', async () => {
+  it('dropped on a group\'s bottom part: { below } (docs/mockups/ledge-split-down.md §7)', async () => {
     const { onPanelDrop } = await mount();
     termDrag.set({ from: 'panel', ref: 'shell:1' });
-    for (const [x, y] of [[10, 150], [150, 10], [150, 290]] as const) { over(content(groupviews()[0]!), x, y); at('drop', content(groupviews()[0]!), x, y); }
+    over(content(groupviews()[0]!), 150, 290);
+    at('drop', content(groupviews()[0]!), 150, 290);
+    expect(onPanelDrop).toHaveBeenCalledWith('shell:1', { below: 'g1' });
+  });
+
+  it('the left and top parts are refused', async () => {
+    const { onPanelDrop } = await mount();
+    termDrag.set({ from: 'panel', ref: 'shell:1' });
+    for (const [x, y] of [[10, 150], [150, 10]] as const) { over(content(groupviews()[0]!), x, y); at('drop', content(groupviews()[0]!), x, y); }
     expect(onPanelDrop).not.toHaveBeenCalled();
   });
 
