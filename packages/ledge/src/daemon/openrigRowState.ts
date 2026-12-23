@@ -105,7 +105,12 @@ export async function placeOf(row: Json, mine: readonly AskOn[], oldestFirst: bo
   }
   if (state === 'blocked') {
     const on = blockedOn ? await x.q.row(blockedOn) : null;
-    return { column: 'waiting', kind: 'blocked', ...await entered(), waitsOn: { kind: 'row', text: on ? titleOf(on) : (blockedOn ?? ''), ...(blockedOn ? { qitemId: blockedOn } : {}) } };
+    // Who holds the blocking row and its state: the row's own, else OpenRig's word on it; never guessed.
+    const blocker = obj(waiting.blocker), told = blockedOn && str(blocker.ref) === blockedOn;
+    const holder = (on ? str(on.destinationSession) : null) ?? (told ? str(blocker.owner) : null);
+    const its = (on ? str(on.state) : null) ?? (told ? str(blocker.state) : null);
+    return { column: 'waiting', kind: 'blocked', ...await entered(), waitsOn: { kind: 'row', text: on ? titleOf(on) : (blockedOn ?? ''),
+      ...(blockedOn ? { qitemId: blockedOn } : {}), ...(holder ? { holder } : {}), ...(its ? { state: its } : {}) } };
   }
   if (state === 'pending' && !str(row.claimedAt)) return { column: 'waiting', kind: 'unclaimed', ...await entered(), waitsOn: { kind: 'nobody', text: NOBODY } };
   // Claimed or in progress: « sans activité » when its holder is idle (or stopped) and nothing moved for STALLED_MS.

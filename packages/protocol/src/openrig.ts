@@ -706,9 +706,11 @@ export type BoardColumn = z.infer<typeof BoardColumnSchema>;
 export const BoardKindSchema = z.enum(['question', 'permission', 'team_choice', 'blocked', 'held', 'stalled', 'unclaimed', 'working', 'delivered', 'denied', 'canceled']);
 export type BoardKind = z.infer<typeof BoardKindSchema>;
 
-/** What a card waits on: a question, a row, a wake, or nobody. */
+/** What a card waits on: a question, a row, a wake, or nobody. For `row`: the seat that holds that row and its state, from the row when it
+ *  was read, else from OpenRig's `waiting.blocker` (`owner`, `state`); absent when neither is known. */
 export const BoardWaitsOnSchema = z.object({
-  kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional()
+  kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional(),
+  holder: z.string().optional(), state: z.string().optional()
 });
 
 /** #196: one action Claude Code's auto mode refused a seat (its PermissionDenied): the tool, the action as Ledge describes it

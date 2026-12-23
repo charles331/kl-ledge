@@ -140,6 +140,21 @@ describe('#162 board: En attente', () => {
     expect(card(r.cards, 'b1')!.loose).toBeUndefined();
   });
 
+  it('blocked on a row: the card says who holds that row and its state, from the row, else from OpenRig\'s blocker, never guessed', async () => {
+    const DESIGN = 'design-ux@ledge-dev';
+    // Made by another seat than the card's holder: no delegation, a real wait.
+    const blocked = (extra: Partial<Row> = {}) => row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10'), ...extra });
+    const read = async (rows: Row[]) => card((await boardOf({ rows }).board.read()).cards, 'b1')!.waitsOn;
+    expect(await read([blocked(), row('q-x', QA, DESIGN, 'in-progress', '18:05', { summary: 'Maquette', claimedAt: t('18:06') })]))
+      .toEqual({ kind: 'row', text: 'Maquette', qitemId: 'q-x', holder: DESIGN, state: 'in-progress' });
+    // The row is not read: OpenRig's word on it, when it names that row.
+    const told = { waiting: { blocker: { ref: 'q-x', owner: DESIGN, state: 'in-progress' } } };
+    expect(await read([blocked(told)])).toEqual({ kind: 'row', text: 'q-x', qitemId: 'q-x', holder: DESIGN, state: 'in-progress' });
+    // Neither: no holder, no state.
+    expect(await read([blocked()])).toEqual({ kind: 'row', text: 'q-x', qitemId: 'q-x' });
+    expect(await read([blocked({ waiting: { blocker: { ref: 'q-other', owner: DESIGN, state: 'in-progress' } } })])).toEqual({ kind: 'row', text: 'q-x', qitemId: 'q-x' });
+  });
+
   it('blocked on external:<x> with a wake: an expected wait, its wake said', async () => {
     const rows = [row('h1', PERSON, BACK, 'blocked', '18:00', { blockedOn: 'external:CI verte', waiting: { nextBackstop: { owner: BACK, mechanism: 'timer', dueAt: t('21:00') } } })];
     const r = await boardOf({ rows }).board.read();
@@ -2300,6 +2315,19 @@ describe('#217 board: the result of a request, sent to the person', () => {
     // Tagged with another mission, it is that one's, whatever row it answers.
     const foreign = card((await boardOf({ rows: [...rows, news('n1', '19:50', { tags: ['mission:M2'], replyTo: 'req' })], journal: [env('a', 'update', 'n1')] }).board.read()).cards, 'req')!;
     expect(foreign.updates).toBe(0);
+  });
+
+  it('news OpenRig never posted (no envelope) counts by its own time, once; with an envelope it counts once, not twice', async () => {
+    // A request with no mission, still at the coordinator; the news answers it by `replyTo` alone.
+    const open = row('req', PERSON, COORD, 'in-progress', '17:00', { claimedAt: t('17:01') });
+    const posted = news('n1', '19:50', { replyTo: 'req', deliveryOutcome: 'never-posted' });
+    const updates = async (rows: Row[], journal: GateEnvelope[] = [], seen?: string) =>
+      card((await boardOf({ rows, journal, seen: id => (id === 'req' ? seen : undefined) }).board.read()).cards, 'req')!.updates;
+    expect(await updates([open, posted])).toBe(1);
+    expect(await updates([open, posted], [], t('19:55'))).toBe(0);
+    expect(await updates([open, posted], [], t('19:45'))).toBe(1);
+    expect(await updates([open, posted], [env('a', 'update', 'n1')])).toBe(1);
+    expect(await updates([open, posted], [env('a', 'update', undefined, { outcome: 'digest', items: [{ qitemId: 'n1', summary: '', replyRef: null }] })])).toBe(1);
   });
 });
 

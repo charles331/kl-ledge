@@ -749,7 +749,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       chainOfRow.set(r, id);
       if (isNews(x)) newsOn.set(id, [...(newsOn.get(id) ?? []), x]);
     }
-    const counts = new Map<string, number>();
+    const counts = new Map<string, number>(), enveloped = new Set<string>();
     const count = (qitemId: string | undefined, at: string) => {
       const id = qitemId ? chainOfRow.get(qitemId) : undefined;
       if (!id) return;
@@ -760,6 +760,13 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (e.intent !== 'update') continue;
       count(e.qitemId, e.receivedAt);
       e.items?.forEach(i => count(i.qitemId, e.receivedAt));
+      for (const r of [e.qitemId, ...(e.items ?? []).map(i => i.qitemId)]) if (r) enveloped.add(r);
+    }
+    // News OpenRig never posted has no envelope: the row itself counts, by its own time, once.
+    for (const [id, news] of newsOn) for (const x of news) {
+      const r = idOf(x), seen = deps.seen(id), at = str(x.tsCreated) ?? '';
+      if (enveloped.has(r)) continue;
+      if (!seen || at > seen) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); Object.assign(g.card, await factOf(g, q)); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
