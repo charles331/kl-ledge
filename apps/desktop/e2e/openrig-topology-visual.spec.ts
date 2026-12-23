@@ -134,8 +134,8 @@ for (const theme of ['dark', 'light'] as const) {
     extras.board = { ...extras.board!, archive: { cards: [], now: NOW } };
     const shot = shooter(page, info, theme);
     await pick(page, /^Dev back, Lâché/);
-    // Woken, the daemon no longer calls its task let go, until its agent resumes or stays silent.
-    extras.map = { map: { ...MAP, tasks: TASKS.map(({ kind, ...x }) => (x.id === 't3' ? x : { ...x, ...(kind ? { kind } : {}) })) } };
+    // Woken, the daemon no longer calls its task let go and says what was sent, until its agent resumes or stays silent.
+    extras.map = { map: { ...MAP, tasks: TASKS.map(({ kind, ...x }) => (x.id === 't3' ? { ...x, sent: { at: new Date(NOW).toISOString(), seat: x.to, what: 'woken' as const } } : { ...x, ...(kind ? { kind } : {}) })) } };
     await side(page).getByRole('button', { name: 'Réveiller' }).click();
     await expect(map(page).getByRole('button', { name: /^Dev back, Disponible/ })).toBeVisible();
     await expect(side(page).getByRole('status')).toHaveText('Réveil envoyé.');
