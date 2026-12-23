@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { packFiles, PackEntrySchema, PackManifestSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
 
-const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png' }, codex: { rest: 'boat.png' } }, surfaces: { frame: 'wood.jpg' } };
+const manifest = { ledgePack: 1, name: 'Port', palette: { dark: { base: '#2a2c20', coral: '#e3ab45' } }, mascots: { claude: { rest: 'boat.png', working: 'sail.png', backdrop: 'sea.jpg' }, codex: { rest: 'boat.png' } }, surfaces: { frame: 'wood.jpg' } };
 
 describe('packs', () => {
   it('reads a manifest where only the name is required, and drops keys it does not know', () => {
@@ -17,7 +17,7 @@ describe('packs', () => {
     for (const name of ['', 'a\u0007b', 'a\u202eb', 'x'.repeat(41)]) expect(PackManifestSchema.safeParse({ ...manifest, name }).success).toBe(false);
   });
   it('names each image once', () => {
-    expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'wood.jpg']);
+    expect(packFiles(PackManifestSchema.parse(manifest))).toEqual(['boat.png', 'sail.png', 'sea.jpg', 'wood.jpg']);
     expect(packFiles({ ledgePack: 1, name: 'x' })).toEqual([]);
   });
   it('carries the messages, and a reason from a later version reads as unreadable', () => {

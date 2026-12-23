@@ -21,8 +21,9 @@ export const PACKS_MAX = 50;
 const HexSchema = z.string().regex(/^#[0-9a-f]{6}$/i);
 /** The colours of one theme: `base` is the main background every surface is drawn from, `coral` the brand's colour. */
 export const PackColorsSchema = z.object({ base: HexSchema, coral: HexSchema });
-/** A tool's mascot: `rest` in every state, `working` in its place while the agent works. */
-export const PackMascotSchema = z.object({ rest: PackFileSchema, working: PackFileSchema.optional() });
+/** A tool's mascot: `rest` in every state, `working` in its place while the agent works; `backdrop` behind that agent's thread and
+ *  terminal, in place of the surfaces' image. */
+export const PackMascotSchema = z.object({ rest: PackFileSchema, working: PackFileSchema.optional(), backdrop: PackFileSchema.optional() });
 const mascot = PackMascotSchema.optional();
 const file = PackFileSchema.optional();
 
@@ -38,7 +39,7 @@ export type PackManifest = z.infer<typeof PackManifestSchema>;
 
 /** The images a manifest names, each once. */
 export function packFiles(m: PackManifest): string[] {
-  const names = [...Object.values(m.mascots ?? {}).flatMap(x => (x ? [x.rest, x.working] : [])), ...Object.values(m.surfaces ?? {})];
+  const names = [...Object.values(m.mascots ?? {}).flatMap(x => (x ? [x.rest, x.working, x.backdrop] : [])), ...Object.values(m.surfaces ?? {})];
   return [...new Set(names.filter((n): n is string => n !== undefined))];
 }
 
