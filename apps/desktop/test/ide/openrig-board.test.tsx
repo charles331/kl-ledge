@@ -50,10 +50,10 @@ const BLOCKED = card('h2', { column: 'waiting', kind: 'blocked', title: 'Tests M
 const HELD = card('l4', { column: 'waiting', kind: 'held', title: 'Jetons', waitsOn: { kind: 'wake', text: 'la CI', at: '2026-12-21T14:30:00.000Z' } });
 const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut de ligne' });
 
-function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn>; sessions?: Session[] } = {}) {
+function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn>; sessions?: Session[]; card?: string } = {}) {
   const f = fake(), dispatch = vi.fn();
   const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
-  const view = (asks: HumanAsk[], sessions = o.sessions ?? []) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
+  const view = (asks: HumanAsk[], sessions = o.sessions ?? []) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions" card={o.card}
     sessions={sessions} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
   const r = render(view(o.asks ?? []));
   /** The person's asks as a later `openrig.asksChanged` gives them. */
@@ -915,6 +915,52 @@ describe('the gate card', () => {
   it('ready: no gate card', () => {
     const m = mount(); m.f.board([]);
     expect(screen.queryByRole('region', { name: 'Ledge comme passerelle' })).toBeNull();
+  });
+});
+
+describe('a card the navigation names (Topologie, #164)', () => {
+  const panel = () => screen.queryByRole('complementary');
+
+  it('opens once the board is read, by its id, its deciding row or a question it asks', () => {
+    for (const id of ['h1', 'row-9', 'ask-1']) {
+      const m = mount({ card: id });
+      expect(panel()).toBeNull();
+      m.f.board([{ ...QUESTION, row: 'row-9' }, WORKING]);
+      expect(panel()).toHaveAccessibleName('Carte : Miniatures au premier scan');
+      expect(m.f.of('openrig.archive')).toEqual([]);
+      m.r.unmount();
+    }
+  });
+  it('closed by the person, no later board opens it again', async () => {
+    const m = mount({ card: 'h1' }); m.f.board([QUESTION]);
+    await userEvent.click(within(panel()!).getByRole('button', { name: 'Fermer' }));
+    m.f.board([WORKING, QUESTION]);
+    expect(panel()).toBeNull();
+  });
+  it('out of the board, it opens in the archive', () => {
+    const m = mount({ card: 'a1' }); m.f.board([WORKING]);
+    expect([panel(), screen.queryByRole('grid') !== null]).toEqual([null, true]);
+    m.f.archived({ cards: [card('a1', { column: 'delivered', kind: 'delivered', title: 'Export CSV' })], total: 1 });
+    expect(panel()).toHaveAccessibleName('Carte : Export CSV');
+    expect(screen.getByRole('button', { name: 'Archives' })).toHaveAttribute('aria-pressed', 'true');
+    expect(m.f.of('openrig.archive')).toHaveLength(1);
+  });
+  it('on no card, archived neither: the strip says so, once, and the board stays', async () => {
+    const m = mount({ card: 'gone' }); m.f.board([WORKING]);
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    m.f.archived({ cards: [], total: 0 });
+    expect(region().querySelector('.orb-said')).toHaveTextContent(/^ligne introuvable$/);
+    expect(screen.getByRole('grid')).toBeInTheDocument();
+    expect(panel()).toBeNull();
+    await userEvent.click(hitOf('Bloc de code'));
+    expect(region()).not.toHaveTextContent('ligne introuvable');
+    m.f.board([WORKING]);
+    expect(m.f.of('openrig.archive')).toHaveLength(1);
+  });
+  it('an archive that cannot be read says why, not that the card is unknown', () => {
+    const m = mount({ card: 'gone' }); m.f.board([WORKING]);
+    m.f.archived({ error: 'unreachable' });
+    expect(region().querySelector('.orb-said')).toHaveTextContent('OpenRig ne répond pas');
   });
 });
 

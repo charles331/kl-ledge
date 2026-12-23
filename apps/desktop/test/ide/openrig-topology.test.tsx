@@ -601,6 +601,22 @@ describe('a card named by the navigation', () => {
       { id: 'c-proto', column: 'waiting', kind: 'stalled', since: new Date(NOW).toISOString(), title: 'Câbler le protocole', asks: [], updates: 0 }] });
     expect(screen.getByRole('complementary', { name: /Câbler le protocole/ })).toBeTruthy();
   });
+
+  it('a task clicked here opens its mission, being neither the first of its rows nor the one that decides', async () => {
+    const f = fake(), nav: { section: 'topology' | 'missions'; card?: string } = { section: 'topology' };
+    const page = () => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" {...nav} sessions={[]} asks={[]} output={[]} onTab={vi.fn()} onLaunch={vi.fn()}
+      dispatch={a => { if (a.type === 'openrig' && a.section === 'missions') Object.assign(nav, { section: a.section, card: a.card }); }} /></LangProvider>;
+    const r = render(page());
+    const M = 'mission:export';
+    await f.emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true }, missions: [{ id: 'export', title: 'Exporter en CSV' }], cards: [
+      { id: M, column: 'running', kind: 'working', since: new Date(NOW).toISOString(), title: 'Exporter en CSV', asks: [], updates: 0, mission: 'export', row: 'last' }] });
+    await f.emit({ type: 'openrig.state', requestId: f.last('openrig.status')!.requestId, machineId: 'local', state: state() });
+    await f.map({ map: map({ tasks: [task('Première', LEAD, FRONT, { id: 'first', card: M }), task('Celle du milieu', LEAD, BACK, { id: 'middle', card: M }), task('Dernière', LEAD, REVIEW, { id: 'last', card: M })] }) });
+    await click(/^back,/);
+    await click(/^Celle du milieu/);
+    r.rerender(page());
+    expect(screen.getByRole('complementary', { name: 'Carte : Exporter en CSV' })).toBeTruthy();
+  });
 });
 
 describe('the lines', () => {

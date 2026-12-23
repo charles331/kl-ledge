@@ -8,7 +8,7 @@ import { sessionOfSeat } from '../../../openrig/model';
 import { Archive } from './Archive';
 import { Card, useAge, type CardAttach } from './Card';
 import { Drawer } from './Drawer';
-import { useReadError } from './errorText';
+import { useErrorText, useReadError } from './errorText';
 import { GateCard } from './GateCard';
 import { boardColumns, keepAttaching, NEW_MISSION, runningSeats, seatName, shownColumns, urgencyFrom, type Attaching } from './model';
 import { hiddenOn, setHiddenOn } from './prefs';
@@ -25,11 +25,11 @@ import '../../../styles/openrig-board.css';
 export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, card, dispatch }: {
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The card the navigation names. */ card?: string | undefined; dispatch(a: NavAction): void;
+  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The card the navigation names, or a row it shows. */ card?: string | undefined; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const age = useAge(), readError = useReadError();
+  const age = useAge(), readError = useReadError(), errorText = useErrorText();
   // « Masquer les livrées », remembered per machine (board-archive sheet §1).
   const [hidden, setHidden] = useState(() => ({ machine, on: hiddenOn(machine) }));
   const hide = hidden.machine === machine ? hidden.on : hiddenOn(machine);
@@ -42,21 +42,23 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [entered, setEntered] = useState(0);
   // The archive in place of the grid (board-archive sheet §2), read from the machine while it is open.
   const [archiving, setArchiving] = useState(false);
-  const archive = useOpenRigArchive(client, machine, archiving);
+  // The card the navigation names, until it is found: on the board once read, else in the archive (`archive`: it was asked).
+  const [named, setNamed] = useState<{ id: string; archive?: true } | null>(null);
+  const archive = useOpenRigArchive(client, machine, archiving || named?.archive === true);
   // The delay just chosen, shown until the daemon answers; its pushed board then carries it.
   const [choosing, setChoosing] = useState<number | null>(null);
   // The daemon refused or could not keep the last delay: « Délai non enregistré. » until the next choice (sheet, 2026-12-22).
   const [notSaved, setNotSaved] = useState(false);
-  // The attach form open in a card, and what the strip says of the last attach (#217). Each names its machine: another's is not shown.
+  // The attach form open in a card, and what the strip says: of the last attach (#217), or of a card not found. Each names its machine: another's is not shown.
   const [attachState, setAttaching] = useState<Attaching | null>(null);
-  const [attachSaid, setAttachSaid] = useState<{ machine: string; text: string; refused?: true } | null>(null);
+  const [said, setSaid] = useState<{ machine: string; text: string; refused?: true } | null>(null);
   // An attach done to the card whose panel was open: the panel goes to the mission's card.
   const [follow, setFollow] = useState<{ machine: string; from: string; mission: string } | null>(null);
   // The « il y a N s » of the last event, kept current.
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
   useEffect(() => { setOpen(null); setAsking(false); }, [machine]);
-  useEffect(() => { if (card !== undefined) { setArchiving(false); setOpen(card); } }, [machine, card]);
+  useEffect(() => { setNamed(card === undefined ? null : { id: card }); if (card !== undefined) { setArchiving(false); setOpen(null); setSaid(null); } }, [machine, card]);
 
   const read = board.read;
   const missions = useMemo(() => read?.missions ?? [], [read]);
@@ -66,6 +68,19 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   // A new delay moves tasks between « Livré » and the archive: read the archive again.
   const after = read?.archiveAfterMs;
   const { reload } = archive;
+  // The card named is opened once. One found nowhere is said in the strip: its work may have left the queue since it was named.
+  const searched = archive.error !== undefined || archive.total !== undefined;
+  useEffect(() => {
+    if (!named || !read) return;
+    const { id } = named, on = read.cards.find(c => c.id === id) ?? read.cards.find(c => c.row === id || c.asks.includes(id));
+    if (on) setOpen(on.id);
+    else if (!named.archive) { reload(); setNamed({ id, archive: true }); return; }
+    else if (!searched) return;
+    else if (archive.cards.some(c => c.id === id)) { setArchiving(true); setOpen(id); }
+    // A daemon with no archive has nowhere else to look.
+    else setSaid({ machine, text: errorText(archive.error && archive.error !== 'outdated' ? archive.error : 'not_found'), refused: true });
+    setNamed(null);
+  }, [named, read, searched]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (archiving) reload(); }, [after]); // eslint-disable-line react-hooks/exhaustive-deps
   // A saved delay stays shown until the board the daemon pushes after it carries it.
   useEffect(() => { if (choosing !== null && after === choosing) setChoosing(null); }, [after, choosing]);
@@ -78,8 +93,8 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       if (r.error === 'invalid' || r.error === 'not_saved') setNotSaved(true);
     }, () => setChoosing(null));
   };
-  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); setAttachSaid(null); };
-  const openCard = (id: string) => { setOpen(id); setAttachSaid(null); setEntered(n => n + 1); };
+  const toggleArchive = (on: boolean) => { setNamed(null); setArchiving(on); setOpen(null); setNotSaved(false); setSaid(null); };
+  const openCard = (id: string) => { setNamed(null); setOpen(id); setSaid(null); setEntered(n => n + 1); };
   /** Closes the panel and gives the focus back to its card, when that is still shown. */
   const closeCard = () => {
     const from = [...root.current?.querySelectorAll<HTMLElement>('[data-card]') ?? []].find(e => e.dataset.card === open);
@@ -142,24 +157,24 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     const { choice } = attaching, fresh = choice === NEW_MISSION;
     const text = fresh ? m.attach.created(c.title) : m.attach.attached(missions.find(x => x.id === choice)?.title ?? choice);
     const mine = (a: Attaching | null): a is Attaching => a?.machine === machine && a.id === c.id;
-    setAttachSaid(null);
+    setSaid(null);
     setAttaching({ ...attaching, busy: true, error: null });
     const r = await sendAttach(client, machine, { qitemId: c.id, mission: fresh ? null : choice });
     // Done: the board the machine pushes next moves the card, nothing is guessed here.
     if (r.ok) {
       setAttaching(a => (mine(a) ? null : a));
-      setAttachSaid({ machine, text });
+      setSaid({ machine, text });
       const mission = r.mission ?? (fresh ? null : choice);
       if (mission) setFollow({ machine, from: c.id, mission });
       return;
     }
     setAttaching(a => (mine(a) ? { ...a, busy: false, error: r.error ?? 'refused' } : a));
     // The machine reads its board again at once, and the card with its form goes: the strip keeps the word.
-    if (r.error === 'already') setAttachSaid({ machine, text: m.attach.already, refused: true });
+    if (r.error === 'already') setSaid({ machine, text: m.attach.already, refused: true });
   };
   const attachOf = (c: BoardCard): CardAttach | undefined => (!c.loose || !canAttach ? undefined : {
     form: attaching?.id === c.id ? attaching : null, busy: attaching?.busy === true, missions,
-    toggle: () => { setAttachSaid(null); setAttaching(attaching?.id === c.id ? null : { machine, id: c.id, choice: '', busy: false, error: null }); },
+    toggle: () => { setSaid(null); setAttaching(attaching?.id === c.id ? null : { machine, id: c.id, choice: '', busy: false, error: null }); },
     choose: choice => setAttaching(a => a && { ...a, choice }), submit: () => void attach(c)
   });
   const byColumn = boardColumns(cards, false, urgency);
@@ -179,7 +194,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
         <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
         <span className="orb-fill" />
-        <span className={`orb-said${attachSaid?.refused ? ' orb-err' : ''}`} aria-live="polite">{attachSaid?.machine === machine ? attachSaid.text : ''}</span>
+        <span className={`orb-said${said?.refused ? ' orb-err' : ''}`} aria-live="polite">{said?.machine === machine ? said.text : ''}</span>
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}
       </div>
       {/* A low window: the gate card and the bar scroll away, the board keeps a minimum height (openrig-board.css). */}
