@@ -54,10 +54,10 @@ export function openRigUpdatesOf(updater: OpenRigUpdater, backups: Pick<OpenRigB
   };
 }
 
-/** The daemon's own. `over`: for tests. */
+/** The daemon's own; none on native Windows, where OpenRig does not run: nothing is offered, asked of npm or written. `over`: for tests. */
 export function createOpenRigUpdates({ openrig, env, platform, ledgeUpdating }: Parameters<OpenRigUpdatesFor>[0], over: Partial<OpenRigUpdaterDeps> = {}): OpenRigUpdates | undefined {
   const { exclusive } = openrig;
-  if (!exclusive) return undefined;
+  if (!exclusive || platform === 'win32') return undefined;
   const openrigHome = over.openrigHome ?? process.env.OPENRIG_HOME ?? join(homedir(), '.openrig');
   let backups!: OpenRigBackups;
   const updater = createOpenRigUpdater({

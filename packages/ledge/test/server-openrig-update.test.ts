@@ -1,11 +1,11 @@
 // #164 OpenRig's update in the daemon: the asker alone is answered, every local front is told the progress, a phone nothing; and
 // neither Ledge nor OpenRig is updated while the other is.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { parseServerMessage, type OpenRigUpdateAsk, type OpenRigUpdateRun, type OpenRigUpdateView, type ServerMessage } from '@ledge/protocol';
+import { OpenRigUpdateAskSchema, parseServerMessage, type OpenRigUpdateAsk, type OpenRigUpdateRun, type OpenRigUpdateView, type ServerMessage } from '@ledge/protocol';
 import { startDaemon } from '../src/daemon/index.js';
 import type { InfraService } from '../src/daemon/openrigInfra.js';
 import type { OpenRigBackups } from '../src/daemon/openrigBackups.js';
@@ -185,6 +185,41 @@ describe('#164 the daemon answers for OpenRig’s update', () => {
   });
 });
 
+describe('#164 native Windows, where OpenRig does not run', () => {
+  /** A server of `platform` with the real updates, over an OpenRig that would be there; what was asked of the machine. */
+  async function on(platform: NodeJS.Platform) {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-openrig-native-')), touched: string[] = [];
+    const spy = <T extends object>(what: string, answer: () => unknown) => new Proxy({} as T, { get: (_t, name) => async () => { touched.push(`${what}.${String(name)}`); return answer(); } });
+    const exclusive = async (): Promise<null> => { touched.push('exclusive'); return null; };
+    const updates: OpenRigUpdatesFor = o => createOpenRigUpdates(o, {
+      package: spy<OpenRigPackage>('package', () => ({ refused: 'not_installed' })), backups: () => spy<OpenRigBackups>('backups', () => []),
+      daemons: async () => { touched.push('daemons'); return []; }, health: async () => [], openrigHome: join(dir, '.openrig'), dir: join(dir, 'openrig'), unitPath: join(dir, 'unit')
+    });
+    const { asker } = await serve(undefined, { platform, openrigUpdates: updates, openrig: { state: async () => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: 'now' }), peek: () => undefined, exclusive } as never });
+    const snapshot = asker.got.find(m => m.type === 'snapshot');
+    return { asker, touched, dir, offered: snapshot?.type === 'snapshot' && snapshot.daemon?.openrigUpdate };
+  }
+  const asks: OpenRigUpdateAsk[] = [
+    { kind: 'read' }, { kind: 'check' }, { kind: 'start', to: '0.8.3', restore: 'last' }, { kind: 'retryStart' }, { kind: 'comeBack' }, { kind: 'backup' },
+    { kind: 'removeBackup', id: ID }, { kind: 'folder', id: ID }, { kind: 'notify', on: true }
+  ];
+
+  it('nothing of the update is offered, every ask is refused, and nothing is run, read nor written', async () => {
+    expect(asks.map(a => a.kind).sort()).toEqual(OpenRigUpdateAskSchema.options.map(o => o.shape.kind.value).sort());
+    const { asker, touched, dir, offered } = await on('win32');
+    expect(offered).toBeUndefined();
+    for (const ask of asks) expect(await asker.ask(ask), ask.kind).toEqual({ error: 'failed' });
+    expect(touched).toEqual([]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('elsewhere the same daemon offers it and asks npm by itself', async () => {
+    const { touched, offered } = await on('linux');
+    expect(offered).toBe(true);
+    await until(() => touched.includes('package.locate'));
+  });
+});
+
 describe('#164 the phone', () => {
   it('its gateway refuses the ask', async () => {
     const g = setup();
@@ -208,7 +243,7 @@ describe('#164 one update at a time', () => {
     const home = mkdtempSync(join(tmpdir(), 'ledge-openrig-updates-')), exclusive = vi.fn(async () => null);
     const pkg = { locate: async () => ({ refused: 'not_installed' }), latest: async () => null } as unknown as OpenRigPackage;
     let busy = true;
-    const updates: OpenRigUpdatesFor = o => createOpenRigUpdates(o, { package: pkg, openrigHome: join(home, '.openrig'), dir: join(home, 'openrig'), unitPath: join(home, 'unit'), daemons: async () => [], health: async () => [] });
+    const updates: OpenRigUpdatesFor = o => createOpenRigUpdates({ ...o, platform: 'linux' }, { package: pkg, openrigHome: join(home, '.openrig'), dir: join(home, 'openrig'), unitPath: join(home, 'unit'), daemons: async () => [], health: async () => [] });
     const { asker } = await serve(undefined, { openrigUpdates: updates, openrig: { state: async () => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: 'now' }), peek: () => undefined, exclusive } as never, updater: { running: () => busy } as never });
     expect(await asker.ask({ kind: 'start', to: '0.8.3', restore: 'last' })).toMatchObject({ result: 'busy' });
     expect(exclusive).not.toHaveBeenCalled();

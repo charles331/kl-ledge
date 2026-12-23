@@ -5,6 +5,9 @@ import * as sqlite from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOpenRigBackups, type MoveJournal } from '../src/daemon/openrigBackups.js';
 import { copyDatabase } from '../src/daemon/sqliteCopyWorker.js';
+import { canSymlink, linuxOnly, linuxOnlySuite } from './platform.js';
+
+// #164: the backups of OpenRig's data. Native Windows has no OpenRig, so none of them (server-openrig-update.test.ts holds the daemon to it).
 
 /** Stands for a daemon that dies around a move: the n-th rename from now is made (or not), then nothing more is. */
 const crash = vi.hoisted(() => ({ left: Infinity, made: true, dead: false, copied: (_from: string): void => undefined }));
@@ -54,7 +57,7 @@ function openrig(at = mkdtempSync(join(tmpdir(), 'openrig-'))): sqlite.DatabaseS
   d.exec('PRAGMA journal_mode=WAL; CREATE TABLE events(id INTEGER PRIMARY KEY, what TEXT); CREATE TABLE "odd ""name"(a); INSERT INTO events(what) VALUES (\'early\'); PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0; INSERT INTO events(what) VALUES (\'late\')');
   write(join(at, 'studio', 'data', 'page.md'), 'old studio');
   write(join(at, 'studio', 'run.sh'), '#!/bin/sh', 0o755);
-  symlinkSync('/nowhere/at/all', join(at, 'studio', 'current'));
+  if (canSymlink) symlinkSync('/nowhere/at/all', join(at, 'studio', 'current'));
   write(join(at, 'plugins', 'core', 'hook.json'), 'old plugin');
   return d;
 }
@@ -65,7 +68,7 @@ afterEach(() => { Object.assign(crash, { left: Infinity, made: true, dead: false
 const backups = (more: Partial<Parameters<typeof createOpenRigBackups>[0]> = {}) => createOpenRigBackups({ openrigHome: home, now: () => T, ...more });
 const made = async (b = backups()) => { const r = await b.make({ from: '0.8.1', to: '0.8.3' }); if (!r.ok) throw new Error(r.reason); return { id: r.id, dir: join(home, 'backups', r.id) }; };
 
-describe('make', () => {
+linuxOnlySuite('linux-flow')('make', () => {
   it('copies every row, those of the -wal too, and leaves the source as it was', async () => {
     const files = ['openrig.sqlite', 'openrig.sqlite-wal'].map(f => join(home, f));
     const before = files.map(f => readFileSync(f));
@@ -234,7 +237,7 @@ describe('make', () => {
 describe('copyDatabase', () => {
   const to = () => join(mkdtempSync(join(tmpdir(), 'copy-')), 'c.sqlite');
 
-  it('goes through VACUUM INTO on a Node without backup()', async () => {
+  linuxOnly('posix-modes')('goes through VACUUM INTO on a Node without backup()', async () => {
     const dest = to();
     const { backup: _, ...old } = sqlite;
     expect(await copyDatabase(join(home, 'openrig.sqlite'), dest, old)).toEqual({ ok: true, rows: { events: 2, 'odd "name': 0 } });
@@ -258,7 +261,7 @@ describe('copyDatabase', () => {
   });
 });
 
-describe('list, folder, remove', () => {
+linuxOnlySuite('linux-flow')('list, folder, remove', () => {
   const hand = () => {
     write(join(home, 'openrig.sqlite.before-0.8.1'), 'x'.repeat(10));
     write(join(home, 'openrig.sqlite.before-0.8.1-wal'), 'x'.repeat(5));
@@ -331,7 +334,7 @@ describe('list, folder, remove', () => {
   it('counts the free room', async () => { expect(await backups().freeBytes()).toBeGreaterThan(0); });
 });
 
-describe('restore', () => {
+linuxOnlySuite('linux-flow')('restore', () => {
   const ASIDE = 'ledge-aside-20261222-220000';
   const later = (more = {}) => backups({ now: () => new Date(2026, 11, 22, 22, 0, 0).getTime(), ...more });
 
