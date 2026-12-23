@@ -1,6 +1,6 @@
 import type { BoardSent, HumanAnswer } from '@ledge/protocol';
-import { byHand, str, type Json, type QueueReader } from './openrigMissions.js';
-import { blockedOnOf, idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf, toPerson, workBySeat } from './openrigRowState.js';
+import { byHand, str, toPerson, type Json, type QueueReader } from './openrigMissions.js';
+import { blockedOnOf, idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf, workBySeat } from './openrigRowState.js';
 
 /**
  * #217: what the person sent a seat (an answer, a permission, a wake…), remembered so that the card says it until the seat is really

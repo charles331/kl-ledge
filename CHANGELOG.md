@@ -4,6 +4,22 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.84.0 - 2026-12-22
+
+### Nouveautés
+
+- **OpenRig › Infrastructure dit si OpenRig va bien, et quoi faire sinon.** Une carte par sujet : Supervision, Daemon, Coordinateur, Passerelle, tmux, Machines, Santé et « Usage, 24 heures ». Celles qui ont un point à régler passent devant, et un point rouge ou ambre le signale dans le menu OpenRig.
+- **Démarre, redémarre, arrête ou répare OpenRig depuis cet écran.** La confirmation dit ce qui s'interrompt. Une remarque de Santé mène à l'agent concerné.
+- **Le journal d'OpenRig se lit dans Ledge**, avec les commandes `rig` lancées depuis Ledge. « Copier le rapport » montre, puis copie, un résumé pour demander de l'aide, sans jeton, sans contenu de message et sans chemin personnel.
+- **« Réglages OpenRig »**, en bas du menu OpenRig, mène à Réglages › OpenRig, qui réunit ses préférences.
+- **Quand le mode auto refuse une action à un agent d'OpenRig, sa carte passe dans « À toi »**, en « Autorisation », avec l'action refusée et la raison. Tu réponds depuis la carte ou tu ouvres la session de l'agent.
+- **Aperçu : Ledge sur un PC Windows sans WSL.** Un second installateur, `Ledge.Desktop_0.84.0_x64-no-wsl-setup.exe`, apporte tout ce qu'il faut pour lancer Claude Code et Codex. Il n'a pas encore été essayé sur un vrai PC sans WSL. Si tu utilises WSL, garde l'installateur habituel : rien ne change pour toi.
+
+### Améliorations
+
+- La section Machines du menu OpenRig fait maintenant partie d'Infrastructure.
+- Les vidéos de « Quoi de neuf » suivent l'action de plus près, dans une image plus lisible.
+
 ## 0.83.1 - 2026-12-22
 
 ### À lire avant de mettre à jour depuis la 0.82.2 ou avant

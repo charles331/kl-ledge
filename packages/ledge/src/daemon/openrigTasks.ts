@@ -2,9 +2,9 @@ import { CARD_LINE_MAX, CARD_REPORT_MAX, CARD_REPORTS_MAX, CARD_TEXT_MAX, type C
 import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
-import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, saidIn, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
+import { delegates, ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, saidIn, str, titleOf, toPerson, type Json, type QueueReader } from './openrigMissions.js';
 import { isDrop, outcomeIn } from './openrigWords.js';
-import { awaitingSeat, blockedOnOf, delegates, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
+import { awaitingSeat, blockedOnOf, idOf, isAnswer, outcomeOf, type Place } from './openrigRowState.js';
 
 /**
  * #217: what a card's panel shows of its mission beyond the thread: its tasks, and what the person asked and answered. Everything is

@@ -5,12 +5,12 @@ import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
 import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
-import { askText, awaitingSeat, blockedOnOf, delegates, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, onRow, placeOf, STALLED_MS, tagsOf, toPerson, workBySeat, type PlaceContext } from './openrigRowState.js';
+import { askText, awaitingSeat, blockedOnOf, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, STALLED_MS, tagsOf, workBySeat, type PlaceContext } from './openrigRowState.js';
 import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
 import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
-  CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, type Json,
+  CHAIN_MAX, CHANGED_MS, delegates, ENDS, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
   type QueueReader
 } from './openrigMissions.js';
 import { isDrop, rerouteIn } from './openrigWords.js';
