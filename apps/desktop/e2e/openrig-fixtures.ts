@@ -61,6 +61,9 @@ export const KERNEL_QUEUE = { kernel: [1, 2, 3, 4].map(maxRow) };
 
 // ── #162: the Missions board, one card per kind, as docs/mockups/ledge-openrig-gate-board-flow.html §1 shows it ──
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+/** What a delivered task's age is counted from: today at 15:00, whatever the hour of the run. 27 hours before it is always « Hier ». */
+export const ARCHIVE_NOW = new Date().setHours(15, 0, 0, 0);
+const hAgo = (h: number) => new Date(ARCHIVE_NOW - h * 3_600_000).toISOString();
 const card = (id: string, o: Partial<BoardCard>): BoardCard => ({ id, column: 'running', kind: 'working', since: ago(4), title: id, asks: [], updates: 0, ...o });
 export const BOARD_CARDS: BoardCard[] = [
   card('n1', { column: 'mine', kind: 'team_choice', title: 'Export CSV des rapports', since: ago(1), asks: ['ask-team'], holder: { seat: 'coord-agent@ledge' },
@@ -70,7 +73,7 @@ export const BOARD_CARDS: BoardCard[] = [
     waitsOn: { kind: 'row', text: 'Miniatures au premier scan', qitemId: 'h1' } }),
   card('h1', { mission: 'hold-lot-1', column: 'mine', kind: 'question', title: 'Miniatures au premier scan', since: ago(3), asks: ['ask-merge'], holder: { seat: 'review@hold-dev' },
     waitsOn: { kind: 'question', text: 'Fusionner la PR #12 maintenant ?', qitemId: 'ask-merge' } }),
-  card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: ago(60 * 20), holder: { seat: 'orch-lead@hold-dev' } }),
+  card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: hAgo(20), holder: { seat: 'orch-lead@hold-dev' } }),
   card('l3', { mission: 'ledge-258', column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', since: ago(4), asks: ['ask-perm'], holder: { seat: 'codex@ledge-dev' },
     waitsOn: { kind: 'question', text: 'Autoriser : git push origin fix/voice-label ?', qitemId: 'ask-perm' } }),
   card('l2', { mission: 'ledge-258', title: 'Bloc de code qui dépasse à 1280 px', since: ago(4), holder: { seat: 'dev@ledge-dev', activity: 'running', step: 'dev.build' } }),
@@ -78,8 +81,8 @@ export const BOARD_CARDS: BoardCard[] = [
   card('l7', { mission: 'ledge-258', column: 'waiting', kind: 'unclaimed', title: 'Captures du site', since: ago(8), holder: { seat: 'design@ledge-dev' }, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } }),
   card('l4', { mission: 'ledge-258', column: 'waiting', kind: 'held', title: 'Migration des jetons de couleur', since: ago(6), holder: { seat: 'review@ledge-dev', activity: 'idle' },
     waitsOn: { kind: 'wake', text: 'la CI', at: new Date(Date.now() + 24 * 60_000).toISOString() } }),
-  card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: ago(60 * 22), holder: { seat: 'review@ledge-dev' } }),
-  card('l8', { mission: 'ledge-258', column: 'delivered', kind: 'canceled', title: 'Ancien thème clair', since: ago(60 * 23), holder: { seat: 'dev@ledge-dev' }, waitsOn: { kind: 'row', text: 'remplacé par le DS', qitemId: 'l8' } })
+  card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: hAgo(22), holder: { seat: 'review@ledge-dev' } }),
+  card('l8', { mission: 'ledge-258', column: 'delivered', kind: 'canceled', title: 'Ancien thème clair', since: hAgo(23), holder: { seat: 'dev@ledge-dev' }, waitsOn: { kind: 'row', text: 'remplacé par le DS', qitemId: 'l8' } })
 ];
 const q = (id: string, seat: string, rig: string, role: string, summary: string, question: string, options: Array<[string, string, boolean?]>): HumanAsk => ({
   id, kind: 'decision', alert: false, priority: 'routine', from: { seat, rig, role }, summary, body: '', bodyTruncated: false, detail: null, evidenceRef: null,
@@ -97,7 +100,6 @@ export const BOARD = (gate: Partial<GateStatus> = {}): Omit<OpenRigBoardChanged,
 });
 /** The board's archive (docs/mockups/ledge-openrig-board-archive.md, its fake daemon): tasks delivered more than a day ago, and one
  *  delivered a few hours ago that is the only card of its mission. All names and texts are made up. */
-const hAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 const done = (id: string, hours: number, title: string, mission: string | undefined, seat: string, kind: 'delivered' | 'denied' | 'canceled' = 'delivered', why?: string): BoardCard =>
   card(id, { column: 'delivered', kind, since: hAgo(hours), title, ...(mission ? { mission } : {}), holder: { seat }, ...(why ? { waitsOn: { kind: 'row', text: why, qitemId: id } } : {}) });
 export const ARCHIVE_MISSIONS = [{ id: 'site-082', title: 'Site · version 0.82' }];
