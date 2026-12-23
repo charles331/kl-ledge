@@ -33,9 +33,13 @@ test.setTimeout(60_000);
 /** The sidebar's OpenRig menu (#194: the OpenRig window's former rail), opened by the activity bar's Rigs button. */
 const view = (page: Page) => page.getByRole('complementary', { name: 'OpenRig sur Local' });
 const nav = (page: Page) => view(page).getByRole('navigation', { name: 'Sections d’OpenRig' });
-/** The OpenRig window's Rigs section, and one of its rig cards. */
-const rigsSection = (page: Page) => page.locator('.ide-orp').getByRole('region', { name: 'Rigs' });
-const card = (page: Page, name: string) => rigsSection(page).getByRole('article', { name, exact: true });
+/** A rig's panel, from the OpenRig window's Topologie section. */
+async function rigPanel(page: Page, name: string) {
+  await nav(page).getByRole('button', { name: 'Topologie' }).click();
+  const section = page.locator('.ide-orp').getByRole('region', { name: 'Topologie' });
+  await section.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  return section.getByRole('complementary', { name });
+}
 
 /** French, dark, the IDE up, then the sidebar's OpenRig menu (the OpenRig window is the « OpenRig · Local » tab, lot 7, #194). */
 async function boot(page: Page) {
@@ -57,13 +61,11 @@ test('the OpenRig window: daemon, kernel, rigs; a stop asks first and runs the c
   await expect(tiles).toContainText(/Daemon\s*en marche/);
   await expect(tiles).toContainText(/Kernel\s*1 siège/);
   await page.screenshot({ path: info.outputPath('openrig-page.png') });
-  // The Rigs section: the kernel, the rigs with starter's roles.
-  await nav(page).getByRole('button', { name: /^Rigs/ }).click();
-  await expect(card(page, 'kernel')).toBeVisible();
-  await expect(card(page, 'starter')).toContainText('build');
-  // Stop asks under the card, with the command, and runs it.
-  await card(page, 'starter').getByRole('button', { name: 'Arrêter starter' }).click();
-  const confirm = card(page, 'starter').getByRole('group', { name: /starter/ });
+  // Topologie: starter with its seats; in its panel, Stop asks with the command, and runs it.
+  const starter = await rigPanel(page, 'starter');
+  await expect(page.locator('.ide-orp').getByRole('button', { name: /^build/ })).toBeVisible();
+  await starter.getByRole('button', { name: 'Arrêter…' }).click();
+  const confirm = starter.getByRole('group', { name: /starter/ });
   await expect(confirm).toContainText('rig down starter --snapshot');
   await page.screenshot({ path: info.outputPath('openrig-confirm.png') });
   await confirm.getByRole('button', { name: 'Confirmer l’arrêt' }).click();
@@ -95,8 +97,7 @@ test('launching a rig: 3 builders and 3 reviewers, then launched', async ({ page
 
 test('a running rig\'s seats: 3 builders and 3 reviewers, added while it runs', async ({ page }, info) => {
   const daemon = await boot(page);
-  await nav(page).getByRole('button', { name: /^Rigs/ }).click();
-  await card(page, 'starter').getByRole('button', { name: 'starter', exact: true }).click();
+  await (await rigPanel(page, 'starter')).getByRole('button', { name: 'Ouvrir l’onglet Rig' }).click();
   for (const role of ['dev.build', 'dev.review']) for (let i = 0; i < 2; i++) await page.getByRole('button', { name: `Un siège de plus pour ${role}` }).click();
   await expect(page.getByText(/Ajoute build-2, build-3|Ajoute .*build-3/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('openrig-seats.png') });
@@ -108,10 +109,10 @@ test('a running rig\'s seats: 3 builders and 3 reviewers, added while it runs', 
 });
 
 // #163 (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »): the coordinator replaces the kernel from
-// the Rigs section. « Plus tard » and back; the switch fails before the receiver is set (the offer shows the step), then after it (the
+// Infrastructure. « Plus tard » and back; the switch fails before the receiver is set (the offer shows the step), then after it (the
 // coordinator's card alone shows it), each time back to the kernel; then it runs (slowly) and holds.
 for (const theme of ['dark', 'light'] as const) {
-  test(`the coordinator replaces the kernel from the Rigs section (${theme})`, async ({ page }) => {
+  test(`the coordinator replaces the kernel from Infrastructure (${theme})`, async ({ page }) => {
     const shots = process.env.LEDGE_COORD_SHOTS;
     const shot = async (name: string, el: import('@playwright/test').Locator) => { if (shots) await el.screenshot({ path: `${shots}/${name}-${theme}.png` }); };
     await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, theme);
@@ -130,10 +131,10 @@ for (const theme of ['dark', 'light'] as const) {
     await page.goto('/');
     await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
     await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
-    await nav(page).getByRole('button', { name: /^Rigs/ }).click();
-    const section = page.getByRole('region', { name: 'Rigs' });
+    await nav(page).getByRole('button', { name: /^Infrastructure/ }).click();
+    const section = page.locator('.ide-orp');
     const card = page.getByRole('region', { name: 'Coordination' });
-    const coordinator = page.getByRole('article', { name: 'Coordination' });
+    const coordinator = page.getByRole('region', { name: 'Coordinateur' });
     await expect(card).toContainText('Le kernel tourne (4 sièges).');
     await expect(card).toContainText('4 lignes ouvertes de Max seront confiées au coordinateur');
     await shot('before', card);
@@ -160,6 +161,7 @@ for (const theme of ['dark', 'light'] as const) {
     await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
     await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
     await expect(coordinator.getByRole('alert')).toContainText('4 · Vérifier');
+    await expect(coordinator.getByRole('alert')).toContainText('did not take');
     await expect(card).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Revenir au kernel' })).toHaveCount(1);
     await shot('failed-coordinator', coordinator);
@@ -181,8 +183,8 @@ for (const theme of ['dark', 'light'] as const) {
     expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([enable, { kind: 'coordinator.disable' }, enable, { kind: 'coordinator.disable' }, enable]);
   });
 
-  // A half switch read from OpenRig's state alone (a fresh page, no action in memory): the kernel keeps its card, the coordinator's
-  // says so and offers the way back.
+  // A half switch read from OpenRig's state alone (a fresh page, no action in memory): the kernel is a team of the map beside the
+  // coordinator, whose card says so and offers the way back.
   test(`a half switch shows the kernel beside the coordinator (${theme})`, async ({ page }) => {
     const shots = process.env.LEDGE_COORD_SHOTS;
     await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, theme);
@@ -193,11 +195,10 @@ for (const theme of ['dark', 'light'] as const) {
     await page.goto('/');
     await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
     await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
-    await nav(page).getByRole('button', { name: /^Rigs/ }).click();
-    const section = page.getByRole('region', { name: 'Rigs' });
-    const coordinator = page.getByRole('article', { name: 'Coordination' });
-    await expect(section.getByRole('article', { name: 'kernel' })).toBeVisible();
-    await expect(coordinator.getByRole('status')).toContainText('Bascule incomplète');
+    await nav(page).getByRole('button', { name: /^Infrastructure/ }).click();
+    const section = page.locator('.ide-orp');
+    const coordinator = page.getByRole('region', { name: 'Coordinateur' });
+    await expect(coordinator).toContainText('Bascule incomplète');
     if (shots) { await coordinator.screenshot({ path: `${shots}/incomplete-${theme}.png` }); await section.screenshot({ path: `${shots}/incomplete-section-${theme}.png` }); }
     await coordinator.getByRole('button', { name: 'Revenir au kernel' }).click();
     await expect(coordinator.getByRole('group')).toContainText('Ses lignes ouvertes reviennent à Max.');

@@ -47,7 +47,7 @@ export function Dialog({ title, doc, keepFocus, onClose, onGo, className, childr
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
-function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
+export function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.infra;
   const [copied, setCopied] = useState<{ shown: unknown } | null>(null);
   // The clipboard of the button's own window: the main one's is refused while a detached window has the focus.

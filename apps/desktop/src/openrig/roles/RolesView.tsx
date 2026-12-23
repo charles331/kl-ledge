@@ -34,7 +34,7 @@ export function RolesView({ client, machine, machineLabel, roles, roleId, seat, 
   const error = roles.error;
   if (roles.status === 'loading' || roles.status === 'idle') return <Loading label={r.loading} />;
   if (error === 'daemon_stopped') return (
-    <div className="orr-state"><h4><span className="or-dot" />{r.daemonStoppedT(machineLabel)}</h4><p>{r.daemonStopped}</p><div className="orr-acts"><button type="button" className="orr-btn" onClick={() => dispatch({ type: 'openrig', section: 'rigs' })}>{r.goRigs}</button></div></div>
+    <div className="orr-state"><h4><span className="or-dot" />{r.daemonStoppedT(machineLabel)}</h4><p>{r.daemonStopped}</p><div className="orr-acts"><button type="button" className="orr-btn" onClick={() => dispatch({ type: 'openrig', section: 'topology' })}>{r.goTopology}</button></div></div>
   );
   if (error === 'outdated') return <div className="orr-state"><p>{r.outdated}</p></div>;
   if (error === 'offline') return <div className="orr-state"><p>{t.openrig.offline}</p></div>;

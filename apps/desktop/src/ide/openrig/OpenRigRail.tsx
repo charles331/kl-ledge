@@ -63,8 +63,8 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' } });
   const dot = state?.installed === false ? null : dotOf(input);
 
-  // The daemon's confirmation lives while the daemon still runs, as it did in the window's rail; the kernel's and the rigs' are the
-  // Rigs section's own.
+  // The daemon's confirmation lives while the daemon still runs, as it did in the window's rail; the rigs' are
+  // Topologie's own.
   const offered = (a: OpenRigAction): boolean => {
     if (!up || !state) return false;
     const co = coordinatorOffered(state, a);
@@ -79,7 +79,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const { running } = useOpenRigActivity(client, machine);
   const pending = [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
-  const counts = useMemo(() => navCounts(state, mine), [state, mine]);
+  const counts = useMemo(() => navCounts(mine), [mine]);
 
   const d: OpenRigDone | null = view.last;
   const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, DAEMON) ? rigErrorText(t, d.error ?? '') : null;

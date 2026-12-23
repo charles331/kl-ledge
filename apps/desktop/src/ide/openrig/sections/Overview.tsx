@@ -34,10 +34,10 @@ export function Overview({ state, machine, label, sessions, asks, output, dispat
           <small>{tiles.kernel.coordinator ? p.coord.title : o.kernel}</small><b>{tiles.kernel.up ? p.seats(tiles.kernel.seats) : p.stopped}</b>
           <span>{tiles.kernel.coordinator ? p.coord.seat : tiles.kernel.roles.join(', ') || '—'}</span>
         </button>
-        <button type="button" className="ide-orp-tile" onClick={() => go('rigs')}>
+        <button type="button" className="ide-orp-tile" onClick={() => go('topology')}>
           <small>{o.rigs}</small><b>{p.rigsOf(tiles.rigs.running, tiles.rigs.total)}</b><span>{p.runningOn(label)}</span>
         </button>
-        <button type="button" className={cls('ide-orp-tile', tiles.seats.waiting > 0 && 'warn')} onClick={() => go('rigs')}>
+        <button type="button" className={cls('ide-orp-tile', tiles.seats.waiting > 0 && 'warn')} onClick={() => go('topology')}>
           <small>{t.ide.launchRig.seats}</small><b>{p.active(tiles.seats.active)}</b><span>{p.waiting(tiles.seats.waiting)}</span>
         </button>
       </div>

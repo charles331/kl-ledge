@@ -55,7 +55,7 @@ describe('the sidebar’s OpenRig menu', () => {
     expect(screen.getByRole('button', { name: 'Redémarrer le daemon' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Arrêter le daemon' })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Missions/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Rigs\s*3$/ })).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: /^Topologie$/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Spécifications$/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Infrastructure$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lancer un rig…/ })).toBeInTheDocument();
@@ -72,11 +72,11 @@ describe('the sidebar’s OpenRig menu', () => {
     expect(nav().getByRole('button', { current: 'page' })).toHaveTextContent('Missions');
   });
   it('follows the machine of the OpenRig tab in front, and keeps it once another tab comes forward', async () => {
-    const m = mount({ activeTab: openrigTab('srv'), section: 'rigs' });
+    const m = mount({ activeTab: openrigTab('srv'), section: 'topology' });
     expect(m.f.statuses()).toContain('srv');
     m.f.state('srv', state());
     expect(screen.getByRole('complementary', { name: /legion/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { current: 'page' })).toHaveTextContent('Rigs');
+    expect(nav().getByRole('button', { current: 'page' })).toHaveTextContent('Topologie');
     m.show(rigTab('srv', 'ledge-dev'));
     expect(screen.getByRole('complementary', { name: /legion/ })).toBeInTheDocument();
     expect(nav().queryByRole('button', { current: 'page' })).toBeNull();

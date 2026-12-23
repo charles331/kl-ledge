@@ -5,7 +5,7 @@ import { fakeDaemon, session, twoProjects } from './daemon';
 import { ideReady } from './ide';
 
 // The activity bar's Rigs button (no « ! » since 2026-11-09) and the sidebar's OpenRig menu it opens (#194,
-// docs/mockups/ledge-openrig-new-request.html §2); the rigs' actions and their confirmation, now in the OpenRig window's Rigs section.
+// docs/mockups/ledge-openrig-new-request.html §2); the rigs' actions and their confirmation, now in the OpenRig window's Topologie section.
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
 
 const LONG = 'a-rig-with-a-really-long-name-that-cannot-fit';
@@ -19,10 +19,10 @@ const rigsButton = (page: Page) => page.getByRole('navigation', { name: 'Activit
 /** The sidebar's OpenRig menu (the OpenRig window's former rail). */
 const view = (page: Page) => page.getByRole('complementary', { name: /^OpenRig on / });
 const nav = (page: Page) => view(page).getByRole('navigation', { name: 'OpenRig sections' });
-/** The OpenRig window's Rigs section, opened from the menu. */
-async function rigsSection(page: Page) {
-  await nav(page).getByRole('button', { name: /^Rigs/ }).click();
-  const section = page.locator('.ide-orp').getByRole('region', { name: 'Rigs' });
+/** The OpenRig window's Topologie section, opened from the menu. */
+async function topology(page: Page) {
+  await nav(page).getByRole('button', { name: 'Topology' }).click();
+  const section = page.locator('.ide-orp').getByRole('region', { name: 'Topology' });
   await expect(section).toBeVisible();
   return section;
 }
@@ -36,20 +36,19 @@ async function boot(page: Page, openrig: OpenRigState) {
   return daemon;
 }
 
-test('the Rigs button opens the OpenRig menu; its Rigs section shows the kernel and the rigs, a stop asks under the card, then the Output shows the command', async ({ page }) => {
+test('the Rigs button opens the OpenRig menu; its Topologie section shows the rigs, a stop asks in the rig panel, then the Output shows the command', async ({ page }) => {
   const daemon = await boot(page, state('running'));
   await rigsButton(page).click();
   await expect(view(page)).toBeVisible();
   await expect(view(page).getByRole('button', { name: 'Restart the daemon' })).toBeVisible();
-  await expect(nav(page).getByRole('button')).toHaveText([/^Missions/, /^Rigs/, /^Specs/, /^Infrastructure/]);
+  await expect(nav(page).getByRole('button')).toHaveText([/^Missions/, /^Topology/, /^Specs/, /^Infrastructure/]);
   await expect(view(page).getByRole('button', { name: 'Launch a rig…' })).toBeVisible();
   await expect(rigsButton(page).locator('.ide-badge')).toHaveCount(0);
 
-  const section = await rigsSection(page);
-  await expect(section.getByRole('article', { name: 'kernel' })).toBeVisible();
-  const starter = section.getByRole('article', { name: 'starter' });
-  await expect(starter).toBeVisible();
-  await starter.getByRole('button', { name: 'Stop starter' }).click();
+  const section = await topology(page);
+  await section.getByRole('button', { name: /^starter/ }).click();
+  const starter = section.getByRole('complementary', { name: 'starter' });
+  await starter.getByRole('button', { name: 'Stop…' }).click();
   const conf = starter.getByRole('group', { name: /starter/ });
   await expect(conf).toContainText('rig down starter');
   await conf.getByRole('button', { name: /^Confirm/ }).click();
@@ -68,19 +67,20 @@ test('a stopped daemon puts no « ! » on Rigs (the user, 2026-11-09) and the me
   await expect(view(page).getByRole('button', { name: 'Stop the daemon' })).toHaveCount(0);
 });
 
-// The old sidebar listed the rigs in 160 px; they now live in the window's Rigs section, whose narrowest place is a group among four.
-test('in a narrow group a long rig name keeps its card\'s actions visible', async ({ page }) => {
+// The old sidebar listed the rigs in 160 px; they now live in the window's Topologie section, whose narrowest place is a group among four.
+test('in a narrow group a long rig name keeps its panel\'s actions visible', async ({ page }) => {
   await boot(page, state('running'));
   await rigsButton(page).click();
-  const section = await rigsSection(page);
+  const section = await topology(page);
   await page.keyboard.press('Control+b');
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await expect(page.locator('.dv-groupview')).toHaveCount(4);
   const group = page.locator('.dv-groupview').filter({ has: page.locator('.ide-orp') });
   await expect.poll(async () => (await group.boundingBox())!.width).toBeLessThan(640);
-  const card = section.getByRole('article', { name: LONG });
-  await card.scrollIntoViewIfNeeded();
-  const stop = (await card.getByRole('button', { name: `Stop ${LONG}` }).boundingBox())!, box = (await card.boundingBox())!;
+  await section.getByRole('button', { name: new RegExp(`^${LONG}`) }).click();
+  const panel = section.getByRole('complementary', { name: LONG });
+  await panel.scrollIntoViewIfNeeded();
+  const stop = (await panel.getByRole('button', { name: 'Stop…' }).boundingBox())!, box = (await panel.boundingBox())!;
   expect(stop.x + stop.width).toBeLessThanOrEqual(box.x + box.width);
   expect(stop.width).toBeGreaterThan(8);
   expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

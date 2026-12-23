@@ -159,13 +159,13 @@ describe('the Roles view', () => {
     expect(screen.getByRole('option', { name: /ledge-developer/ })).toBeInTheDocument();
   });
 
-  it('states: the daemon stopped sends to Rigs; an invalid spec says where', async () => {
+  it('states: the daemon stopped sends to Topologie; an invalid spec says where', async () => {
     const stopped = fake({ listError: 'daemon_stopped' });
     const dispatch = vi.fn();
     mount(stopped.client, {}, dispatch);
     expect(await screen.findByText('Le daemon OpenRig est arrêté sur Local')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Aller à Rigs' }));
-    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'rigs' });
+    await userEvent.click(screen.getByRole('button', { name: 'Aller à Topologie' }));
+    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'topology' });
     cleanup();
     const invalid = fake({ details: { u1: { ...DEVELOPER, error: { kind: 'invalid', message: 'indentation inattendue', line: 4, col: 3 }, profiles: [], seats: [] } } });
     mount(invalid.client, { role: 'u1' });

@@ -120,6 +120,7 @@ export const en: Messages = {
     notFollowedYet: 'Ledge follows it in a few seconds.',
     talkToOperator: 'Talk to the operator', writeToLedge: 'Write to Ledge', operatorNotYet: 'Ledge does not follow the operator’s session yet: it shows up in a few seconds.',
     seatOf: (rig, role) => (role ? `Seat ${role} of the rig ${rig}` : `Seat of the rig ${rig}`), version: (v) => `OpenRig ${v}`,
+    rigStatus: (s) => ({ running: 'Running', stopped: 'Stopped', partial: 'Partial', starting: 'Starting…' } as Record<string, string>)[s] ?? s,
     daemon: 'Daemon', kernel: 'Kernel', rigs: 'Rigs', snapshot: (s) => `snapshot ${s}`,
     failed: (why) => `Failed: ${why}`,
     busy: 'Another OpenRig action is running on this machine.',
@@ -208,7 +209,7 @@ export const en: Messages = {
       unavailable: { harness_own_files: 'what the harness loads on its own: ~/.claude/CLAUDE.md, the rest of CLAUDE.md, memory, startup hooks;', effective_settings: 'effective settings after merge (only the fragments are known);', delivered_content: 'messages received after startup (queue, rig send).', harness_prompt: 'the harness base prompt.' },
       yImport: 'Imported', ySeat: (seat, path) => `Member ${seat} in ${path}`,
       loading: 'Reading roles…', loadingRole: 'Reading the role…',
-      daemonStoppedT: (m) => `The OpenRig daemon is stopped on ${m}`, daemonStopped: 'The role list and the seats come from the daemon. Start it from the Rigs page.', goRigs: 'Go to Rigs',
+      daemonStoppedT: (m) => `The OpenRig daemon is stopped on ${m}`, daemonStopped: 'The role list and the seats come from the daemon. Start it from the Topology page.', goTopology: 'Go to Topology',
       outdated: 'This machine\'s Ledge is too old to read roles. Update it.',
       failed: (e) => `The roles could not be read: ${e}`,
       missingFile: 'Source file missing', missingFileP: 'The library still lists this role but the file no longer exists. Its parameters are unknown.',
@@ -260,6 +261,12 @@ export const en: Messages = {
   },
   foot: { sessions: 'Local and SSH sessions', islandOn: 'Island active', islandOff: 'Island hidden', islandTitle: 'Island settings' },
   native: {
+    noWsl: {
+      title: 'This PC has no WSL',
+      body: 'This version of Ledge Desktop needs WSL. Without WSL, install the version without WSL: it brings Ledge, Node and Git.',
+      download: 'Download the version without WSL'
+    },
+    build: 'without WSL',
     start: {
       title: 'Ledge is starting on this PC',
       body: 'On first launch, Ledge Desktop sets up Ledge, Node and Git in your user folder. This can take a minute.'
@@ -1710,21 +1717,20 @@ export const en: Messages = {
     /** The old Rigs view's words (IDE lot 7b) the OpenRig menu, window and confirmations still use. */
     tasksView: 'Tasks (Ctrl+/)', tasksOpen: (n) => `${n} open`,
     rigsView: {
-      background: (n) => `${n} in the background`,
       seatBgTip: (n) => `Available · ${n} ${pluralEn(n, 'subagent', 'subagents')} working`,
       launch: 'Launch', launchTitle: 'Launch a rig…', machine: (label) => `Machine: ${label}`, machines: 'Machines',
       local: 'local', ssh: 'SSH', manage: 'Manage machines…', add: 'Add a machine',
       runningRigs: (n) => (n === 1 ? '1 rig running' : `${n} rigs running`), openrigStopped: 'OpenRig stopped',
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
-      stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
+      startOpenrig: 'Start OpenRig',
       noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination',
+      whatDaemon: 'the daemon',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
     /** The IDE's OpenRig page (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', specs: 'Specs', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'specs' | 'infrastructure', string>,
+      sections: { missions: 'Missions', topology: 'Topology', specs: 'Specs', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'specs' | 'infrastructure', string>,
       settings: 'OpenRig settings',
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
@@ -1733,7 +1739,6 @@ export const en: Messages = {
       active: (n: number) => `${n} active`, waiting: (n: number) => (n === 0 ? 'nobody waiting' : `${n} waiting for you`),
       waitingTitle: 'Waiting for you', kind: { perm: 'permission', ask: 'question' } as Record<'perm' | 'ask', string>,
       recent: 'Recent commands', seeAll: 'See all',
-      system: 'system', kernelSub: 'OpenRig’s own rig', openRig: 'Open the Rig view →', newSub: 'From a spec, an empty rig or with the operator',
       notInstalled: 'not installed', rigs: (n: number) => `${n} ${n === 1 ? 'rig' : 'rigs'}`,
       asksCount: (n: number) => pluralEn(n, '1 request', `${n} requests`),
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
@@ -1965,6 +1970,87 @@ export const en: Messages = {
           otherDetector: 'a remark from OpenRig'
         },
         usage: { title: (hours) => `Usage, ${hours} hours`, off: 'OpenRig must run for this to be read.', empty: 'No token counted.', unit: 'In tokens.', unknown: (n) => pluralEn(n, '1 seat without a measure.', `${n} seats without a measure.`), millions: (n) => `${n} M`, thousands: (n) => `${n} k` }
+      },
+      topology: {
+        title: 'Topology',
+        count: (rigs, seats, tasks) => [`${rigs} ${rigs === 1 ? 'rig' : 'rigs'}`, `${seats} ${seats === 1 ? 'seat' : 'seats'}`, ...(tasks ? [`${tasks} ${tasks === 1 ? 'task' : 'tasks'} in flight`] : [])].join(' · '),
+        readAt: (when) => `read ${when}`,
+        show: 'What the map shows', teams: 'Teams', flows: 'Flows', map: 'Map of the teams',
+        legend: { leads: 'who leads whom', flows: 'tasks in flight', asks: 'asks you' },
+        zoomOut: 'Zoom out', zoomIn: 'Zoom in', fit: 'Fit',
+        folded: 'folded', coordinator: 'coordinator', ledge: 'Ledge', kernel: 'Kernel', kernelSeats: (n) => `${n} system ${n === 1 ? 'seat' : 'seats'}`, you: 'You',
+        act: { work: 'Working', idle: 'Available', held: 'On hold', parked: 'Let go', ask: 'Waits for you', bg: 'In the background', off: 'Stopped', unknown: 'Unknown' },
+        tasks: (n) => `${n} ${n === 1 ? 'task' : 'tasks'}`,
+        stopped: (machine) => `OpenRig is stopped on ${machine}.`, lastMap: 'Here is the last map read.', silent: (machine) => `OpenRig does not answer on ${machine}.`,
+        outdated: 'to show the tasks and the links. Update it to see them.',
+        empty: 'No team yet', emptyText: 'A rig is a team of agents that hand work to each other. Launch one from a spec: it appears here.', launch: 'Launch a rig…',
+        close: 'Close the panel',
+        waitsSince: (d) => `Has waited for you for ${d}`, reply: 'Reply in its thread',
+        letGo: (d) => `Let go for ${d}`, letGoText: 'It holds an open task but no longer does anything. Waking it sends its task again.', wake: 'Wake', woken: 'Wake sent.', rowMoved: 'Its task was closed or changed hands meanwhile: nothing was sent.',
+        waiting: (n) => `${n} ${n === 1 ? 'waits' : 'wait'} for you`, letGoCount: (n) => `${n} let go`,
+        sameName: 'Two rigs have this name: OpenRig could not tell which one to start.',
+        onHold: 'On hold', onHoldUntil: (time) => `On hold until ${time}`, onHoldUntilDay: (day, time) => `On hold until ${day} at ${time}`,
+        inBackground: 'Available, a command is running', subagents: 'Available, subagents are working', since: (d) => `, for ${d}.`,
+        kernelHolds: 'The kernel holds the coordinator’s place', kernelText: 'Ledge can replace it with a single agent.', replaceKernel: 'Replace the kernel…', kernelRig: 'kernel rig',
+        terminal: 'Terminal', write: 'Write', capture: 'Capture',
+        activity: 'Activity', model: 'Model', savedModel: (m) => `${m} · saved`, modelNext: (m, next) => `${m} · at its next start: ${next}`, team: 'Team', context: 'Context',
+        work: 'Work it holds', noWork: 'No open task.', noneOpen: 'none', mission: (title) => (title.startsWith('#') ? `mission ${title}` : `mission “${title}”`), afterPrevious: 'after the previous one', handedAgo: (d) => `handed over ${d} ago`, forNow: (d) => `for ${d}`,
+        state: { 'in-progress': 'In progress', pending: 'Pending', blocked: 'Blocked' }, kind: { stalled: 'Let go', held: 'On hold', permission: 'Permission', question: 'Question' },
+        manage: 'Manage the seat', changeModel: 'Change model…', today: (m) => `today ${m}`, fresh: 'Start afresh…', freshNote: 'empty conversation, it keeps its tasks',
+        stop: 'Stop the seat…', stopNote: 'its tasks change hands', stopNone: 'it holds no task', startRig: 'Start its rig…',
+        arrow: (from, to) => `${from} → ${to}`, both: (a, b) => `${a} and ${b}`, inFlight: (n) => `${n} ${n === 1 ? 'task' : 'tasks'} in flight`, opensCard: 'A click opens the card in Missions.',
+        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tasks', open: (n, letGo) => `${n} open${letGo ? `, ${letGo} let go` : ''}`,
+        restartRig: 'Restart…', stopRig: 'Stop…', start: 'Start', openRig: 'Open the Rig tab', rigNote: 'The Rig tab holds the permissions, the number of seats per role and the snapshots.',
+        youText: (machine) => `What the teams ask you on ${machine}.`, nothing: 'Nothing waits for you.', ago: (d) => `${d} ago`, openMine: 'Open “Yours”',
+        seat: {
+          cancel: 'Cancel', terminal: 'Open its terminal', restart: 'Restart this seat',
+          running: { write: 'Sending…', next: 'Saving…', now: 'Restarting with this model…', fresh: 'Starting afresh…', stop: 'Stopping…', launch: 'Restarting…' },
+          write: {
+            label: (n) => `Message to ${n}`, note: 'Arrives in its terminal right away. It may be working: it will read it at the end of its step.', send: 'Send', sent: 'Written in its terminal.',
+            request: ['To hand over work you want followed, use ', '“', 'New request', '”.']
+          },
+          capture: { title: (n) => `${n}’s screen`, at: (time) => `Taken at ${time}.`, again: 'Take another', empty: 'Its screen is empty.' },
+          model: {
+            title: (n) => `Change ${n}’s model`, label: 'Model', unset: 'model not specified', saved: (m) => `Saved: ${m}.`, spec: (m) => `Its spec says ${m}.`, unread: 'Ledge could not read this machine’s models.',
+            next: 'At its next resume', nextNote: 'Nothing is interrupted.', now: 'Right now',
+            nowNote: 'The seat restarts and keeps its conversation. The turn in progress is lost. After a /clear, an older conversation may come back.', go: 'Change'
+          },
+          fresh: {
+            title: (n) => `Start ${n} afresh?`, lost: 'Lost:', lostText: 'its current conversation. Its log stays readable in Ledge.',
+            kept: 'Kept:', keptText: (tasks) => `its address, its files and ${tasks === 0 ? 'its place in the team.' : `its ${tasks === 1 ? 'task' : `${tasks} tasks`}, to take up again. A task it had begun goes back to waiting.`}`,
+            recap: 'Give it back its last exchanges', go: 'Start afresh'
+          },
+          stop: {
+            title: (n) => `Stop ${n}?`, closes: 'Its agent closes.', holds: 'It holds:', holdsNone: 'It holds no task.', reading: 'Reading its tasks…', who: 'What to do with its tasks',
+            coordinator: 'Hand them to the coordinator', coordinatorNote: 'Ledge shares them out.', noCoordinator: 'No coordinator is running.',
+            other: 'Hand them to a given seat', pick: 'Seat that receives its tasks', choose: 'Choose a seat…', noOther: 'No other seat is running.',
+            leave: 'Leave them on this seat', leaveNote: 'They wait for it to restart.', go: 'Stop the seat',
+            stuck: (title, why) => `${title}: cannot change hands${why ? ` (${why})` : ''}`
+          },
+          said: {
+            adopted: 'OpenRig did not start this agent: it refuses to stop it.',
+            busy: 'Another OpenRig action is running on this machine.', busyStill: 'Another OpenRig action is running on this machine: nothing moved.',
+            protected: (n) => `${n}’s typing protection refuses the stop.`, protectedStill: (n) => `${n}’s typing protection refuses the stop: nothing moved.`,
+            changedTasks: 'Its list of tasks changed: nothing moved.', listed: 'Here it is up to date.', changedSeat: 'The seat changed in the meantime.',
+            notLive: (n) => `${n} is not running.`, already: (n) => `${n} had already stopped.`, receiverDown: 'The seat that receives its tasks is not running.', eitherDown: 'This seat, or the one that receives its tasks, is not running.',
+            tasksStayed: 'Its tasks stayed on this seat.', tasksMaybe: 'Its tasks may have changed hands.',
+            notMoved: (what) => `Did not change hands: ${what}.`,
+            moved: (n) => pluralEn(n, '1 task changed hands.', `${n} tasks changed hands.`), movedYetRuns: (n, who) => `${pluralEn(n, '1 task', `${n} tasks`)} changed hands, but ${who} is still running.`,
+            late: (_n, what) => `Came during the stop, left on this seat: ${what}.`,
+            reminders: (n) => pluralEn(n, '1 reminder set by another tool stays on this seat.', `${n} reminders set by another tool stay on this seat.`),
+            stopped: (n) => `${n} is stopped.`, runs: (n) => `${n} is running.`, stillRuns: (n) => `${n} is still running.`, unknown: (n) => `OpenRig does not say whether ${n} is running.`,
+            attention: (n) => `${n} is waiting for someone in its terminal.`, promptOpen: 'Its terminal is waiting for an answer: nothing was written.',
+            writeMaybe: 'The text may have arrived: look at its terminal before writing it again.',
+            unconfirmed: 'OpenRig did not confirm this.', lost: 'The answer was lost: it may have been done.', timeout: (machine) => `${machine} did not answer in time.`,
+            unknownSeat: 'OpenRig no longer finds this seat.', unknownEither: 'OpenRig no longer finds one of these two seats.', ambiguous: 'Two rigs have this name: Ledge cannot tell which agent to talk to.',
+            noSnapshot: 'Without a snapshot of its team, its conversation could not come back.', noSnapshotLeft: 'OpenRig has no snapshot to resume its conversation from.',
+            noConversation: 'Its conversation cannot be found.',
+            tooOld: 'This OpenRig is too old for this.', failed: 'This did not go through.', outdated: (machine) => `${machine}’s Ledge is too old for this. Update it.`,
+            modelSaved: 'The new model is saved.', modelMaybe: 'The new model may already be saved.',
+            freshDone: (n) => `${n} has started afresh.`, newConversation: (n) => `${n} came back on a new conversation.`, conversationUnknown: 'OpenRig does not say which conversation it is on.',
+            recapNone: 'OpenRig had no exchanges to give it back.', recapMaybe: 'OpenRig does not say whether its last exchanges reached it.'
+          }
+        }
       },
       /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
       missions: {

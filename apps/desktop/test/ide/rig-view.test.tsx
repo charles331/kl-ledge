@@ -220,6 +220,24 @@ describe('the Rig tab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Parler à l’operator' }));
     expect(m.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'open', id: 'op1' }));
   });
+  // Since « Rigs » became « Topologie » (#164), this tab is where the kernel is started, restarted and stopped, and the coordinator stopped.
+  it('the kernel’s power: a running one restarts or stops, after its question; a stopped one starts', async () => {
+    const m = mount({ graph: graphOf('kernel', ['operator.agent']), state: state({ rigs: [rig('kernel', 'running', [seat('operator.agent', 'kernel')])] }) }, { rigName: 'kernel' });
+    expect(await screen.findByRole('button', { name: 'Redémarrer' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Arrêter' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’arrêt' }));
+    expect(m.f.acts().at(-1)!.action).toMatchObject({ kind: 'kernel.stop' });
+    m.unmount();
+    const off = mount({ graph: graphOf('kernel', ['operator.agent']), state: state({ rigs: [rig('kernel', 'stopped', [])] }) }, { rigName: 'kernel' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Démarrer' }));
+    expect(off.f.acts().at(-1)!.action).toMatchObject({ kind: 'kernel.start' });
+  });
+  it('the coordinator’s tab stops it, after its question', async () => {
+    const m = mount({ graph: graphOf('ledge', ['coord.agent']), state: state({ receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')])] }) }, { rigName: 'ledge' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Arrêter' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’arrêt' }));
+    expect(m.f.acts().at(-1)!.action).toEqual({ kind: 'coordinator.stop' });
+  });
   it('Talk to the operator is disabled while Ledge does not follow that session', async () => {
     mount({ graph: graphOf('kernel', ['operator.agent']) }, { rigName: 'kernel' });
     expect(await screen.findByRole('button', { name: 'Parler à l’operator' })).toBeDisabled();

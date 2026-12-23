@@ -1,0 +1,153 @@
+/* OpenRig › Topologie (#164; docs/mockups/ledge-openrig-screens-complete.html). Loaded with the IDE. */
+
+/* The gestures on an agent (mockup .dlg, .f, .o). Their frame is Infrastructure's (ide-openrig-infra.css, .inf-dialog). */
+/* The pane's colour, not a menu's: the choice made is a card on it. */
+.modal.topo-dialog { width: min(560px, 100%); background: var(--at-pane, var(--popover)); }
+.topo-dlg ul { margin: 0; padding-left: 18px; list-style: disc; }
+.topo-dlg b { font-weight: 600; }
+.topo-dlg p.topo-ink { color: var(--foreground); }
+.topo-dlg p.topo-at { font-size: 12px; line-height: 17px; }
+.topo-dlg p.topo-why { color: var(--warning); }
+.topo-f { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 500; }
+.topo-f label { display: flex; flex-direction: column; gap: 5px; }
+.topo-f small { font-weight: 400; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.topo-f small.topo-bad { color: var(--danger-text); }
+.topo-f small.topo-ok { color: var(--success); }
+.topo-f textarea, .topo-f select, .topo-o select { width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--well); color: var(--foreground); font: inherit; font-weight: 400; }
+.topo-f textarea { resize: vertical; min-height: 68px; max-height: 40vh; }
+.topo-f :is(textarea, select):focus-visible, .topo-o select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.topo-dlg select option { background: var(--card); }
+.topo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.topo-row .ledge-btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; }
+.topo-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.topo-nowrap { white-space: nowrap; }
+.topo-link:hover { color: var(--foreground); }
+.topo-os { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.topo-o { padding: 9px 11px; border: 1px solid var(--input); border-radius: 9px; }
+.topo-o label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 9px; cursor: pointer; }
+.topo-o input[type=radio] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
+.topo-o small { grid-column: 2; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.topo-o:has(input:checked) { border-color: var(--muted-foreground); background: var(--card); }
+.topo-o:has(input:disabled) label { cursor: default; }
+.topo-o:has(input:disabled) label > span { opacity: .5; }
+.topo-o select { width: calc(100% - 25px); margin: 7px 0 0 25px; }
+.topo-check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.topo-check input { width: 13px; height: 13px; margin: 0; accent-color: var(--primary); }
+.topo-said { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; }
+.topo-said.ok { border-color: var(--input); }
+.topo-dlg .topo-said p { color: var(--foreground); }
+.topo-dlg .ledge-btn.topo-stop { color: var(--danger-text); }
+.topo-dlg .ledge-btn.topo-stop:hover:not(:disabled) { border-color: var(--destructive); color: var(--danger-text); }
+
+/* The map (mockup .topo, .canvas, .map, .zone, .rig, .seat, .lk, .leg, .zoom). */
+.ide-orp:has(.s-topology) { background: var(--sidebar); }
+.ide-orp-main:has(.s-topology) { overflow: hidden; }
+.ide-orp-body.s-topology { flex: 1; min-height: 0; max-width: none; gap: 0; padding: 0; line-height: 19px; }
+.ide-orp-body.s-topology > .ide-orp-note { padding: 12px 14px; }
+.ide-orp .inf-top .orr-seg { border-color: transparent; border-radius: 9px; background: var(--well); }
+.topo-bar { margin: 12px 14px; }
+.topo-bar em { font-style: normal; color: var(--danger-text); }
+.topo { --topo-sys: var(--ide-link-violet); position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); border-top: 0; }
+.topo.open { grid-template-columns: minmax(0, 1fr) 296px; }
+.topo-room { position: relative; min-width: 0; min-height: 0; background: var(--background); }
+.topo-canvas { position: absolute; inset: 0; overflow: auto; padding-bottom: 48px; }
+.topo-canvas:focus { outline: none; }
+.topo-canvas.last { opacity: .75; }
+.topo-size { position: relative; margin-inline: auto; overflow: hidden; }
+.topo-map { position: relative; transform-origin: 0 0; font-size: 12px; line-height: 16px; }
+.topo-map > svg { position: absolute; inset: 0; z-index: 1; overflow: visible; pointer-events: none; }
+.topo-map path, .topo-legend path { fill: none; }
+path.topo-lead { stroke: var(--muted-foreground); opacity: .55; }
+path.topo-key { stroke: var(--muted-foreground); }
+path.topo-coord { stroke: var(--topo-sys); opacity: .8; }
+path.topo-flow { stroke: var(--info); }
+path.topo-ask { stroke: var(--primary); stroke-dasharray: 4 4; }
+.topo-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); }
+.topo-dot.work { background: var(--success); }
+.topo-dot.held { background: var(--warning); }
+.topo-dot.parked { background: var(--destructive); }
+.topo-dot.ask { background: var(--primary); }
+.topo-dot.bg { background: var(--info); }
+.topo-dot.off { background: none; border: 1.5px solid var(--muted-foreground); }
+.topo-dot.unknown { background: none; border: 1.5px dashed var(--muted-foreground); }
+.topo-zone, .topo-rig { position: absolute; border-radius: 12px; }
+.topo-zone { border: 1.5px dashed var(--input); }
+.topo-zone > span { position: absolute; top: -10px; left: 14px; display: flex; align-items: center; gap: 6px; padding: 0 7px; background: var(--background); color: var(--muted-foreground); }
+.topo-rig { border: 1px solid var(--input); background: var(--sidebar); }
+.topo-rig.off { opacity: .6; }
+.topo-rig.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.ide-orp .topo-rig > button { position: absolute; top: 3px; left: 6px; right: 6px; display: flex; justify-content: space-between; gap: 8px; padding: 2px 5px; border-radius: 6px; color: var(--foreground); font-size: 12px; text-align: left; }
+.ide-orp .topo-rig > button:hover { background: var(--muted); }
+.topo-rig > button b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.topo-rig > button span { flex: none; color: var(--muted-foreground); }
+.topo-dots { position: absolute; top: 34px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 5px; max-height: 21px; overflow: hidden; }
+.topo-dots span { font: 10.5px/8px 'Geist Mono', monospace; color: var(--muted-foreground); }
+.ide-orp .topo-seat { position: absolute; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 6px; padding: 5px 8px; border: 1px solid var(--input); border-radius: 9px; background: var(--card); color: var(--foreground); font-size: 12px; line-height: 16px; text-align: left; }
+.ide-orp .topo-seat:hover { border-color: var(--muted-foreground); }
+.topo-seat b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.topo-seat span { font-size: 10.5px; color: var(--muted-foreground); }
+.topo-seat small { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10.5px/14px 'Geist Mono', monospace; color: var(--muted-foreground); }
+.ide-orp .topo-seat.sys { border-color: var(--topo-sys); }
+.ide-orp .topo-seat.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.ide-orp .topo-zoom .ide-orp-btn:disabled { opacity: 1; color: var(--muted-foreground); }
+.topo-seat em { position: absolute; top: -8px; right: -7px; min-width: 17px; padding: 0 4px; border: 1px solid var(--input); border-radius: 9px; background: var(--muted); font: 600 10.5px/17px 'Geist Mono', monospace; text-align: center; }
+.topo-seat em.c { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+.ide-orp .topo-lk { position: absolute; z-index: 3; transform: translate(-50%, -50%); min-width: 18px; padding: 0 4px; border: 1px solid var(--info); border-radius: 9px; background: var(--sidebar); color: var(--info); font: 600 10.5px/16px 'Geist Mono', monospace; }
+.ide-orp .topo-lk:is(:hover, .on) { background: var(--info); color: var(--sidebar); }
+.topo :is(button, a):focus-visible, .topo-side:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.topo-legend { position: absolute; left: 12px; bottom: 10px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--sidebar); font-size: 12px; color: var(--muted-foreground); }
+.topo-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.topo-zoom { position: absolute; right: 12px; bottom: 10px; z-index: 4; display: flex; gap: 4px; }
+.ide-orp .topo-zoom .ide-orp-btn { height: 24px; padding: 0 9px; background: var(--sidebar); }
+.ide-orp .topo-zoom .ide-orp-btn:hover { background: var(--muted); }
+
+/* The side panel (mockup .det, .tools, .it, .warnbox, .ctx). */
+.topo-side { position: relative; z-index: 5; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 13px; border-left: 1px solid var(--border); background: var(--sidebar); }
+.topo-side:focus:not(:focus-visible) { outline: none; }
+.topo-side > * { flex: none; }
+.topo-side p { margin: 0; }
+.topo-side h4 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.topo-side h5 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; }
+.topo-side h5 ~ p:not(:last-child) { margin-bottom: 6px; }
+.topo-head > p, .topo-mut { font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.topo-head { overflow-wrap: anywhere; }
+.topo-name { display: flex; align-items: center; gap: 7px; }
+.topo-name h4 { min-width: 0; }
+.ide-orp .topo-close { display: none; position: absolute; top: 13px; right: 13px; height: 24px; padding: 0 9px; }
+.topo-pill { display: inline-block; flex: none; padding: 0 7px; border: 1px solid var(--input); border-radius: 99px; font: 500 10.5px/16px 'Geist Mono', monospace; color: var(--muted-foreground); white-space: nowrap; }
+.topo-pill.info { border-color: currentColor; color: var(--info); }
+.topo-pill.warn { border-color: currentColor; color: var(--warning); }
+.topo-pill.bad { border-color: currentColor; color: var(--danger-text); }
+.topo-pill.ask { border-color: currentColor; color: var(--primary); }
+.topo-box { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; overflow-wrap: anywhere; }
+.topo-box.parked { border-color: var(--destructive); }
+.topo-box.ask { border-color: var(--primary); }
+.topo-box.bg { border-color: var(--info); }
+.topo-box b { font-weight: 600; }
+.topo-box code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 11.5px 'Geist Mono', monospace; }
+.topo-bad { color: var(--danger-text); }
+.topo-warn { font-size: 12px; line-height: 17px; color: var(--warning); }
+.topo-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ide-orp .topo-tools .ide-orp-btn { padding: 0 4px; text-align: center; }
+.topo-power { display: flex; flex-direction: column; gap: 7px; }
+.ide-orp .topo-power .topo-stop { color: var(--danger-text); }
+.topo-power .ide-rigs-conf { margin: 0; }
+.topo-dl { display: grid; gap: 4px; margin: 0; }
+.topo-dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.topo-dl dt { color: var(--muted-foreground); }
+.topo-dl dd { margin: 0; overflow-wrap: anywhere; }
+.topo-ctx { display: block; height: 5px; margin-top: 6px; border-radius: 3px; overflow: hidden; background: var(--muted); }
+.topo-ctx i { display: block; height: 100%; background: var(--info); }
+.topo-ctx.high i { background: var(--warning); }
+.ide-orp .topo-it { display: block; width: 100%; margin-bottom: 5px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--foreground); font-size: 12.5px; text-align: left; overflow-wrap: anywhere; }
+.ide-orp button.topo-it:hover:not(:disabled) { border-color: var(--input); }
+.ide-orp button.topo-it:disabled { opacity: .5; }
+.topo-it small { display: block; font-size: 12px; color: var(--muted-foreground); }
+/* No room for the map and its panel side by side: the panel comes over the map, which scrolls in what is left of it. */
+@container (max-width: 700px) {
+  .topo.open { grid-template-columns: minmax(0, 1fr); }
+  .topo-side { position: absolute; top: 0; right: 0; bottom: 0; width: 296px; max-width: 100%; box-shadow: -16px 0 40px rgb(0 0 0 / .35); }
+  .topo.open .topo-canvas { right: min(296px, 100%); }
+  .ide-orp .topo-close { display: block; }
+  .topo-name { padding-right: 40px; }
+}

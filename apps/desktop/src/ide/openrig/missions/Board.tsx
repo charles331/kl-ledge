@@ -19,10 +19,10 @@ import '../../../styles/openrig-board.css';
  * ready, the coordinator's bar, then four columns (À toi · En attente · En cours · Livré) with one row per mission, the
  * « Coordinateur » row first. A card opens its drawer. An unreachable or offline board keeps the last one read, « hors ligne ».
  */
-export function Board({ client, machine, label, board, asks, answer, sessions, state, dispatch }: {
+export function Board({ client, machine, label, board, asks, answer, sessions, state, card, dispatch }: {
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  sessions: readonly Session[]; state: OpenRigState | null; dispatch(a: NavAction): void;
+  sessions: readonly Session[]; state: OpenRigState | null; /** The card the navigation names. */ card?: string | undefined; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -45,6 +45,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
   useEffect(() => { setOpen(null); setAsking(false); }, [machine]);
+  useEffect(() => { if (card !== undefined) { setArchiving(false); setOpen(card); } }, [machine, card]);
 
   const read = board.read;
   const missions = useMemo(() => read?.missions ?? [], [read]);

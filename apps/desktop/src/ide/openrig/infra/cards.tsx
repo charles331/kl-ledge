@@ -10,6 +10,7 @@ import { rigErrorText } from '../../rig/errors';
 import { RigConfirm, type RigConfirmControl } from '../../rigs/RigConfirm';
 import { GateCard } from '../missions/GateCard';
 import { seatName } from '../missions/model';
+import { switchSteps } from '../model';
 import { DAEMON, isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarget } from '../prefs';
 import { BackConfirm, runtimeName, SwitchCard, switchOffer } from '../sections/Coordination';
 import { coordinatorSays, healthCounts, isStopped, partFailed, readingOf, stalledCards, wakeCards, type CardId, type InfraInput, type Tone } from './model';
@@ -66,8 +67,9 @@ function Failure({ p, target }: { p: CardsProps; target: PowerTarget }): JSX.Ele
   const { t } = useI18n();
   const { last } = p.view;
   if (!last || last.ok || !p.conf.lastAction || !isAbout(p.conf.lastAction, target)) return null;
-  // The coordinator's switch says at which step it stopped, in OpenRig's words.
-  return <div className="ide-orp-err" role="alert">{rigErrorText(t, last.error ?? '')}{target.kind === 'coordinator' && last.output && <pre className="ide-orp-coord-out">{last.output}</pre>}</div>;
+  // The coordinator's switch says at which step it stopped, with OpenRig's words.
+  const at = target.kind === 'coordinator' ? switchSteps(false, last)?.indexOf('failed') ?? -1 : -1, step = t.ide.openrigPage.coord.steps[at];
+  return <div className="ide-orp-err" role="alert">{step && <><b>{step.name}</b><br /></>}{rigErrorText(t, last.error ?? '')}{target.kind === 'coordinator' && last.output && <pre className="ide-orp-coord-out">{last.output}</pre>}</div>;
 }
 
 /** Supervision and Daemon: they share the daemon's one confirmation, shown in the card whose button asked. */

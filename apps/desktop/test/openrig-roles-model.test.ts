@@ -59,8 +59,8 @@ describe('the Roles view model', () => {
     s = navReducer(s, { type: 'openrig', machine: 'ec2' });
     expect(s.place).toMatchObject({ kind: 'openrig', machine: 'ec2', section: 'specs' });
     expect(s.place).not.toHaveProperty('role');
-    s = navReducer(s, { type: 'openrig', section: 'rigs' });
+    s = navReducer(s, { type: 'openrig', section: 'topology' });
     // The IDE's OpenRig page needs « rigs » kept apart from its default « overview »; the old page draws its rigs for anything but « roles ».
-    expect(s.place).toMatchObject({ kind: 'openrig', machine: 'ec2', section: 'rigs' });
+    expect(s.place).toMatchObject({ kind: 'openrig', machine: 'ec2', section: 'topology' });
   });
 });

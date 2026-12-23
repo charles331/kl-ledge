@@ -54,13 +54,25 @@ export function specSource(raw: unknown): 'user' | 'builtin' {
   return s === 'builtin' || s?.startsWith('builtin_') ? 'builtin' : 'user';
 }
 
+/** Whether a seat's saved model and the one its agent was seen on are surely two, by OpenRig's own comparison: Claude's `[1m]` is a context
+ *  window, its date a snapshot, `anthropic.` a provider's prefix. What an alias (`opus`) stands for is Claude Code's to say: not told apart. */
+function otherModel(runtime: string, saved: string, seen: string): boolean {
+  if (runtime !== 'claude-code') return saved.trim().toLowerCase() !== seen.trim().toLowerCase();
+  const bare = (m: string) => m.trim().toLowerCase().replace(/\[1m\]$/, '').replace(/^(?:(?:global|us|eu|apac|jp|au|us-gov)\.)?anthropic\./, '');
+  const a = bare(saved), b = bare(seen), day = /-\d{8}$/;
+  if (!a.startsWith('claude-') || a === b) return false;
+  return day.test(a) === day.test(b) || a.replace(day, '') !== b.replace(day, '');
+}
+
 /** One seat of `rig ps --nodes --json`. */
 export function toSeat(raw: unknown): RigSeat | null {
   const n = obj(raw);
   const logicalId = str(n.logicalId), session = str(n.canonicalSessionName);
   if (!logicalId || !session) return null;
+  // `[model, source, time]` of the agent's last answer since it started; anything else says that it is not known.
+  const runtime = str(n.runtime) ?? 'unknown', model = str(n.model), seen = Array.isArray(n.modelObservation) ? str(n.modelObservation[0]) : null;
   return {
-    logicalId, session, runtime: str(n.runtime) ?? 'unknown', model: str(n.model),
+    logicalId, session, runtime, model, ...(model && seen && otherModel(runtime, model, seen) ? { runningModel: seen } : {}),
     sessionStatus: str(n.sessionStatus) ?? 'unknown', lifecycleState: str(n.lifecycleState) ?? 'unknown',
     activity: str(obj(n.agentActivity).state) ?? 'unknown', stopped: n.intentionallyStopped === true,
     work: int(n.assignedWorkCount), ...(typeof n.needsAttention === 'boolean' ? { attention: n.needsAttention } : {})
@@ -271,6 +283,9 @@ export interface OpenRig {
   peek?(): OpenRigState | undefined;
   /** `noPaths`: the result's `commands` without the PC's paths (`showRigCommandWithoutPaths`), for a phone. */
   act(action: OpenRigAction, opts?: { noPaths?: boolean }): Promise<ActResult>;
+  /** Runs `work` alone, under the lock of `act`: null, and nothing run, while something else acts on OpenRig; what comes meanwhile is told
+   *  `busy`. Optional only for older tests' doubles. */
+  exclusive?<T>(work: () => Promise<T>): Promise<T | null>;
   /** The machine's rig specs (the kernel's left out). */
   specs(): Promise<{ specs: RigSpec[]; error?: string }>;
   /** Checks (`plan`) or launches a rig from a spec, composed when the counts, harnesses or models change. With `specId`, from that very file.
@@ -289,9 +304,6 @@ export interface OpenRig {
   /** Copies a role into the person's own library under `name` (never writes a builtin): the folder is built in a temp dir, `name:` renamed, relative
    *  `local:` imports made absolute `path:` ones, then `rig specs add`. Takes the lock of `act` (`busy`). `error`: `unknown_role`, `source_missing`, `exists`, `too_large`, `invalid_name`, `busy`, `not_installed`, `daemon_stopped`, or what `rig` said. */
   duplicateRole(roleId: string, name: string): Promise<DuplicateResult>;
-  /** Runs `work` alone, under the lock of `act`: null, and nothing run, while something else acts on OpenRig; what comes meanwhile is told
-   *  `busy`. Optional only for older tests' doubles. */
-  exclusive?<T>(work: () => Promise<T>): Promise<T | null>;
   /** A file of a role: only a path its detail lists (`not_allowed` otherwise), `ROLE_FILE_MAX` bytes at most. */
   roleFile(id: string, path: string): Promise<RoleFileResult>;
   /** #163: replaces the coordinator's role (`<rigsDir>/ledge/agents/coordinator/guidance/role.md`, no other path), atomically.
@@ -641,6 +653,15 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (args[0] === 'start' && !deps.daemon && deps.run) return run(args, timeoutMs);
     if (args[0] === 'start') { const up = await daemon.start([]); if (up.code !== 0) return up; }
     return run(args, timeoutMs);
+  }
+
+  async function exclusive<T>(work: () => Promise<T>): Promise<T | null> {
+    if (acting) return null;
+    acting = true;
+    try { return await work(); } finally {
+      acting = false;
+      forget();
+    }
   }
 
   /** What an action may have changed is read again. */
@@ -1085,12 +1106,6 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     }
   }
 
-  async function exclusive<T>(work: () => Promise<T>): Promise<T | null> {
-    if (acting) return null;
-    acting = true;
-    try { return await work(); } finally { acting = false; }
-  }
-
   const pluginCache = new Map<string, PluginInfo | null>();
   async function plugin(id: string): Promise<PluginInfo | null> {
     if (pluginCache.has(id)) return pluginCache.get(id)!;
@@ -1260,7 +1275,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (!r.ok) log(`openrig: coordinator role not written (${r.error})`);
     return r;
   };
-  return { state, peek, act, specs, launch, reseat, roles, role, roleFile, duplicateRole, exclusive, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
+  return { state, peek, act, exclusive, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
 }
 
 /** A seat's permissions from `rig seat status <session> --json` (`permissions.effective.{effectiveMode, source, launchPosture}`,
