@@ -307,7 +307,7 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
 
 OpenRig arrêté : « Missions » le dit si le tableau n'a pas encore été lu ; sinon le dernier tableau lu reste affiché, marqué « hors ligne ».
 
-La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre par rig, et l'utilisateur (« Toi ») en bas. Chaque siège porte l'état de son agent (« Travaille », « Disponible », « En arrière-plan », « T'attend », « En pause », « Lâché », « Arrêté », ou « Inconnue » quand ni Ledge ni OpenRig ne le savent, par exemple sur une machine hors ligne) et le nombre de tâches qu'il tient. Un rig de plus de huit sièges est replié ; un clic sur son titre le déplie. « Équipes » montre qui dirige qui, « Flux » les tâches en vol d'un siège à l'autre ; un clic sur leur nombre les liste. En haut, le menu choisit la machine ; en bas, « − » et « + » règlent le zoom, « Ajuster » montre toute la carte. Un clic ouvre un panneau à côté de la carte, `Échap` le ferme :
+La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre par rig, et l'utilisateur (« Toi ») en bas. Chaque siège porte l'état de son agent (« Travaille », « Disponible », « En arrière-plan », « T'attend », « En pause », « Sans activité », « Arrêté », ou « Inconnue » quand ni Ledge ni OpenRig ne le savent, par exemple sur une machine hors ligne) et le nombre de tâches qu'il tient. Un rig de plus de huit sièges est replié ; un clic sur son titre le déplie. « Équipes » montre qui dirige qui, « Flux » les tâches en vol d'un siège à l'autre ; un clic sur leur nombre les liste. En haut, le menu choisit la machine ; en bas, « − » et « + » règlent le zoom, « Ajuster » montre toute la carte. Un clic ouvre un panneau à côté de la carte, `Échap` le ferme :
 - **un rig :** ses sièges, ses permissions, son dernier snapshot, sa spec (« Voir la spec » l'ouvre dans « Spécifications »), « Relancer… » et « Arrêter… » (ou « Démarrer ») et « Ouvrir l'onglet Rig » ;
 - **un siège :** ce qu'il fait, son modèle, son contexte, ses tâches ; « Terminal », « Écrire » (un texte tapé dans son terminal, sans créer de tâche), « Capturer » (une photo de son écran), et :
   - « Changer de modèle… » : à sa prochaine reprise, ou tout de suite, ce qui interrompt ce qu'il fait ;
@@ -315,7 +315,7 @@ La carte de Topologie : le coordinateur (ou le kernel) en haut, puis un cadre pa
   - « Arrêter le siège… » : ses tâches passent d'abord au coordinateur ou à un autre siège, ou lui restent si l'utilisateur le choisit. OpenRig refuse d'arrêter un agent qu'il n'a pas démarré ;
 - **un siège arrêté :** « Redémarrer ce siège » quand son rig tourne, sinon « Démarrer son rig… ». « Sa conversation est introuvable. » : son agent n'a plus la conversation à reprendre ; « Relancer à neuf… », proposé à côté, est la seule façon de le faire repartir ;
 - **le coordinateur ou le kernel :** son activité, ses tâches et « Ouvrir l'onglet Rig » ;
-- **un siège « Lâché » :** il tient une tâche sans avancer ; « Réveiller » lui renvoie sa tâche ;
+- **un siège « Sans activité » :** il tient une tâche sans avancer ; « Réveiller » lui renvoie sa tâche ;
 - **« Toi » :** ce que les équipes demandent, à ouvrir dans « Missions ».
 
 OpenRig arrêté, la carte garde sa dernière lecture, avec l'heure. Un Ledge trop ancien sur la machine montre les rigs sans les tâches ni les liens.
@@ -325,7 +325,7 @@ Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant 
 - « Daemon » : version, adresse, durée, réactivité, Node, « Redémarrer… » et « Arrêter… » ; la confirmation dit ce qui s'interrompt. OpenRig arrêté : « Démarrer OpenRig » ou « Démarrer sans les rigs » ;
 - « Coordinateur » : l'agent, son modèle, « Ouvrir son fil », « Relancer… », « Revenir au kernel… » ;
 - « Passerelle » : si les demandes d'OpenRig arrivent dans Ledge ; sinon « Connecter Ledge à OpenRig » ;
-- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches lâchées, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège) ;
+- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches sans activité, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège) ;
 - « Mises à jour et sauvegardes », dernière quand tout va bien : la version installée, la dernière vérification (« Vérifier » la refait), la dernière sauvegarde et la place prise. Quand une version est disponible, la carte devient « Mise à jour d'OpenRig » et passe devant, avec « Mettre à jour… » et « Nouveautés ». Elle n'est pas là si le daemon tourne sous Windows natif ou si le Ledge de la machine est trop ancien.
 
 **Mettre OpenRig à jour.** Ledge n'installe rien sans accord. « Mettre à jour… » dit ce qui va se passer, puis Ledge télécharge et essaie la nouvelle version, arrête OpenRig, sauvegarde sa base, installe et redémarre. Les sièges continuent dans tmux ; rien ne passe de l'un à l'autre pendant l'arrêt. La fenêtre se ferme sans rien interrompre : la carte suit. Tant que la mise à jour tient OpenRig, on ne peut ni le démarrer ni l'arrêter ailleurs dans Ledge, ni arrêter, relancer ou changer un siège.

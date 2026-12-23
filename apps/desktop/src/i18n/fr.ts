@@ -2044,7 +2044,7 @@ export const fr = {
             rigs: (what: string) => `Rigs : ${what}`, running: (rigs: number, seats: number) => `${rigs} en marche, ${seats} ${plural(seats, 'siège', 'sièges')}`,
             health: (what: string) => `Santé : ${what}`, healthUnknown: 'inconnue', none: 'rien à signaler', partial: 'lecture incomplète',
             remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toCheck: (n: number) => `${n} à vérifier`,
-            stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche lâchée', `${n} tâches lâchées`), otherDetector: 'autre',
+            stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche sans activité', `${n} tâches sans activité`), otherDetector: 'autre',
             offlineUnread: 'Machine hors ligne', offline: (when: string) => `Machine hors ligne : dernière lecture ${when}`, lastRead: (when: string) => `Dernière lecture : ${when}`
           }
         },
@@ -2208,7 +2208,7 @@ export const fr = {
         machines: { title: 'Machines', reachable: (n: number, all: number) => `${n} sur ${all} ${plural(n, 'joignable', 'joignables')}`, shown: 'affichée', offline: 'hors ligne', outdated: 'connecté · Ledge à mettre à jour', add: 'Ajouter une machine…' },
         health: {
           title: 'Santé', unknown: 'inconnue', none: 'rien à signaler', remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toWatch: 'à surveiller', toCheck: (n: number) => `${n} à vérifier`,
-          stuck: 'Sièges bloqués', wakes: 'Réveils prévus', stalled: 'Tâches lâchées', next: (n: number, who: string | null, when: string) => `${n} · ${who ? `${who} ` : ''}${when}`, detail: 'Voir le détail',
+          stuck: 'Sièges bloqués', wakes: 'Réveils prévus', stalled: 'Tâches sans activité', next: (n: number, who: string | null, when: string) => `${n} · ${who ? `${who} ` : ''}${when}`, detail: 'Voir le détail',
           list: 'Remarques', listCheck: 'À vérifier', empty: 'Rien à signaler.', of: (seat: string, what: string) => `${seat} : ${what}`,
           /** OpenRig's detectors, by id; another one reads `otherDetector`. */
           detectors: {
@@ -2229,7 +2229,7 @@ export const fr = {
         legend: { leads: 'qui dirige qui', flows: 'tâches en vol', asks: 'te demande' },
         zoomOut: 'Réduire', zoomIn: 'Agrandir', fit: 'Ajuster',
         folded: 'replié', coordinator: 'coordinateur', ledge: 'Ledge', kernel: 'Kernel', kernelSeats: (n: number) => `${n} ${plural(n, 'siège', 'sièges')} système`, you: 'Toi',
-        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Lâché', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
+        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Sans activité', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
         tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
         stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
         outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
@@ -2237,8 +2237,8 @@ export const fr = {
         close: 'Fermer le panneau',
         /** An agent's panel (`equipes`, `permission`, `kernel`). */
         waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
-        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
-        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} ${plural(n, 'lâché', 'lâchés')}`,
+        letGo: (d: string) => `Sans activité depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
+        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} sans activité`,
         sameName: 'Deux rigs portent ce nom : OpenRig ne saurait pas lequel démarrer.',
         onHold: 'En pause', onHoldUntil: (time: string) => `En pause jusqu’à ${time}`, onHoldUntilDay: (day: string, time: string) => `En pause jusqu’au ${day} à ${time}`,
         inBackground: 'Disponible, une commande tourne', subagents: 'Disponible, des sous-agents travaillent', since: (d: string) => `, depuis ${d}.`,
@@ -2247,13 +2247,13 @@ export const fr = {
         activity: 'Activité', model: 'Modèle', savedModel: (m: string) => `${m} · enregistré`, modelNext: (m: string, next: string) => `${m} · au prochain démarrage : ${next}`, team: 'Équipe', context: 'Contexte',
         work: 'Travail qu’il tient', noWork: 'Aucune tâche ouverte.', noneOpen: 'aucune', mission: (title: string) => (title.startsWith('#') ? `mission ${title}` : `mission « ${title} »`), afterPrevious: 'après la précédente', handedAgo: (d: string) => `confiée il y a ${d}`, forNow: (d: string) => `depuis ${d}`,
         /** A task's state, then what keeps it. */
-        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Lâchée', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
+        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Sans activité', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
         manage: 'Gérer le siège', changeModel: 'Changer de modèle…', today: (m: string) => `aujourd’hui ${m}`, fresh: 'Relancer à neuf…', freshNote: 'conversation vide, il garde ses tâches',
         stop: 'Arrêter le siège…', stopNote: 'ses tâches changent de main', stopNone: 'il ne tient aucune tâche', startRig: 'Démarrer son rig…',
         /** A link's panel (`lien`). */
         arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
         /** A team's panel (`rig`). */
-        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
+        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} sans activité` : ''}`,
         restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', viewSpec: 'Voir la spec', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
         /** The person's panel. */
         youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',

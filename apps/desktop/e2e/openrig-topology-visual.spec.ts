@@ -120,7 +120,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('equipes-map');
     await shot('window', page);
     await pick(page, /^Dev back/);
-    await expect(side(page)).toContainText('Lâché');
+    await expect(side(page)).toContainText('Sans activité');
     await shot('equipes'); await shot('zoom-equipes-map', map(page)); await shot('zoom-seat', side(page));
     await pick(page, /^Relecteur/); await expect(side(page)).toContainText('Disponible, une commande tourne'); await shot('zoom-background', side(page));
     await pick(page, /^QA/); await expect(side(page)).toContainText('15:00'); await shot('zoom-held', side(page));
@@ -133,7 +133,7 @@ for (const theme of ['dark', 'light'] as const) {
     const { extras } = await open(page, theme);
     extras.board = { ...extras.board!, archive: { cards: [], now: NOW } };
     const shot = shooter(page, info, theme);
-    await pick(page, /^Dev back, Lâché/);
+    await pick(page, /^Dev back, Sans activité/);
     // Woken, the daemon no longer calls its task let go and says what was sent, until its agent resumes or stays silent.
     extras.map = { map: { ...MAP, tasks: TASKS.map(({ kind, ...x }) => (x.id === 't3' ? { ...x, sent: { at: new Date(NOW).toISOString(), seat: x.to, what: 'woken' as const } } : { ...x, ...(kind ? { kind } : {}) })) } };
     await side(page).getByRole('button', { name: 'Réveiller' }).click();

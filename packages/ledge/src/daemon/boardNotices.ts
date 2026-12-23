@@ -8,7 +8,7 @@ import { cut, safeTag } from '../mobile/push/triggers.js';
 /*
  * #162: what the Missions board tells the person beyond its columns (docs/mockups/ledge-openrig-gate-board-flow.html, « La suivre »;
  * D5, D6). A question or a permission is an ask: the island's notices and the push say it at once (notices.ts). Here: a card turning
- * « lâchée » is said once for its `stalledSince`, a delivered card once and quietly, and the day's updates once in the evening, only
+ * « sans activité » is said once for its `stalledSince`, a delivered card once and quietly, and the day's updates once in the evening, only
  * when there were any. Updates and handoffs are never said one by one. What was said is kept on disk before it is said, so a daemon
  * that restarts (or an envelope OpenRig hands over again after a crash) never says it twice.
  */
@@ -40,7 +40,7 @@ export interface BoardWatchDeps {
   now?: () => number;
 }
 export interface BoardWatch {
-  /** A whole board read (`openrig: 'ok'`): the cards that turned « lâchée » or were delivered since the last read, each once. The first
+  /** A whole board read (`openrig: 'ok'`): the cards that turned « sans activité » or were delivered since the last read, each once. The first
    *  read ever is a baseline: what was there before Ledge watched is not news. `merged`: the cards that took in others' chains (a
    *  delegation followed), with those chains' ids; what was said of one of them is not said again under the card that took it in. `ended`: the delivered cards
    *  of several chains (#217), with those chains' ids: when each was already said on its own, the card is not news. `asked`: see `told`.
@@ -164,14 +164,14 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
 }
 
 /**
- * The phone's notification for a board event (French, as the other pushes the daemon writes). « Lâchée » rings; a delivery and the
+ * The phone's notification for a board event (French, as the other pushes the daemon writes). « Sans activité » rings; a delivery and the
  * evening summary are quiet (`point`: no new ring over an older one). Each opens the Rigs tab.
  */
 export function boardPushPayload(e: BoardEvent, badge: number): PushPayload {
   const b = Math.max(0, Math.min(999, badge));
   if (e.kind === 'stalled') {
     const seat = e.card.holder?.seat ?? 'Ledge';
-    return { v: 1, kind: 'request', title: 'Ledge', name: cut(seat, 100), body: cut(`${seat} · Lâchée : ${e.card.title}`, BODY_MAX), url: '/#/rigs', badge: b, tag: safeTag(`board-${e.card.id}`) };
+    return { v: 1, kind: 'request', title: 'Ledge', name: cut(seat, 100), body: cut(`${seat} · Sans activité : ${e.card.title}`, BODY_MAX), url: '/#/rigs', badge: b, tag: safeTag(`board-${e.card.id}`) };
   }
   if (e.kind === 'delivered') {
     return { v: 1, kind: 'point', title: cut('Ledge', TITLE_MAX), body: cut(`Livré : ${e.card.title}`, BODY_MAX), url: '/#/rigs', badge: b, tag: safeTag(`board-${e.card.id}`) };

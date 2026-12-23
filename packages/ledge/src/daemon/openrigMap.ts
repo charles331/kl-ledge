@@ -31,7 +31,7 @@ const WORKING = new Set(['running', 'working', 'busy']);
 export type MapRead = { map: OpenRigMap } | { error: 'absent' | 'stopped' | 'unreachable' };
 export interface MapService {
   /** Simultaneous asks share one read. */ read(): Promise<MapRead>;
-  /** Notes which agents work in a state someone else read, so that one that has just finished is not « lâché »; gives the state back. */ saw(st: OpenRigState): OpenRigState;
+  /** Notes which agents work in a state someone else read, so that one that has just finished is not « sans activité »; gives the state back. */ saw(st: OpenRigState): OpenRigState;
   /** When either of them last saw this agent at work, 0 when it never did. */ workedAt(seat: string): number;
   /** The last map kept is on disk. */ settled(): Promise<void>;
 }

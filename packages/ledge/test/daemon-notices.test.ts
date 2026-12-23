@@ -268,7 +268,7 @@ describe('createBoardWatch', () => {
 
   it('the push: « lâchée » rings with its seat, a delivery and the evening are quiet; all open the Rigs tab', () => {
     const s = boardPushPayload({ kind: 'stalled', card: stalled('a', T(1)) }, 2);
-    expect(s).toMatchObject({ kind: 'request', title: 'Ledge', name: 'dev@r', body: 'dev@r · Lâchée : Carte a', url: '/#/rigs', badge: 2 });
+    expect(s).toMatchObject({ kind: 'request', title: 'Ledge', name: 'dev@r', body: 'dev@r · Sans activité : Carte a', url: '/#/rigs', badge: 2 });
     expect(() => PushPayloadSchema.parse(s)).not.toThrow();
     const d = boardPushPayload({ kind: 'delivered', card: delivered('b') }, 0);
     expect(d).toMatchObject({ kind: 'point', body: 'Livré : Carte b' });

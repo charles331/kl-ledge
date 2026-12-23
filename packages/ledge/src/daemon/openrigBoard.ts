@@ -60,7 +60,7 @@ export interface BoardDeps {
   /** How long an ended task stays in « Livré » (the machine's setting); the archive has the ones that ended before. Default 24 h. */
   archiveAfter?: () => number;
   /** Issue #1: whether the seat, at its prompt, still has work in the background (subagents, background commands), as the Rigs view's
-   *  hollow blue dot says. Such a seat is working: its card is « En cours », never « Lâchée ». */ background?: (seat: string) => boolean;
+   *  hollow blue dot says. Such a seat is working: its card is « En cours », never « sans activité ». */ background?: (seat: string) => boolean;
   /** When another reader of OpenRig's state (Topologie's map) last saw the seat at work, 0 when it never did. */ workedAt?: (seat: string) => number;
   /** What the daemon already knows of a pull or merge request a row names (#217); nothing is asked of a forge. */ proofState?: ProofStateOf;
   /** #196: the auto-mode refusal the seat's last turn stopped on (`deniedOf`), if any. */ denied?: (seat: string) => BoardDenied | undefined;
@@ -74,7 +74,7 @@ export interface BoardService {
   sentTo(seat: string, what: SentWhat): void;
   /** What the person sent that no read has settled yet, the latest first, each with the open row or the mission it concerns. */ standing(): StandingAct[];
   detail(id: string): Promise<CardDetail>;
-  /** The « lâchée » cards of the last read. */ stalledNow(): BoardCard[];
+  /** The « sans activité » cards of the last read. */ stalledNow(): BoardCard[];
   /** The open row that decided a card's column in the last read (the row a gesture acts on); undefined for a card not read or ended,
    *  but for an ended mission whose id is no row's (`mission:<id>`): the row that decided it, so a note still has one to go to. */ lastRow(cardId: string): string | undefined;
   /** The open row at the end of a chain's own handoffs in the last read, by the chain's card id, also once that chain is part of a
@@ -254,7 +254,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   const journals = new Map<string, { updated: string; steps: Json[] }>();
   /** Rows that ended or were handed on no longer change: kept across reads, so a chain's older rows are read once. */
   const closed = new Map<string, Json>();
-  /** When each seat was last seen working, so that a seat busy on a row it has not touched is not « lâchée ». */
+  /** When each seat was last seen working, so that a seat busy on a row it has not touched is not « sans activité ». */
   const seenWorking = new Map<string, number>();
   const lastAtWork = (seat: string): number => Math.max(seenWorking.get(seat) ?? 0, deps.workedAt?.(seat) ?? 0);
   const sent = createSent(now);
@@ -544,7 +544,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     let partial = false;
     const t = now();
     const seats = seatsOf(st);
-    // A seat at its prompt with work in the background is working too (issue #1): it is never « lâchée » while that lasts.
+    // A seat at its prompt with work in the background is working too (issue #1): it is never « sans activité » while that lasts.
     const working = new Map([...seats].map(([seat, n]) => [seat, WORKING.has(n.activity) || (!n.stopped && !!deps.background?.(seat))] as const));
     for (const [seat, at] of working) if (at) seenWorking.set(seat, t);
     const scope = scopeOf(st, q), { operator, chainOf, follow, bySeat } = scope;

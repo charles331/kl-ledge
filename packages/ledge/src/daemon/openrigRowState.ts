@@ -6,7 +6,7 @@ import { ENDS, externalText, handedOn, isExternal, isOpen, isPerson, isSweep, ob
  * (#164) all read it here, so a task never says otherwise than its card, nor on one screen than on the other.
  */
 
-/** D5: open work whose holder has shown no activity this long is « lâchée ». */
+/** D5: open work whose holder has shown no activity this long is « sans activité ». */
 export const STALLED_MS = 15 * 60_000;
 const NOBODY = 'personne n\'y travaille';
 const IDLE = new Set(['idle', 'idle-at-prompt']);
@@ -108,7 +108,7 @@ export async function placeOf(row: Json, mine: readonly AskOn[], oldestFirst: bo
     return { column: 'waiting', kind: 'blocked', ...await entered(), waitsOn: { kind: 'row', text: on ? titleOf(on) : (blockedOn ?? ''), ...(blockedOn ? { qitemId: blockedOn } : {}) } };
   }
   if (state === 'pending' && !str(row.claimedAt)) return { column: 'waiting', kind: 'unclaimed', ...await entered(), waitsOn: { kind: 'nobody', text: NOBODY } };
-  // Claimed or in progress: « lâchée » when its holder is idle (or stopped) and nothing moved for STALLED_MS.
+  // Claimed or in progress: « sans activité » when its holder is idle (or stopped) and nothing moved for STALLED_MS.
   const moved = Math.max(ms(str(obj(waiting.lastMeaningfulChange).at) ?? str(row.tsUpdated)), x.seenWorking(dest));
   const node = x.node(dest), idle = !!node && (node.stopped || IDLE.has(node.activity));
   if (idle && moved > 0 && x.now - moved >= STALLED_MS) return { column: 'waiting', kind: 'stalled', since: iso(moved), stalledSince: iso(moved) };
