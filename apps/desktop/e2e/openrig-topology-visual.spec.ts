@@ -129,6 +129,27 @@ for (const theme of ['dark', 'light'] as const) {
     await pick(page, /^run, Arrêté/); await expect(side(page).getByRole('button', { name: 'Démarrer son rig…' })).toBeVisible(); await shot('zoom-stopped', side(page));
   });
 
+  test(`with Missions: a wake until its agent resumes, a task's mission, and a card found nowhere, ${theme}`, async ({ page }, info) => {
+    const { extras } = await open(page, theme);
+    extras.board = { ...extras.board!, archive: { cards: [], now: NOW } };
+    const shot = shooter(page, info, theme);
+    await pick(page, /^Dev back, Lâché/);
+    // Woken, the daemon no longer calls its task let go, until its agent resumes or stays silent.
+    extras.map = { map: { ...MAP, tasks: TASKS.map(({ kind, ...x }) => (x.id === 't3' ? x : { ...x, ...(kind ? { kind } : {}) })) } };
+    await side(page).getByRole('button', { name: 'Réveiller' }).click();
+    await expect(map(page).getByRole('button', { name: /^Dev back, Disponible/ })).toBeVisible();
+    await expect(side(page).getByRole('status')).toHaveText('Réveil envoyé.');
+    await shot('zoom-woken', side(page));
+    await side(page).getByRole('button', { name: /^Câbler le protocole/ }).click();
+    await expect(orp(page).getByRole('complementary', { name: 'Carte : Câbler le protocole' })).toBeVisible();
+    await shot('missions-from-topology');
+    await go(page);
+    await pick(page, /^Toi/);
+    await side(page).getByRole('button', { name: /^Choisir l’équipe/ }).click();
+    await expect(orp(page).locator('.orb-said')).toHaveText('ligne introuvable');
+    await shot('missions-card-gone'); await shot('zoom-card-gone', orp(page).locator('.orb-strip'));
+  });
+
   test(`flux and lien, ${theme}`, async ({ page }, info) => {
     await open(page, theme);
     const shot = shooter(page, info, theme);
