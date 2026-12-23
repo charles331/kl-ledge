@@ -3,7 +3,7 @@ import { labelledName, type Session } from '@ledge/protocol';
 import type { Messages } from '../i18n/messages';
 import { parseRigRef, sessionOf, type Tab } from '../workspace/model';
 
-/** What a tab's content is: given by Shell (SessionPlace with tabNav, Atelier, SettingsPlace, OpenRigPage). */
+/** What a tab's content is: given by Shell (SessionPlace with tabNav, Atelier, SettingsPlace, OpenRigView). */
 export type TabBody = (tab: Tab) => ReactNode;
 
 /** A tab's title (mockup `tabLabel()`): the session's name, « Atelier », « Réglages », « OpenRig · <machine> », « >_ <shell> ». A session

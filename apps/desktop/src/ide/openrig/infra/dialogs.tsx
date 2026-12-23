@@ -22,9 +22,9 @@ export interface Frame {
 
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
- *  inside the dialog never runs (nothing needs one). */
-export function Dialog({ title, doc, keepFocus, className, onClose, onEscape = onClose, face, children }: Frame & {
-  title: string; className?: string; onClose(): void;
+ *  inside the dialog never runs (nothing needs one). `onGo`: what Ctrl Enter does. */
+export function Dialog({ title, doc, keepFocus, className, onClose, onEscape = onClose, face, onGo, children }: Frame & {
+  title: string; className?: string; onClose(): void; onGo?: (() => void) | null;
   /** What Escape does, when it is not to close. */ onEscape?(): void;
   /** What the dialog shows; when that changes under the focus, the button that had it is gone, and the dialog takes it. */ face?: string;
   children: ReactNode;
@@ -32,6 +32,8 @@ export function Dialog({ title, doc, keepFocus, className, onClose, onEscape = o
   const root = useRef<HTMLDivElement>(null);
   const escape = useRef(onEscape);
   escape.current = onEscape;
+  const go = useRef(onGo);
+  go.current = onGo;
   useEffect(() => { if (doc.activeElement === doc.body) root.current?.querySelector<HTMLElement>('[role=dialog]')?.focus(); }, [doc, face]);
   // On the window, before anything below it: the focus can leave the dialog (a right click on the backdrop) and the keys still are its.
   useLayoutEffect(() => {
@@ -42,6 +44,7 @@ export function Dialog({ title, doc, keepFocus, className, onClose, onEscape = o
       // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
       if (e.key === 'Escape') { e.preventDefault(); escape.current(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && go.current) { e.preventDefault(); go.current(); }
     };
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);

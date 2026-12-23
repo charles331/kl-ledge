@@ -19,8 +19,8 @@ const waiting = (): Session => fakeSession('b', { name: 'Bix', state: 'waiting_p
 const entry = (seq: number, machine: string): RigOutputEntry => ({ seq, at: seq, machine, commands: [`rig c${seq}`], ok: true, result: null });
 
 describe('navCounts', () => {
-  it('counts the roles and the « À toi » cards; Topologie writes none (mockup)', () => {
-    expect(navCounts(7, 2)).toEqual({ missions: 2, roles: 7 });
+  it('counts the « À toi » cards; the other sections write none (mockup)', () => {
+    expect(navCounts(2)).toEqual({ missions: 2 });
   });
   it('leaves out what is not known yet', () => {
     expect(navCounts(null)).toEqual({});

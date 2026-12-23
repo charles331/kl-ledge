@@ -13,6 +13,17 @@
       }
     },
     {
+      "id": "openrig-specs",
+      "title": "Tes specs, de la lecture au lancement",
+      "text": "OpenRig › Spécifications range tes specs par origine et montre qui compose chaque équipe. Lance une équipe en choisissant ses modèles, ou aligne celle qui s’est écartée de sa spec.",
+      "video": "openrig-specs.mp4",
+      "poster": "openrig-specs-poster.png",
+      "en": {
+        "title": "Your specs, from reading to launch",
+        "text": "OpenRig › Specs sorts your specs by origin and shows who makes up each team. Launch a team with the models you choose, or realign one that drifted from its spec."
+      }
+    },
+    {
       "id": "openrig-update",
       "title": "Mets OpenRig à jour depuis Ledge",
       "text": "Un point jaune au menu signale une nouvelle version. Sur ton accord, Ledge sauvegarde la base, installe et redémarre, puis garde la sauvegarde dans « Sauvegardes ».",

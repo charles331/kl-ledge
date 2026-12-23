@@ -162,11 +162,13 @@ describe('the map', () => {
   });
 
   it('vide: what a rig is, and how to launch one', async () => {
-    const { onLaunch } = await mount({ map: map({ teams: [ledge()], tasks: [] }) });
+    const { onLaunch, dispatch } = await mount({ map: map({ teams: [ledge()], tasks: [] }) });
     expect(screen.getByText('Aucune équipe pour l’instant')).toBeTruthy();
     expect(screen.getByText('Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.')).toBeTruthy();
     await click('Lancer un rig…');
     expect(onLaunch).toHaveBeenCalledWith('local');
+    await click('Voir les specs');
+    expect(dispatch.mock.calls).toEqual([[{ type: 'openrig', machine: 'local', section: 'specs' }]]);
   });
 
   it('what is not known is neither calm nor an alarm', async () => {
@@ -593,10 +595,29 @@ describe('after its review', () => {
   });
 });
 
+describe('a team’s spec', () => {
+  it('« Voir la spec » opens Spécifications on the spec of that very rig', async () => {
+    const { dispatch } = await mount();
+    await click(/^ledge-dev, 5 sièges/); await click('Voir la spec', panel());
+    expect(dispatch.mock.calls).toEqual([[{ type: 'openrig', machine: 'local', section: 'specs', team: { rig: DEV, id: DEV } }]]);
+  });
+  it('of two rigs of one name, the stopped one opens its own', async () => {
+    const rigs = state().rigs, other = { ...dev(), status: 'stopped' };
+    const { dispatch } = await mount({ sessions: [], map: map({ teams: [ledge(), dev(), other], tasks: [] }), state: state({ rigs: [...rigs, { ...rigs.find(r => r.name === DEV)!, id: 'old', status: 'stopped' }] } as Partial<OpenRigState>) });
+    fireEvent.click(screen.getAllByRole('button', { name: /^ledge-dev\b/ })[1]!); await click('Voir la spec', panel());
+    expect(dispatch.mock.calls).toEqual([[{ type: 'openrig', machine: 'local', section: 'specs', team: { rig: DEV, id: 'old' } }]]);
+  });
+  it('is asked by its name while OpenRig has not said its rigs', async () => {
+    const { dispatch } = await mount({ state: null });
+    await click(/^ledge-dev, 5 sièges/); await click('Voir la spec', panel());
+    expect(dispatch.mock.calls).toEqual([[{ type: 'openrig', machine: 'local', section: 'specs', team: { rig: DEV } }]]);
+  });
+});
+
 describe('a card named by the navigation', () => {
   it('is open when Missions shows', async () => {
     const f = fake();
-    render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" card="c-proto" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" card="c-proto" sessions={[]} asks={[]} output={[]} projects={null} notify={() => {}} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
     await f.emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true }, missions: [], cards: [
       { id: 'c-proto', column: 'waiting', kind: 'stalled', since: new Date(NOW).toISOString(), title: 'Câbler le protocole', asks: [], updates: 0 }] });
     expect(screen.getByRole('complementary', { name: /Câbler le protocole/ })).toBeTruthy();

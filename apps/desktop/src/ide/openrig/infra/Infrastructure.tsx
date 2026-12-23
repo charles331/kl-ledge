@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
@@ -6,7 +6,7 @@ import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { GateStatus, HumanAsk, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
-import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
+import { OPENRIG_INSTALL_URL } from '../../../openrig/install';
 import { sessionOfSeat } from '../../../openrig/model';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
 import { openUrl } from '../../../tauri/bridge';
@@ -15,6 +15,7 @@ import { useRigsMachine } from '../../../workspace/prefs';
 import { rigTab } from '../../../workspace/store';
 import { useTabPlace } from '../../../workspace/tabPlace';
 import type { RigConfirmControl } from '../../rigs/RigConfirm';
+import { useOnScreen } from '../onScreen';
 import type { DaemonPrefs } from '../prefs';
 import { Machines } from '../sections/Machines';
 import { CoordinatorCard, Findings, GatewayCard, HealthCard, PowerCard, TmuxCard, UsageCard, type CardsProps } from './cards';
@@ -26,16 +27,6 @@ import { BackupsDialog, UpdateDialog, UpdatesCard, useUpdateActs, BACKUP_ASKS, U
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
 import '../../../styles/ide-openrig-infra.css';
-
-/** The tab is the one on show in its group, in a window that is not hidden: a hidden panel stays mounted. `ref`'s own window counts, since
- *  a tab can sit in a detached one while the main window is hidden; it is looked at again on each render. */
-export function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
-  const shown = useTabPlace()?.visible !== false;
-  const [doc, setDoc] = useState(document);
-  useLayoutEffect(() => { if (ref.current) setDoc(ref.current.ownerDocument); });
-  const subscribe = useCallback((l: () => void) => { doc.addEventListener('visibilitychange', l); return () => doc.removeEventListener('visibilitychange', l); }, [doc]);
-  return useSyncExternalStore(subscribe, () => doc.visibilityState !== 'hidden') && shown;
-}
 
 /** The gateway card's step (« Connecter », « Redémarrer OpenRig ») keeps its progress and its failure in the card itself, while its
  *  restart takes down the OpenRig the card is drawn from. `held` is the gate as it was when the step started, until the step succeeds or

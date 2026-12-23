@@ -1,7 +1,7 @@
 // The two start choices of OpenRig's daemon (m4-rigs.html, §2 and §8, Q45): « relancer les rigs qui tournaient » and « Démarrer sans le
 // kernel ». The PC does not keep them: Desktop keeps its own (apps/desktop/src/ide/openrig/prefs.ts), and this phone keeps its own here.
 import { useSyncExternalStore } from 'react';
-import type { OpenRigAction } from '@ledge/protocol';
+import type { PhoneRigAction } from '@ledge/protocol';
 import { localStore } from './storage';
 
 export interface DaemonPrefs {
@@ -39,7 +39,7 @@ export function useDaemonPrefs(storage?: Storage): [DaemonPrefs, (patch: Partial
 }
 
 /** The daemon's start or restart with this phone's choices, as Desktop sends them. */
-export function daemonAction(verb: 'start' | 'restart', p: DaemonPrefs): OpenRigAction {
+export function daemonAction(verb: 'start' | 'restart', p: DaemonPrefs): PhoneRigAction {
   const restore = p.relaunch ? 'last' as const : 'none' as const;
   if (verb === 'restart') return { kind: 'daemon.restart', restore };
   return { kind: 'daemon.start', restore, ...(p.noKernel && !p.relaunch ? { noKernel: true } : {}) };

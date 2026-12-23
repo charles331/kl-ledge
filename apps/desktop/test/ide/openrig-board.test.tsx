@@ -52,7 +52,7 @@ const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut d
 function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn> } = {}) {
   const f = fake(), dispatch = vi.fn();
   const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
-  const view = (asks: HumanAsk[]) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
+  const view = (asks: HumanAsk[]) => <LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
     sessions={[]} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
   const r = render(view(o.asks ?? []));
   /** The person's asks as a later `openrig.asksChanged` gives them. */
@@ -139,7 +139,7 @@ describe('the Missions board', () => {
   it('« Écrire à Ledge » opens the coordinator\'s thread', async () => {
     const f = fake(), dispatch = vi.fn();
     const coord = { id: 'coord-1', name: 'Ledge', tool: 'claude', cwd: '/w', title: 'Ledge', tmuxSession: 'coord-agent@ledge', rig: { seat: 'coord-agent@ledge' }, state: 'idle', helpers: [], startedAt: ago(9), lastActivityAt: ago(1), source: 'openrig' };
-    render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[coord as never]} asks={[]} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[coord as never]} asks={[]} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
     f.board([]);
     await userEvent.click(screen.getByRole('button', { name: 'Écrire à Ledge' }));
     expect(dispatch).toHaveBeenCalledWith({ type: 'open', id: 'coord-1' });
@@ -355,7 +355,7 @@ describe('the new request (#194; docs/mockups/ledge-openrig-new-request.html §1
   });
   it('English', async () => {
     const f = fake();
-    render(<LangProvider lang="en"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    render(<LangProvider lang="en"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
     f.board([]);
     await userEvent.click(screen.getByRole('button', { name: /New request/ }));
     const dialog = screen.getByRole('dialog', { name: 'New request' });
@@ -524,7 +524,7 @@ describe('the « Autorisation » raised by an auto-mode refusal (#196, docs/mock
       earlier: [{ tool: 'Bash', text: 'rm -rf dist', at: ago(5) }, { tool: 'Edit', text: 'apps/relay/package.json', reason: 'Protected file', at: ago(4) }] } });
   const SEAT = { id: 'sess-back', name: 'dev-back', tool: 'claude', cwd: '/w', title: 'dev-back', tmuxSession: 'dev-back@ledge-dev', rig: { seat: 'dev-back@ledge-dev' }, state: 'idle', helpers: [], startedAt: ago(30), lastActivityAt: ago(2), source: 'openrig' };
   const view = (f: ReturnType<typeof fake>, dispatch: ReturnType<typeof vi.fn>, o: { sessions?: unknown[]; asks?: HumanAsk[]; lang?: 'fr' | 'en' } = {}) => render(
-    <LangProvider lang={o.lang ?? 'fr'}><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={(o.sessions ?? []) as never}
+    <LangProvider lang={o.lang ?? 'fr'}><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine()]} machine="local" section="missions" sessions={(o.sessions ?? []) as never}
       asks={(o.asks ?? []).map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch as never} onTab={vi.fn()} onLaunch={vi.fn()}
       answer={vi.fn(async () => ({ ok: true, outcome: 'answered' })) as never} /></LangProvider>);
 

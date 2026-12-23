@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   PhoneClientMessageSchema, PhoneOpenRigStateSchema, rigActNeedsCheck, seatPlan,
-  type Assertion, type Goal, type OpenRigAction, type PhoneClientMessage, type PhoneOpenRigState, type PhoneRigError, type PhoneServerMessage, type RigGraph, type RigSnapshot
+  type Assertion, type Goal, type PhoneRigAction, type PhoneClientMessage, type PhoneOpenRigState, type PhoneRigError, type PhoneServerMessage, type RigGraph, type RigSnapshot
 } from '@ledge/protocol';
 import type { PhoneLink } from '../link/link';
 import { getAssertion } from '../link/webauthn';
@@ -32,7 +32,7 @@ export type PermissionsData = Pick<Msg<'rigs.permissions'>, 'policy' | 'seats'>;
 export type RunPhase = 'checking' | 'sending' | 'received' | 'done' | 'rejected' | 'cancelled' | 'expired' | 'unsent' | 'uncertain';
 
 export type RunSubject =
-  | { kind: 'act'; action: OpenRigAction }
+  | { kind: 'act'; action: PhoneRigAction }
   | { kind: 'seats'; rig: string; seats: Record<string, number>; delegation?: 'pairs' | 'all' }
   | { kind: 'goal'; goalId: string; text: string }
   | { kind: 'reply'; goalId: string; replyId: string; text: string };
@@ -99,7 +99,7 @@ export interface RigsStore {
   /** Asks `rigs.state` again after an error (« Réessayer »). */
   retry(): void;
   /** An OpenRig action; the passkey is asked first when the contract wants it (`rigActNeedsCheck`). */
-  act(action: OpenRigAction): Promise<Run>;
+  act(action: PhoneRigAction): Promise<Run>;
   /** A running rig's seats per role; `check`: with the passkey (a seat leaves, or the PC said one would). */
   reseat(rig: string, seats: Record<string, number>, o?: { delegation?: 'pairs' | 'all'; check?: boolean }): Promise<Run>;
   /** A new goal for Max, or the same `goalId` again (« Renvoyer »). */

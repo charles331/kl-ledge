@@ -34,13 +34,6 @@ export const seatOf = (d: RoleDetail, key: string | undefined): RoleSeat | undef
 /** The seat's name in « Vu depuis »: its logical id, with its rig when two rigs have one of that name. */
 export const seatName = (d: RoleDetail, s: RoleSeat): string => (d.seats.filter(x => x.logicalId === s.logicalId).length > 1 ? `${s.logicalId} · ${s.rig}` : s.logicalId);
 
-/** The role (library id) each seat of a rig runs, `rig/logicalId` -> role, from the list's `seatRefs`. */
-export function rolesBySeat(roles: readonly RoleSummary[]): Map<string, RoleSummary> {
-  const m = new Map<string, RoleSummary>();
-  for (const r of roles) for (const s of r.seatRefs) m.set(seatKey(s), r);
-  return m;
-}
-
 /** The profile shown: the seat's when seen from a seat, else the one chosen, else the first. */
 export function profileOf(d: RoleDetail, name: string | undefined, seat?: RoleSeat): RoleProfile | undefined {
   const want = seat?.profile ?? name;

@@ -16,8 +16,9 @@ function fake() {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
   const client = { send: (m: ClientMessage) => { sent.push(m); }, status: () => 'open', onStatus: () => () => {}, onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; } } as unknown as DaemonClient;
   const updates = () => sent.filter(m => m.type === 'openrig.update') as unknown as { requestId: string; machineId: string; ask: OpenRigUpdateAsk }[];
+  const reply = (ask: string, o: object) => act(async () => { const m = { ...sent.filter(x => x.type === ask).at(-1) as object, ...o } as ServerMessage; [...listeners].forEach(f => f(m)); });
   return {
-    client, updates,
+    client, sent, reply, updates,
     answer: (kind: OpenRigUpdateAsk['kind'], o: Partial<OpenRigUpdateState>) => { const m = [...updates()].reverse().find(x => x.ask.kind === kind)!; return act(async () => { listeners.forEach(f => f({ type: 'openrig.updateState', requestId: m.requestId, machineId: m.machineId, ...o })); }); }
   };
 }
@@ -96,6 +97,55 @@ describe('Settings › OpenRig', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), 'srv');
     expect(loadRigsMachine()).toBe('srv');
     expect(box(SNAPSHOT)).not.toBeChecked();
+  });
+});
+
+describe('Settings › OpenRig › the specs of the repositories (#164)', () => {
+  const SEARCH = 'Chercher openrig/*.yaml dans les dossiers de mes projets';
+  const specs = (id: string, on = true) => ({ ...machine(id, id), daemon: { openrigSpecs: on } }) as unknown as MachineState;
+  const open = (machines: MachineState[]) => {
+    const f = fake();
+    render(<LangProvider lang="fr"><OpenRigSettings client={f.client} machines={machines} /></LangProvider>);
+    const listed = (searchRepos: boolean) => f.reply('openrig.specList', { type: 'openrig.specListed', list: { specs: [], library: 'ok', searchRepos } });
+    return { ...f, listed };
+  };
+  const asks = (f: { sent: ClientMessage[] }) => f.sent.filter(m => m.type === 'openrig.specSearch');
+
+  it('shows what the machine keeps, waits for it to be read, and sends the choice', async () => {
+    const f = open([specs('local')]);
+    expect(screen.getByRole('group', { name: 'Specs des dépôts' })).toBeInTheDocument();
+    expect(box(SEARCH)).toBeDisabled();
+    await f.listed(true);
+    expect(box(SEARCH)).toBeEnabled();
+    expect(box(SEARCH)).toBeChecked();
+    await userEvent.click(box(SEARCH));
+    expect(asks(f)).toMatchObject([{ machineId: 'local', on: false }]);
+    expect(box(SEARCH)).toBeDisabled();
+    await f.reply('openrig.specSearch', { type: 'openrig.specSearched', ok: true, searchRepos: false });
+    expect(box(SEARCH)).not.toBeChecked();
+    expect(box(SEARCH)).toBeEnabled();
+  });
+  it('a choice that was not kept says so, and the box shows what the machine has', async () => {
+    const f = open([specs('local')]);
+    await f.listed(true);
+    await userEvent.click(box(SEARCH));
+    await f.reply('openrig.specSearch', { type: 'openrig.specSearched', ok: false, error: 'failed' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Ledge n’a pas pu garder ce choix.');
+    expect(f.sent.filter(m => m.type === 'openrig.specList')).toHaveLength(2);
+    await f.listed(true);
+    expect(box(SEARCH)).toBeChecked();
+  });
+  it('a machine that cannot say what it keeps shows no answer, and why', async () => {
+    const f = open([specs('local')]);
+    await f.reply('openrig.specList', { type: 'openrig.specListed', error: 'offline' });
+    expect(box(SEARCH)).toBeDisabled();
+    expect((box(SEARCH) as HTMLInputElement).indeterminate).toBe(true);
+    expect(screen.getByText('Ledge n’a pas pu lire ce réglage sur cette machine.')).toBeInTheDocument();
+  });
+  it('is not shown for a machine whose Ledge does not have it', () => {
+    const f = open([specs('local', false)]);
+    expect(screen.queryByRole('group', { name: 'Specs des dépôts' })).toBeNull();
+    expect(f.sent).toEqual([]);
   });
 });
 

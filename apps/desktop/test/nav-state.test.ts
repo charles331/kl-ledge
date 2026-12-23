@@ -52,7 +52,7 @@ describe('nav state', () => {
     expect(reconcile(s, [], null).place).toEqual({ kind: 'overview', view: 'atelier', project: 'all' });
   });
   it('the OpenRig menu has four sections; Settings has « OpenRig » after « Machines »', () => {
-    expect(OPENRIG_SECTIONS).toEqual(['missions', 'topology', 'roles', 'infrastructure']);
+    expect(OPENRIG_SECTIONS).toEqual(['missions', 'topology', 'specs', 'infrastructure']);
     expect(SECTIONS[SECTIONS.indexOf('machines') + 1]).toBe('openrig');
   });
   it('a section the page does not have (an older id) falls back to Missions', () => {
@@ -63,7 +63,7 @@ describe('nav state', () => {
   });
   it('« Rigs » is « Topologie » now: an older link or a saved position lands on it, whatever was shown before', () => {
     const old = 'rigs' as unknown as OpenRigSection;
-    for (const before of [initialNav(o), navReducer(initialNav(o), { type: 'openrig', machine: 'srv', section: 'roles', role: 'r1' })]) {
+    for (const before of [initialNav(o), navReducer(initialNav(o), { type: 'openrig', machine: 'srv', section: 'specs', role: 'r1' })]) {
       const s = navReducer(before, { type: 'openrig', machine: 'srv', section: old });
       expect(s.place).toMatchObject({ kind: 'openrig', machine: 'srv', section: 'topology' });
       // It stays there for the navigations that name no section.
@@ -133,13 +133,32 @@ describe('the OpenRig page sections travel in the navigation', () => {
     expect(t0.place).toMatchObject({ kind: 'openrig', machine: 'local', section: 'infrastructure' });
     expect(navReducer(t0, { type: 'openrig' }).place).toMatchObject({ section: 'infrastructure' });
     expect(navReducer(t0, { type: 'openrig', section: 'missions' }).place).toMatchObject({ section: 'missions' });
-    expect(navReducer(t0, { type: 'openrig', section: 'roles' }).place).toMatchObject({ section: 'roles' });
+    expect(navReducer(t0, { type: 'openrig', section: 'specs' }).place).toMatchObject({ section: 'specs' });
+  });
+  it('a link or a saved position on the former « Rôles » lands on « Spécifications », with its role and its seat', () => {
+    expect(navReducer(s0, { type: 'openrig', machine: 'srv', section: 'roles' as never, role: 'u1', seat: 'r/dev.front' }).place).toMatchObject({ machine: 'srv', section: 'specs', role: 'u1', seat: 'r/dev.front' });
+    expect(navReducer(s0, { type: 'openrig', role: 'u1' }).place).toMatchObject({ section: 'specs', role: 'u1' });
+  });
+  it('a role once opened is forgotten with its seat, so that the same link opens it again', () => {
+    const at = navReducer(s0, { type: 'openrig', machine: 'srv', role: 'u1', seat: 'r/dev.front' });
+    const { place } = navReducer(at, { type: 'openrig', machine: 'srv', section: 'specs', role: null });
+    expect(place).toMatchObject({ machine: 'srv', section: 'specs' });
+    expect(place).not.toHaveProperty('role');
+    expect(place).not.toHaveProperty('seat');
   });
 
+  it('opens Spécifications on a team’s spec once, and no role left from before with it', () => {
+    const role = navReducer(s0, { type: 'openrig', machine: 'local', role: 'u1' });
+    const at = navReducer(role, { type: 'openrig', machine: 'local', section: 'specs', team: { rig: 'ledge-dev', id: 'r1' } });
+    expect(at.place).toMatchObject({ section: 'specs', team: { rig: 'ledge-dev', id: 'r1' } });
+    expect(at.place).not.toHaveProperty('role');
+    expect(navReducer(at, { type: 'openrig', section: 'specs' }).place).not.toHaveProperty('team');
+    expect(navReducer(role, { type: 'openrig', section: 'topology', team: { rig: 'ledge-dev' } }).place).not.toHaveProperty('team');
+  });
   it('opens Missions on a card once: the next navigation does not name it again', () => {
     const t0 = navReducer(s0, { type: 'openrig', machine: 'local', section: 'missions', card: 'q1' });
     expect(t0.place).toMatchObject({ section: 'missions', card: 'q1' });
     expect(navReducer(t0, { type: 'openrig', section: 'missions' }).place).not.toHaveProperty('card');
-    expect(navReducer(t0, { type: 'openrig', section: 'roles', card: 'q1' }).place).not.toHaveProperty('card');
+    expect(navReducer(t0, { type: 'openrig', section: 'specs', card: 'q1' }).place).not.toHaveProperty('card');
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ModelIdSchema, rigActNeedsCheck, seatPlan, type OpenRigAction, type PhoneOpenRigState, type PhoneSession, type RigGraph, type RigGraphSeat, type RigSnapshot } from '@ledge/protocol';
+import { ModelIdSchema, rigActNeedsCheck, seatPlan, type PhoneRigAction, type PhoneOpenRigState, type PhoneSession, type RigGraph, type RigGraphSeat, type RigSnapshot } from '@ledge/protocol';
 import { copy, locale } from '../../copy';
 import {
   PERM_LEVELS, SEAT_DOT, daysAgo, isWorking, newestFirst, parseRigTime, roleCounts, seatLinks, seatName, seatState, specLevel, toolOf,
@@ -111,14 +111,14 @@ export function KernelMenuSheet({ live, up, coordination = false, onRefresh, onR
 
 /** §4: stop or restart the rig. What stops (the seats at work), the stop's two options, then the device's check. */
 export function StopSheet({ rig, pc, verb, confirm, live, onAct, onClose }: {
-  rig: Rig; pc: string; verb: 'stop' | 'restart'; confirm: boolean; live: boolean; onAct: (a: OpenRigAction) => void; onClose: () => void;
+  rig: Rig; pc: string; verb: 'stop' | 'restart'; confirm: boolean; live: boolean; onAct: (a: PhoneRigAction) => void; onClose: () => void;
 }) {
   const [snapshot, setSnapshot] = useState(true);
   const [force, setForce] = useState(false);
   const working = rig.nodes.filter(n => !n.stopped && isWorking(n)).map(n => seatName(n.logicalId, n.session));
   const stop = verb === 'stop';
   const conseq = working.length ? C.confirm.working(working.length) : C.confirm.noneWorking;
-  const act: OpenRigAction = stop
+  const act: PhoneRigAction = stop
     ? { kind: 'rig.stop', rig: rig.name, ...(snapshot ? { snapshot: true } : {}), ...(force ? { force: true } : {}) }
     : { kind: 'rig.restart', rig: rig.name };
   return (
@@ -210,13 +210,13 @@ export function ReseatSheet({ rig, pc, confirm, live, onReseat, onClose }: {
 
 /** §7: the rig's permission level, Desktop's five and « Spec »; YOLO and Spec ask the device's check. */
 export function PermissionsSheet({ rig, read, level, confirm, live, onAct, onClose }: {
-  rig: Rig; read: Read<PermissionsData> | undefined; level: PermLevel | 'mixed' | null; confirm: boolean; live: boolean; onAct: (a: OpenRigAction) => void; onClose: () => void;
+  rig: Rig; read: Read<PermissionsData> | undefined; level: PermLevel | 'mixed' | null; confirm: boolean; live: boolean; onAct: (a: PhoneRigAction) => void; onClose: () => void;
 }) {
   const [chosen, setChosen] = useState<PermLevel | null>(level === 'mixed' ? null : level);
   const apple = isApple();
   const spec = specLevel(read?.data?.policy);
   const seats = (read?.data?.seats.map(s => s.session) ?? rig.nodes.map(n => n.session)).filter(s => s.endsWith(`@${rig.name}`));
-  const action: OpenRigAction | null = chosen && seats.length ? { kind: 'rig.policy', rig: rig.name, policy: chosen, seats } : null;
+  const action: PhoneRigAction | null = chosen && seats.length ? { kind: 'rig.policy', rig: rig.name, policy: chosen, seats } : null;
   const check = !!action && rigActNeedsCheck(action);
   const send = () => { if (action) { onClose(); onAct(action); } };
   const disabled = !live || !action || chosen === level;
@@ -296,7 +296,7 @@ type SeatPerm = 'inherit' | 'auto' | 'full_bypass';
 /** §7: a seat's settings (`seat.set`), each with when it applies; moving harness or going YOLO asks the device's check. */
 export function SeatSettingsSheet({ rig, seat, node, selection, confirm, live, onAct, onClose }: {
   rig: string; seat: RigGraphSeat; node: Rig['nodes'][number] | undefined; selection: string | undefined; confirm: boolean; live: boolean;
-  onAct: (a: OpenRigAction) => void; onClose: () => void;
+  onAct: (a: PhoneRigAction) => void; onClose: () => void;
 }) {
   const S = C.seatSettings;
   const runtime: Harness | null = seat.runtime === 'codex' ? 'codex' : seat.runtime === 'claude-code' || seat.runtime === 'claude' ? 'claude-code' : null;
@@ -310,7 +310,7 @@ export function SeatSettingsSheet({ rig, seat, node, selection, confirm, live, o
   const session = seat.session ?? node?.session ?? `${name}@${rig}`;
   const modelOk = model.trim() === '' || ModelIdSchema.safeParse(model.trim()).success;
   const moved = harness !== null && harness !== runtime;
-  const action: OpenRigAction = {
+  const action: PhoneRigAction = {
     kind: 'seat.set', seat: session,
     ...(moved ? { runtime: harness } : {}),
     ...(model.trim() && model.trim() !== model0 ? { model: model.trim() } : {}),

@@ -1,0 +1,86 @@
+/* OpenRig › Spécifications (#164; docs/mockups/ledge-openrig-screens-complete.html `spec`: .head, .list, .tabs, .pod, .steps), over the cards,
+   pills and bars of ide-openrig-infra.css. Loaded with the IDE. */
+.ide-orp-main:has(> .s-specs) { overflow: hidden; }
+.ide-orp-body.s-specs { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; max-width: none; padding: 0; line-height: 19px; }
+.s-specs > .ide-orp-note { padding: 14px 18px; }
+.s-specs > .inf-bar { margin: 6px 6px 0; }
+.spc-old { flex: 1; min-height: 0; overflow: auto; }
+/* Two panes on the window's own ground, as the mockup's. */
+.spc { flex: 1; padding: 6px; display: grid; grid-template-columns: 238px minmax(0, 1fr); gap: 6px; min-height: 0; }
+.spc-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--sidebar); }
+.spc-head { display: flex; align-items: center; gap: 8px; min-height: 51px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.spc-head h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.spc-src { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+
+.spc-list { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px 12px; }
+.spc-list h4 { margin: 12px 6px 4px; font-size: 12px; font-weight: 500; line-height: 17px; color: var(--muted-foreground); }
+.spc-list p { margin: 0; padding: 2px 6px 4px; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.spc-list > div + p, .spc-list > button + p { padding-top: 8px; }
+.spc-list p.warn { color: var(--warning); }
+.spc-list code, .spc-note code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 11.5px 'Geist Mono', monospace; overflow-wrap: anywhere; }
+.ide-orp .spc-item { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 7px; border-radius: 8px; text-align: left; color: var(--foreground); }
+.ide-orp .spc-item:hover { background: var(--card); }
+.ide-orp .spc-item.on { background: var(--muted); font-weight: 600; }
+.spc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spc-kind { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+
+.spc-tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+.ide-orp .spc-tabs button { padding: 8px 10px; border-bottom: 2px solid transparent; color: var(--muted-foreground); }
+.ide-orp .spc-tabs button:hover { color: var(--foreground); }
+.ide-orp .spc-tabs button[aria-selected=true] { border-bottom-color: var(--primary); color: var(--foreground); }
+.spc-body { position: relative; flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px; }
+.spc-body .inf-bar { margin: 12px 14px 0; }
+.spc-body .inf-bar.bad { border-color: var(--destructive); }
+.spc-body .inf-bar.quiet { border-color: var(--input); }
+.spc-note { margin: 12px 14px 0; color: var(--muted-foreground); }
+.spc-code { margin: 12px 14px 0; user-select: text; }
+
+.spc-pod { margin: 12px 14px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 11px; }
+.spc-pod > b { font-weight: 600; }
+.spc-pod > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 8px; }
+.spc-member { gap: 6px; padding: 10px 12px; }
+.spc-member h4 { min-width: 0; overflow-wrap: anywhere; }
+.spc-member .inf-dl > div { grid-template-columns: 64px minmax(0, 1fr); }
+.spc-member small { display: block; font-size: inherit; color: var(--muted-foreground); }
+.spc-member small.warn { color: var(--warning); }
+
+.spc-check { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 14px 0; }
+.spc-check > * { min-width: 0; }
+.spc-check.one { grid-template-columns: minmax(0, 1fr); }
+.spc-steps { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.spc-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.spc-steps li > span { position: relative; min-width: 0; }
+.spc-steps i { font-style: normal; color: var(--muted-foreground); }
+.spc-steps .ok i { color: var(--success); }
+.spc-steps .bad i { color: var(--destructive); }
+.spc-cmd { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 12px/18px 'Geist Mono', monospace; overflow-wrap: anywhere; }
+
+@container (max-width: 900px) { .spc-pod > div { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 640px) {
+  .spc { grid-template-columns: 180px minmax(0, 1fr); }
+  .spc-pod > div, .spc-check { grid-template-columns: minmax(0, 1fr); }
+  /* The name keeps its line, with « ⋯ », and the buttons go under it. */
+  .spc-main .spc-head { flex-wrap: wrap; }
+  .spc-main .spc-src { flex: 1 1 0; max-width: max-content; }
+  .spc-main .spc-head > h3 { max-width: 60%; }
+  .spc-main .spc-head > .spd-more { margin-left: auto; }
+  .spc-main .spc-head > :is(.ide-orp-sp, .ide-orp-btn) { order: 1; }
+  .spc-main .ide-orp-sp { flex: 1 0 100%; margin-top: -8px; }
+}
+
+/* « Rôles » and an agent's page. The whole page of a role is openrig-roles.css's, on this pane's own scroll. */
+.spc-roles, .spc-agent { display: grid; align-items: start; gap: 10px; padding: 12px 14px 0; }
+.spc-roles { grid-template-columns: 200px minmax(0, 1fr); }
+.spc-agent { grid-template-columns: 2fr 1fr; }
+.spc-roles > *, .spc-agent > * { min-width: 0; }
+.spc-what { font-weight: 600; }
+.spc-roles .spc-words { max-width: none; max-height: 46vh; overflow: auto; font-size: inherit; line-height: inherit; }
+.spc-words .ledge-thread-md > :first-child { margin-top: 0; }
+.spc-several { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.spc-words:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: 6px; }
+.spc-back { padding: 12px 14px 0; }
+.spc-role .or-page { flex: none; gap: 0; padding: 0; overflow: visible; }
+.spc-role .orr-dhead { padding: 14px 14px 0; }
+.spc-role .orr-dtabs { padding: 0 14px; }
+.spc-role .orr-panel { padding: 14px 14px 0; }
+@container (max-width: 640px) { .spc-roles, .spc-agent { grid-template-columns: minmax(0, 1fr); } }

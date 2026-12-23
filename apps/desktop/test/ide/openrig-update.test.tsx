@@ -63,7 +63,7 @@ async function mount(o: Opts = {}) {
   const f = fake(), machines = [machine('local', 'Laptop', o.daemon), machine('srv', 'legion')];
   const tree = (p: Opts) => <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
     {p.rail && <OpenRigRail client={f.client} machines={machines} machine="local" section={null} sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} />}
-    <OpenRigView client={f.client} machines={machines} machine={p.machine ?? 'local'} section="infrastructure" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} />
+    <OpenRigView projects={null} notify={() => {}} client={f.client} machines={machines} machine={p.machine ?? 'local'} section="infrastructure" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} />
   </TabPlaceContext.Provider></LangProvider>;
   const r = render(tree(o));
   await f.state(o.state ?? state());
@@ -476,7 +476,7 @@ describe('the backups', () => {
     expect(bridge.terminal.mock.calls[0]![1].join(' ')).toContain('/home/me/.openrig/backups/ledge-1');
     cleanup();
     const f = fake();
-    render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine('srv', 'legion')]} machine="srv" section="infrastructure" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine('srv', 'legion')]} machine="srv" section="infrastructure" sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
     await f.emit({ type: 'openrig.state', machineId: 'srv', state: state() });
     await f.emit({ type: 'openrig.updateChanged', machineId: 'srv', view: CALM });
     await userEvent.click(btn('Sauvegardes…'));

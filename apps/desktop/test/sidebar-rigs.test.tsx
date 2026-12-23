@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { ClientMessage, OpenRigState, ServerMessage } from '@ledge/protocol';
-import { initialNav, navReducer } from '../src/nav/state';
 import { summarize, useSidebarOpenRig } from '../src/openrig/sidebarState';
 import { useOpenRig } from '@ledge/fleet/openrig';
 
@@ -152,15 +151,5 @@ describe('one read per machine (review P3)', () => {
       expect(statusAsks(sent)).toHaveLength(4);
       side.unmount();
     } finally { vi.useRealTimers(); }
-  });
-});
-
-describe('opening an OpenRig dialog from the sidebar', () => {
-  it('the openrig action carries the dialog to open, not on the roles view', () => {
-    const nav = initialNav({ view: 'atelier', helpers: true, paused: false });
-    expect(navReducer(nav, { type: 'openrig', section: 'topology', open: { launch: true } }).place).toMatchObject({ kind: 'openrig', open: { launch: true } });
-    expect(navReducer(nav, { type: 'openrig', machine: 'ec2', open: { reseat: 'ledge-dev' } }).place).toMatchObject({ kind: 'openrig', machine: 'ec2', open: { reseat: 'ledge-dev' } });
-    expect(navReducer(nav, { type: 'openrig', section: 'roles', open: { launch: true } }).place).not.toHaveProperty('open');
-    expect(navReducer(nav, { type: 'openrig' }).place).not.toHaveProperty('open');
   });
 });

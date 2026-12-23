@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { COORDINATOR_RIG, KERNEL_RIG, type OpenRigAction, type RigGraph, type RigGraphSeat } from '@ledge/protocol';
+import { COORDINATOR_RIG, KERNEL_RIG, type PhoneRigAction, type RigGraph, type RigGraphSeat } from '@ledge/protocol';
 import { copy } from '../../copy';
 import {
   attentionOf, changeOf, coordinatorOf, coordinatorOn, isOperator, kernelOf, kernelSeatName, listedRigs, operatorName, panelStateOf, permLevelOf, rigDot, rigStatus, seatState, workingSeats, type RigStatus
@@ -161,7 +161,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
   const run = lastRun(r.runs, x => x.subject.kind === 'act' && /^(kernel|coordinator|daemon)\./.test(x.subject.action.kind));
   const busy = isRunning(run);
   const can = live && !busy;
-  const act = (a: OpenRigAction) => { void rigs.act(a); };
+  const act = (a: PhoneRigAction) => { void rigs.act(a); };
   const sessions = [...m.sessions.values()];
   const listed = listedRigs(state);
   const daemonUp = state.daemon.state === 'running';

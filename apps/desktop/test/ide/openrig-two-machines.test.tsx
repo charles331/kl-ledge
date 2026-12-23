@@ -17,7 +17,7 @@ vi.mock('../../src/ide/openrig/OpenRigView', () => ({
   OpenRigView: ({ machine, section, role, seat, dispatch }: { machine: string; section: string; role?: string; seat?: string; dispatch(a: NavAction): void }) => (
     <div>
       <output data-testid={machine}>{[section, role, seat].filter(Boolean).join(' ')}</output>
-      <button type="button" onClick={() => dispatch({ type: 'openrig', machine, section: 'roles', role: 'reviewer', seat: 'team/dev.review' })}>{`role on ${machine}`}</button>
+      <button type="button" onClick={() => dispatch({ type: 'openrig', machine, section: 'specs', role: 'reviewer', seat: 'team/dev.review' })}>{`role on ${machine}`}</button>
       <button type="button" onClick={() => dispatch({ type: 'openrig', machine, section: 'topology' })}>{`map on ${machine}`}</button>
     </div>
   )
@@ -27,7 +27,7 @@ let daemon: Awaited<ReturnType<typeof createMockDaemon>>;
 beforeEach(() => localStorage.clear());
 afterEach(async () => { cleanup(); await daemon.close(); localStorage.clear(); });
 
-it('two machines side by side: each OpenRig tab keeps its own section, role and seat while the other has the focus', async () => {
+it('two machines side by side: each OpenRig tab keeps its own section while the other has the focus', async () => {
   localStorage.setItem(WORKSPACE_KEY, JSON.stringify(serialize(open(open(empty(), openrigTab('local')), openrigTab('dev'), 'right'))));
   await Promise.all([loadWorkspace(), loadSettings(), loadIde()]);
   daemon = await createMockDaemon();
@@ -38,13 +38,14 @@ it('two machines side by side: each OpenRig tab keeps its own section, role and 
   await screen.findByTestId('local'); await screen.findByTestId('dev');
 
   press('role on local');
-  await waitFor(() => expect(at('local')).toBe('roles reviewer team/dev.review'));
+  await waitFor(() => expect(at('local')).toBe('specs reviewer team/dev.review'));
   press('map on dev');
   await waitFor(() => expect(at('dev')).toBe('topology'));
-  expect(at('local')).toBe('roles reviewer team/dev.review');
+  // A link to a role is the front tab's: followed behind, it would take the focus.
+  expect(at('local')).toBe('specs');
   press('map on local');
   await waitFor(() => expect(at('local')).toBe('topology'));
   press('role on dev');
-  await waitFor(() => expect(at('dev')).toBe('roles reviewer team/dev.review'));
+  await waitFor(() => expect(at('dev')).toBe('specs reviewer team/dev.review'));
   expect(at('local')).toBe('topology');
 });

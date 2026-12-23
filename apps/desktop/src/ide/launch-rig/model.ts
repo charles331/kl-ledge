@@ -1,4 +1,4 @@
-import { launchCommands, RigNameSchema, showRigCommand, type OpenRigAction, type OpenRigState, type RigLaunch, type RigSpec } from '@ledge/protocol';
+import { isReservedRig, launchCommands, RigNameSchema, showRigCommand, type OpenRigAction, type OpenRigState, type RigLaunch, type RigSpec } from '@ledge/protocol';
 import { commandsOf, emptyForm, isRunning, kernelRig, launchOf, listedRigs, rolesOf, seatTotal, type LaunchForm } from '../../openrig/model';
 import { policyOf, type PermLevel } from '../rig/model';
 
@@ -48,9 +48,10 @@ export function newLaunch(spec: RigSpec, form: LaunchForm, level: PermLevel, pla
 }
 
 /** Why the form cannot launch, first one first. A role the form does not mention counts for its default seat. */
-export function launchProblem(form: LaunchForm, state: OpenRigState, spec: RigSpec): 'cwd' | 'name' | 'exists' | 'noSeat' | null {
+export function launchProblem(form: LaunchForm, state: OpenRigState, spec: RigSpec): 'cwd' | 'name' | 'reserved' | 'exists' | 'noSeat' | null {
   const name = form.name.trim();
   if (!RigNameSchema.safeParse(name).success) return 'name';
+  if (isReservedRig(name)) return 'reserved';
   if (state.rigs.some(r => r.name === name)) return 'exists';
   if (!form.cwd.trim()) return 'cwd';
   return seatTotal(spec, form) === 0 ? 'noSeat' : null;

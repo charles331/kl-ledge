@@ -78,7 +78,7 @@ describe('#164 the daemon takes the gestures on a seat', () => {
     expect(readFileSync(said, 'utf8')).toBe('local');
   });
 
-  // The daemon's own seats and OpenRig's own lock, held as an update holds it: the two were written apart.
+  // The daemon's own seats and specs, and OpenRig's own lock, held as an update holds it: they were written apart.
   it('while OpenRig is updated, every gesture that acts is refused, busy, and nothing is asked of OpenRig', async () => {
     let asked = 0;
     const api = createServer((_req, res) => { asked++; res.statusCode = 404; res.end('{}'); });
@@ -91,13 +91,26 @@ describe('#164 the daemon takes the gestures on a seat', () => {
       return { code: 0, stdout: args[0] === '--version' ? '0.8.1' : args[0] === 'status' ? JSON.stringify({ daemon: { state: 'running', port, reachable: true } }) : args[0] === 'ps' ? JSON.stringify(args.includes('--nodes') ? nodes : [{ rigId: 'r1', name: 'team', status: 'running' }]) : '[]', stderr: '' };
     };
     const rig = createOpenRig({ run });
-    const { asker } = await serve(undefined, { openrig: rig, agentEnv: async () => ({ PATH: '' }) });
+    const { asker } = await serve(undefined, { openrig: rig, platform: 'linux', agentEnv: async () => ({ PATH: '' }) });
     const gesture = async (ask: SeatAsk) => {
       const requestId = `u${answers(asker.got).length}`;
       asker.send({ type: 'openrig.seatAsk', requestId, seat: 'dev@team', ask });
       await until(() => answers(asker.got).some(m => 'requestId' in m && m.requestId === requestId));
       return answers(asker.got).find(m => 'requestId' in m && m.requestId === requestId);
     };
+    /** What else the daemon takes that changes OpenRig: a launch and its check, the seats of a team, the specs and the roles. */
+    const other = async (m: object) => {
+      const requestId = `o${asker.got.length}`;
+      asker.send({ ...m, requestId });
+      await until(() => asker.got.some(x => 'requestId' in x && x.requestId === requestId));
+      return asker.got.find(x => 'requestId' in x && x.requestId === requestId);
+    };
+    const id = '0123456789abcdef', copy = { type: 'openrig.specDuplicate', id, name: 'copy' }, start = { spec: 'team', cwd: '/', name: 'team' };
+    const others = [
+      { type: 'openrig.launch', launch: start }, { type: 'openrig.launch', launch: { ...start, specId: id } }, { type: 'openrig.launch', launch: { ...start, plan: true } },
+      { type: 'openrig.seats', rig: 'team', seats: { 'dev.back': 2 }, add: ['dev.back2'], remove: [] }, copy, { type: 'openrig.specRemove', id }, { type: 'openrig.role.duplicate', roleId: id, name: 'copy' },
+      ...['rig.resumeTeam', 'rig.restart', 'rig.stop'].map(kind => ({ type: 'openrig.act', action: { kind, rig: 'team' } }))
+    ];
     let end = () => {};
     const update = rig.exclusive!(() => new Promise<void>(res => { end = res; }));
     const before = asked;
@@ -105,7 +118,7 @@ describe('#164 the daemon takes the gestures on a seat', () => {
       { kind: 'launch' }, { kind: 'stop', tasks: 'leave' }, { kind: 'stop', tasks: { to: 'lead@team', plan: 'p1' } }, { kind: 'plan', to: 'lead@team' }, { kind: 'fresh', recap: false },
       { kind: 'model', model: 'm', when: 'now' }, { kind: 'model', model: 'm', when: 'next' }
     ] satisfies SeatAsk[]) expect(await gesture(ask), JSON.stringify(ask)).toMatchObject({ answer: { ok: false, reason: 'busy' } });
-    expect(await rig.act({ kind: 'rig.stop', rig: 'team' })).toMatchObject({ ok: false, error: 'busy' });
+    for (const m of others) expect(await other(m), JSON.stringify(m)).toMatchObject({ ok: false, error: 'busy' });
     expect(asked).toBe(before);
     expect(ran.filter(c => !/^(--version|status|ps|specs|whoami|config|queue|human)\b/.test(c))).toEqual([]);
     end(); await update;
@@ -113,6 +126,7 @@ describe('#164 the daemon takes the gestures on a seat', () => {
     expect(after).toMatchObject({ answer: { ok: false } });
     expect(after).not.toMatchObject({ answer: { reason: 'busy' } });
     expect(asked).toBeGreaterThan(before);
+    expect(await other(copy)).not.toMatchObject({ error: 'busy' });
   });
 
   it('the phone\'s gateway refuses it', async () => {

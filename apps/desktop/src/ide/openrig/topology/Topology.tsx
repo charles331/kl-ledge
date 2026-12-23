@@ -6,7 +6,7 @@ import { useOpenRigMap } from '@ledge/fleet/openrigMap';
 import { daemonDown, type HumanAsk, type OpenRigMap, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
-import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
+import { OPENRIG_INSTALL_URL } from '../../../openrig/install';
 import { sessionOfSeat } from '../../../openrig/model';
 import { Seg } from '../../../openrig/roles/bits';
 import { openUrl } from '../../../tauri/bridge';
@@ -16,7 +16,7 @@ import { rigTab } from '../../../workspace/store';
 import { useTabPlace } from '../../../workspace/tabPlace';
 import { rigErrorText } from '../../rig/errors';
 import type { RigConfirmControl } from '../../rigs/RigConfirm';
-import { useOnScreen } from '../infra/Infrastructure';
+import { useOnScreen } from '../onScreen';
 import { SCREEN_POLL_MS, useReadAgain } from '../infra/input';
 import { useWhen } from '../infra/text';
 import { NewRequest } from '../missions/NewRequest';
@@ -246,7 +246,10 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
       <>
         {bar && <div className="inf-bar topo-bar" role="status">{(error === 'offline' || stopped) && <i className="topo-dot off" aria-hidden="true" />}<span>{bar.title && <><b>{bar.title}</b> </>}{bar.text}{startFailed && <em role="alert"> {startFailed}</em>}</span>{bar.action}</div>}
         {!scene ? !error && <p className="ide-orp-note" role="status">{t.openrig.loading}</p>
-          : !drawn ? <div className="inf-empty"><b>{c.empty}</b><p>{c.emptyText}</p><button type="button" className="ide-orp-btn pri" disabled={!live} onClick={() => onLaunch(machine)}>{c.launch}</button></div>
+          : !drawn ? <div className="inf-empty"><b>{c.empty}</b><p>{c.emptyText}</p><div className="topo-row">
+            <button type="button" className="ide-orp-btn" onClick={() => dispatch({ type: 'openrig', machine, section: 'specs' })}>{c.viewSpecs}</button>
+            <button type="button" className="ide-orp-btn pri" disabled={!live} onClick={() => onLaunch(machine)}>{c.launch}</button>
+          </div></div>
           : (
             <div ref={body} className={subject ? 'topo open' : 'topo'} onKeyDown={e => { if (e.key === 'Escape' && subject && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setPicked(null); } }}>
               <div ref={around} className="topo-room">

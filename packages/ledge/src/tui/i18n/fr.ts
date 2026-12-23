@@ -316,6 +316,7 @@ export const fr = {
     check: 'vérifier (--plan)', launch: (n: number) => `lancer ${n} ${plural(n, 'siège', 'sièges')}`,
     missing: { spec: 'Choisissez une spec.', cwd: 'Indiquez le dossier de travail.', name: 'Le nom du rig : lettres, chiffres, . _ - (pas de - au début).', seats: 'Au moins un siège.' },
     why: {
+      reserved_name: 'Ce nom est réservé.',
       busy: 'Une autre action OpenRig est en cours sur cette machine.', cwd_missing: 'Ce dossier n’existe pas sur la machine.', spec_not_found: 'Cette spec n’est plus dans la bibliothèque.',
       daemon_stopped: 'Démarrez le daemon OpenRig d’abord (D sur l’écran OpenRig).', not_installed: 'OpenRig n’est pas installé sur cette machine.',
       offline: 'Machine hors ligne.', outdated: 'Le daemon Ledge de cette machine ne sait pas lancer de rig : mettez-le à jour.'

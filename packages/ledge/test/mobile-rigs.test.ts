@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { PhoneServerMessageSchema, seatPlan, showRigCommand, showRigCommandWithoutPaths, type ClientMessage, type Goal, type OpenRigAction, type OpenRigState, type RigRow, type ServerMessage } from '@ledge/protocol';
+import { PhoneRigSchema, PhoneServerMessageSchema, seatPlan, showRigCommand, showRigCommandWithoutPaths, type ClientMessage, type Goal, type OpenRigAction, type OpenRigState, type RigRow, type ServerMessage } from '@ledge/protocol';
 import { softAuthenticator } from './mobile-soft-authenticator.js';
 import { flush, setup, stopAll } from './helpers/gateway.js';
 import { redactMessage, rigsSubject } from '../src/mobile/gateway.js';
@@ -18,7 +18,7 @@ const STATE: OpenRigState = {
   installed: true, version: '0.7.10', daemon: { state: 'running', pid: 4242, port: 7433, message: 'listening on /home/me/.openrig/daemon.sock', startedAt: AT },
   kernel: { state: 'ready' },
   rigs: [{ id: 'r1', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: '1h', snapshot: null,
-    nodes: [seat('dev.back'), seat('dev.front')], specPath: '/home/me/.ledge/rigs/ledge-dev.yaml' }],
+    nodes: [seat('dev.back'), seat('dev.front')], specPath: '/home/me/.ledge/rigs/ledge-dev.yaml', origin: '/home/me/repo/openrig/rig.yaml', chosen: ['model'] }],
   at: AT
 };
 const row = (id: string, state: string, summary = 'B4'): RigRow => ({ id, state, from: 'pilot-lead@ledge-dev', to: 'dev-back@ledge-dev', createdAt: AT, updatedAt: AT, at: AT, summary });
@@ -116,6 +116,8 @@ describe('phone gateway: rigs and the kernel', () => {
     const st = last(g, 'rigs.state');
     expect(PhoneServerMessageSchema.parse(st)).toBeTruthy();
     expect(JSON.stringify(st)).not.toContain('/home/me');
+    expect(JSON.stringify(st)).not.toContain('chosen');
+    for (const key of ['origin', 'chosen']) expect(PhoneRigSchema.shape).not.toHaveProperty(key);
     expect(st).toMatchObject({ state: { daemon: { state: 'running', port: 7433, startedAt: AT }, rigs: [{ name: 'ledge-dev' }] } });
     expect(st?.type === 'rigs.state' && st.state?.daemon).not.toHaveProperty('pid');
     // A change after an action reaches dev1 (it asked), not dev2; a Desktop's answer to its own status is not a change.
@@ -197,6 +199,14 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(g.got('dev1').filter(m => m.type === 'rigs.done' && m.op === id).length).toBe(before + 1);
   });
 
+  it('never lets a phone bring a team back in place of a launch (`rig.resumeTeam`, #164)', async () => {
+    const { g, acts } = make();
+    g.send('dev1', { type: 'rigs.act', op: randomUUID(), action: { kind: 'rig.resumeTeam', rig: 'ledge-dev' } } as never);
+    await flush();
+    expect(acts).toHaveLength(0);
+    expect(g.got('dev1').some(m => m.type === 'rigs.done')).toBe(false);
+  });
+
   it('binds the subject to the action itself, whatever the order of its keys', () => {
     expect(rigsSubject({ act: { kind: 'rig.stop', rig: 'a', force: true } })).toBe(rigsSubject({ act: { force: true, rig: 'a', kind: 'rig.stop' } as OpenRigAction }));
     expect(rigsSubject({ act: { kind: 'rig.stop', rig: 'a' } })).not.toBe(rigsSubject({ act: { kind: 'rig.stop', rig: 'b' } }));
@@ -250,6 +260,15 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(r.result).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
     expect(r.told).toMatchObject({ ok: false, rejected: 'confirm_required', removed: [] });
     expect(acts).toEqual([expect.objectContaining({ type: 'openrig.seats', seats: { 'dev.back': 1 }, noRemove: true })]);
+  });
+
+  it('says nothing yet of the open tasks that moved: no approved words, and a strict answer older phones must still read (#164)', async () => {
+    const { g } = make({ reseated: { rerouted: [{ to: 'dev-qa@ledge-dev', qitems: ['q-1', 'q-2'] }] } });
+    const r = await op(g, { type: 'rigs.seats', rig: 'ledge-dev', seats: { 'dev.back': 2 } }, 'rigs.reseated');
+    expect(r.told).toMatchObject({ ok: true });
+    expect(r.told).not.toHaveProperty('message');
+    expect(r.told).not.toHaveProperty('rerouted');
+    expect(PhoneServerMessageSchema.safeParse(r.told).success).toBe(true);
   });
 
   it('gives the commands of a seat added without the PC\'s paths (review B4, finding 3)', async () => {

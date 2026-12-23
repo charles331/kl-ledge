@@ -71,7 +71,10 @@ export function RigPanel({ p, team }: { p: PanelProps; team: SceneTeam }): JSX.E
         ...(rig?.specPath ? [[c.spec, <span key="s" className="mono">{rig.specPath}</span>] as const] : []), ...(kernel ? [] : [[c.permissions, perm ?? '—'] as const]), [c.snapshot, rig?.snapshot ?? '—'],
         [c.tasksHeld, !p.known ? page.infra.unknown : tasks.length ? c.open(tasks.length, tasks.filter(x => x.kind === 'stalled').length) : c.noneOpen]
       ]} />
-      <div className="topo-row"><button type="button" className="ide-orp-btn" onClick={() => p.onTab(rigTab(p.machine, team.rig))}>{c.openRig}</button></div>
+      <div className="topo-row">
+        <button type="button" className="ide-orp-btn" onClick={() => p.dispatch({ type: 'openrig', machine: p.machine, section: 'specs', team: { rig: team.rig, ...(rig ? { id: rig.id } : {}) } })}>{c.viewSpec}</button>
+        <button type="button" className="ide-orp-btn" onClick={() => p.onTab(rigTab(p.machine, team.rig))}>{c.openRig}</button>
+      </div>
       <p className="topo-mut">{c.rigNote}</p>
     </>
   );

@@ -1,7 +1,7 @@
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import type { DaemonInfo, MapSeat, MapTask, MapTeam, OpenRigMap, OpenRigState, SeatAnswer, SeatAsk, Session } from '@ledge/protocol';
+import type { DaemonInfo, MapSeat, MapTask, MapTeam, OpenRigMap, OpenRigState, SeatAnswer, SeatAsk, Session, SpecEntry, SpecList } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
-import { fakeDaemon, fakeRemote, session, twoProjects, type FakeInfra } from './daemon';
+import { fakeDaemon, fakeRemote, session, twoProjects, type FakeInfra, type FakeSpecs } from './daemon';
 import { realFonts } from './fonts';
 import { ideReady } from './ide';
 
@@ -61,7 +61,7 @@ const answers = (ask: SeatAsk): SeatAnswer | undefined => {
 const DAEMON = { version: '0.85.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigInfra: true, openrigRig: true, openrigMap: true, openrigSeats: true, ping: true };
 
 type Theme = 'dark' | 'light';
-interface Scene extends FakeInfra { state?: OpenRigState; sessions?: Session[]; daemon?: Partial<DaemonInfo>; machine?: 'pc' }
+interface Scene extends FakeInfra, FakeSpecs { state?: OpenRigState; sessions?: Session[]; daemon?: Partial<DaemonInfo>; machine?: 'pc' }
 const orp = (page: Page) => page.locator('.ide-orp');
 const map = (page: Page) => page.locator('.topo-canvas');
 const side = (page: Page) => page.locator('.topo-side');
@@ -75,7 +75,7 @@ async function open(page: Page, theme: Theme, o: Scene = {}) {
   await realFonts(page);
   const extras: NonNullable<Parameters<typeof fakeDaemon>[2]> = {
     projects: twoProjects, machines: [{ id: 'local', label: 'Laptop' }, { id: 'pc', label: 'PC du bureau', ssh: 'pc' }], openrig: o.state ?? stateOf(MAP), daemon: { ...DAEMON, ...o.daemon } as DaemonInfo,
-    board: { board: BOARD }, asks: { channel: { state: 'ready', person: { address: YOU, name: 'Toi' }, slack: false }, asks: [] }, map: o.map ?? { map: MAP }, seat: o.seat ?? answers
+    board: { board: BOARD }, asks: { channel: { state: 'ready', person: { address: YOU, name: 'Toi' }, slack: false }, asks: [] }, map: o.map ?? { map: MAP }, seat: o.seat ?? answers, ...(o.specs ? { specs: o.specs } : {})
   };
   const local = await fakeDaemon(page, o.sessions ?? SESSIONS, extras);
   const pc = await fakeRemote(page, 'pc', [], { openrig: stateOf(MAP), daemon: DAEMON as DaemonInfo, map: { map: MAP } });
@@ -161,6 +161,31 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('zoom-rig-stop', side(page));
     await side(page).getByRole('button', { name: 'Confirmer l’arrêt' }).click();
     await expect.poll(() => local.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action.kind)).toEqual(['rig.stop']);
+  });
+
+  test(`« Voir la spec » and « Voir les specs » open Spécifications, ${theme}`, async ({ page }, info) => {
+    const spec = (n: number, name: string, path: string): SpecEntry => ({ id: String(n).repeat(16), name, group: 'user', path });
+    const specs: SpecList = { library: 'ok', searchRepos: true, specs: [spec(1, 'bugfix', '/home/me/.openrig/specs/bugfix/rig.yaml'), spec(2, 'équipe-ledge', '/home/me/ledge/openrig/rig.yaml')] };
+    const of = (path: string) => { const s = stateOf(MAP); return { ...s, rigs: s.rigs.map(r => (r.name === 'ledge-dev' ? { ...r, specPath: path } : r)) }; };
+    const { extras } = await open(page, theme, { state: of('/home/me/ledge/openrig/rig.yaml'), daemon: { openrigSpecs: true }, specs: { list: specs } });
+    const shot = shooter(page, info, theme), title = orp(page).locator('.spc-main h3');
+    const see = async () => { await pick(page, /^ledge-dev, 5 sièges/); await side(page).getByRole('button', { name: 'Voir la spec' }).click(); };
+    await see();
+    await expect(title).toHaveText('équipe-ledge');
+    await page.locator('.spc-side').getByRole('button', { name: /^bugfix/ }).click();
+    await expect(title).toHaveText('bugfix');
+    // Once followed, the way back to Spécifications by the menu names no team; the same button does again.
+    await go(page); await see();
+    await expect(title).toHaveText('équipe-ledge');
+    Object.assign(extras, { openrig: of('/elsewhere/rig.yaml') });
+    await page.reload(); await go(page); await see();
+    await expect(orp(page).getByText('Ledge n’a pas trouvé la spec de ledge-dev dans cette liste.')).toBeVisible();
+    await shot('spec-not-listed');
+    const none: OpenRigMap = { at: NOW, teams: [], tasks: [] };
+    Object.assign(extras, { map: { map: none }, openrig: stateOf(none, { receiver: undefined, coordinator: undefined }) });
+    await page.reload(); await go(page);
+    await orp(page).getByRole('button', { name: 'Voir les specs' }).click();
+    await expect(title).toHaveText('bugfix');
   });
 
   test(`beaucoup, ${theme}`, async ({ page }, info) => {
