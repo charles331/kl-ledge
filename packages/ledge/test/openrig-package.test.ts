@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOpenRigPackage, isNewer, OPENRIG_PACKAGE, type OpenRigInstall } from '../src/daemon/openrigPackage.js';
-import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
+import { execFileRun, type Exec, type ExecResult } from '../src/daemon/openrigService.js';
 import { linuxOnlySuite } from './platform.js';
 
 // #164: OpenRig's npm package, in a temporary prefix, with a fake Exec: no npm, no network, never the real install.
@@ -132,6 +134,31 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     expect(calls[0]!.env).not.toHaveProperty('TMUX');
     expect(existsSync(cache)).toBe(false);
   });
+
+  const realNpm = join(dirname(process.execPath), 'npm');
+  it.skipIf(!existsSync(realNpm))('sends npmjs no sign-in of the person\'s, asks for nothing else, and leaves a company registry its own', async () => {
+    // The real npm, whose registry is reached through a proxy that is this server.
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      seen.push(`${req.url} ${req.headers.authorization ?? 'nobody'}`);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ name: OPENRIG_PACKAGE, 'dist-tags': { latest: '0.8.3' }, versions: { '0.8.3': { name: OPENRIG_PACKAGE, version: '0.8.3' } } }));
+    });
+    server.on('connect', (_req, socket) => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); server.emit('connection', socket); });
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const proxy = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, b64 = (t: string) => Buffer.from(t).toString('base64');
+    const pkg = createOpenRigPackage({ env: async () => ({ HOME: root, PATH: '/usr/bin:/bin', http_proxy: proxy }), findRig: () => join(prefix, 'bin'), exec: (f, a, o) => execFileRun(f, a, { ...o, cwd: root }), platform: 'linux' });
+    const ask = async (host: string, signIn: string): Promise<string[]> => {
+      seen.length = 0;
+      await writeFile(join(root, '.npmrc'), `registry=http://${host}/\n${signIn.replaceAll('@', `//${host}`)}\n`);
+      expect(await pkg.latest({ ...here(), node: process.execPath, npm: realNpm })).toBe('0.8.3');
+      return [...seen];
+    };
+    try {
+      for (const signIn of ['@/:_authToken=T', '@:_authToken=T', `@/:_auth=${b64('me:secret')}`, `@/:username=me\n@/:_password=${b64('secret')}`]) expect(await ask('registry.npmjs.org', signIn), signIn).toEqual(['http://registry.npmjs.org/@openrig%2fcli nobody']);
+      expect(await ask('npm.company.test', '@/:_authToken=T')).toEqual(['http://npm.company.test/@openrig%2fcli Bearer T']);
+    } finally { server.close(); server.closeAllConnections(); }
+  }, 60_000);
 
   it('knows no latest version when npm fails, times out, cannot start or says something else', async () => {
     for (const r of [bad('npm error code ENOTFOUND'), { code: 1, stdout: '0.8.3\n', stderr: '' }, bad('spawn ENOENT', null), ok(''), ok('<html>blocked</html>'), ok('0.8.3 (bc6a56ac)\n')]) expect(await make(() => r).pkg.latest(here())).toBeNull();

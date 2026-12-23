@@ -118,6 +118,13 @@ function commandFor(path: string): string {
   return `npm i -g ${OPENRIG_PACKAGE}@latest`;
 }
 
+/**
+ * What `npm view` is given so that it says nothing of the person to npmjs, which serves this package to anyone: every form of
+ * sign-in their `.npmrc` may hold for it is emptied (a user name alone is not sent), and npm does not ask for its own latest
+ * version. Another registry, a company's, may need its sign-in and keeps it.
+ */
+const NOBODY = [...['/', ''].flatMap(end => ['_authToken', '_auth', '_password', 'certfile'].map(k => `--//registry.npmjs.org${end}:${k}=`)), '--no-update-notifier'];
+
 /** npm's settings that would send an install elsewhere, or make it do nothing, whatever its arguments say. */
 const NPM_MISLEADING = /^npm_config_(?:global|location|dry[-_]run)$/i;
 /** What every npm install is given: the same settings, should an `.npmrc` hold them. */
@@ -267,7 +274,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
       if (!cache) return null;
       try {
         const env = await envFor(at);
-        const r = await run(at.npm, ['view', `${OPENRIG_PACKAGE}@latest`, 'version', '--cache', cache, '--fetch-retries=1', '--fetch-retry-mintimeout=1000', '--fetch-timeout=15000'], env, limits.latestMs);
+        const r = await run(at.npm, ['view', `${OPENRIG_PACKAGE}@latest`, 'version', ...NOBODY, '--cache', cache, '--fetch-retries=1', '--fetch-retry-mintimeout=1000', '--fetch-timeout=15000'], env, limits.latestMs);
         const said = lastOut(r);
         if (r.code === 0 && VERSION.test(said)) return said;
         log(`openrig: latest version unknown (${r.code}): ${npmLine(redact(r.stderr, env))}`);
