@@ -982,13 +982,47 @@ describe('#217 board: a mission over time', () => {
     const read = async () => {
       const r = await b.board.read(), cards = parseBoardCards(r.cards);
       if (r.partial) return { cards, events: [], partial: true }; // as the server does: a partial read tells nothing
-      return { cards, events: (await watch.read(cards, b.board.merged(), b.board.ended())).map(e => e.kind) };
+      return { cards, events: (await watch.read(cards, b.board.merged(), b.board.ended(), b.board.asked())).map(e => e.kind) };
     };
     const change = (id: string, patch: Partial<Row>) => { const i = rows.findIndex(r => r.qitemId === id); rows[i] = { ...rows[i]!, ...patch }; };
     const drop = (id: string) => { rows.splice(rows.findIndex(r => r.qitemId === id), 1); };
     return { ...b, read, change, drop, to: (c: string) => { now = Date.parse(c); } };
   };
   const seen = (cards: { id: string; column: string; kind: string; mission?: string }[]) => cards.map(c => [c.id, c.column, c.kind, c.mission]);
+
+  it('work the person asked for through the coordinator or Max is told, with a mission\'s tag as without; the seats\' own is not', async () => {
+    for (const [from, told] of [[COORD, true], [MAX, true], [LEAD, false]] as const) {
+      const b = live([made('w', from, BACK, 'in-progress', at(27, '09:00'), at(27, '09:00'), { tags: M1 })], at(27, '09:01'));
+      await b.read();
+      b.change('w', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '09:30') });
+      b.to(at(27, '09:31'));
+      const r = await b.read();
+      expect(seen(r.cards), from).toEqual([['mission:M1', 'delivered', 'delivered', 'M1']]);
+      expect(r.events, from).toEqual(told ? ['delivered'] : []);
+      expect([...b.board.asked()], from).toEqual(told ? ['mission:M1'] : []);
+      expect((await b.read()).events, from).toEqual([]);
+    }
+  });
+
+  it('it stays told once the coordinator\'s own row left the reads, also for a daemon just started; an answer of the person asks for no work', async () => {
+    const rows = (first: Row): Row[] => [first, made('w', LEAD, BACK, 'in-progress', at(26, '09:00'), at(28, '09:00'), { tags: M1 })];
+    const given = made('g', COORD, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: M1 });
+    const answer = made('g', PERSON, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: ['human-answer', ...M1] });
+    for (const [first, events] of [[given, ['delivered']], [answer, []]] as const) {
+      const b = live(rows(first), at(28, '09:01'));
+      await b.read();
+      b.change('w', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(28, '09:30') });
+      b.to(at(28, '09:31'));
+      expect((await b.read()).events).toEqual(events);
+    }
+  });
+
+  it('an upgrade says nothing of a mission whose given work was told before, though only the seats\' part of it ended lately', async () => {
+    const rows = [made('g', COORD, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: M1 }), made('w', LEAD, BACK, 'done', at(26, '09:00'), at(28, '08:00'), { tags: M1 })];
+    const b = live(rows, at(28, '09:00'), {}, { said: ['other'] });
+    expect((await b.read()).events).toEqual([]);
+    expect((await b.read()).events).toEqual([]);
+  });
 
   it('a canceled request still decides the outcome once it left the read: no « Livré », no notice (I1)', async () => {
     const rows = () => [
@@ -1187,7 +1221,9 @@ describe('#217 board: a mission over time', () => {
     const asked = [made('x', PERSON, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 }), seat[1]!];
     expect((await live(asked, at(27, '10:00'), {}, { said: ['x'] }).read()).events).toEqual([]);
     expect((await live(asked, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual(['delivered']);
-    expect((await live(seat, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual([]);
+    // The coordinator's too: its card was told, or ended while nobody watched.
+    expect((await live(seat, at(27, '10:00'), {}, { said: ['x'] }).read()).events).toEqual([]);
+    expect((await live(seat, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual(['delivered']);
   });
 
   it('a mission only its team\'s tag makes tells nothing, « Livré » nor « Sans activité »; with a request of the person it does', async () => {

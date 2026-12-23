@@ -100,6 +100,8 @@ export interface BoardService {
    *  (a stalled episode) is not said again under the card that took them in. */ merged(): ReadonlyMap<string, readonly string[]>;
   /** The delivered missions of the last read, with the ids of their chains that may have been told as cards of their own: those the
    *  person, the coordinator or Max started, still within the « Livré » delay. */ ended(): ReadonlyMap<string, readonly string[]>;
+  /** The mission cards of the last read with work the person asked for, themselves or through the coordinator or Max. The others are the
+   *  seats' own: shown, never told. */ asked(): ReadonlySet<string>;
 }
 
 /** The first mission met from the root down: a request's own beats the one a team gave to a part of its work (#217). */
@@ -264,6 +266,9 @@ export function createBoard(deps: BoardDeps): BoardService {
   let teams = new Map<string, { lead?: string; holder?: string }>();
   /** The missions of the last read with an open row, which the archive leaves out whole. */
   let liveMissions = new Set<string>();
+  /** The missions with a chain the person, the coordinator or Max started: kept, as that chain leaves the reads before the mission ends. */
+  const askedMissions = new Set<string>();
+  let askedCards = new Set<string>();
   /** Each card's mission and its chains' root rows, from the last read and the archive's pages: what its detail reads. */
   let shown = new Map<string, { mission?: string; roots: string[] }>();
   const archived = new Map<string, { mission?: string; roots: string[]; row?: string }>();
@@ -294,6 +299,13 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** A chain's request, when the person started it; their answer to a question is none. `rows`: the chain's and those it delegated. */
   const requestOf = (root: Json, whole: boolean, rows: readonly Json[], operators: ReadonlySet<string>): Pick<ChainCard, 'request'> => (whole && str(root.sourceSession) === PERSON && !isAnswer(root)
     ? { request: { id: idOf(root), title: titleOf(root), to: str(root.destinationSession) ?? '', at: str(root.tsCreated) ?? '', ...gaveTo(rows, operators) } } : {});
+  /** Keeps a mission as asked for when this row's chain is: started by the person, the coordinator or Max. The person's answer to a question
+   *  asks for no work, and a chain a failed read cut says nothing. */
+  const askedFor = async (q: QueueReader, x: Scope, mission: string, r: Json): Promise<void> => {
+    if (askedMissions.has(mission)) return;
+    const c = await x.chainOf(r);
+    if (c && c.rank >= RANK.given && !isAnswer(c.chain[0]!) && (c.whole || !q.partial())) askedMissions.add(mission);
+  };
   /** Finds the first request of each mission shown, by asking for the mission's rows once: a request in the read may be a later one. A
    *  list that fails makes the read partial and is asked for again at the next. */
   const nameMissions = async (q: QueueReader, x: Scope, chains: readonly ChainCard[]): Promise<void> => {
@@ -311,6 +323,7 @@ export function createBoard(deps: BoardDeps): BoardService {
         const { chain, end } = await q.walkBack(r);
         if (missionOf(chain) !== mission) continue;
         learn(mission, requestOf(chain[0]!, end === 'root', chain, x.operators).request);
+        await askedFor(q, x, mission, r);
         // What the archive goes by before the board was ever read; a board read then says it anew.
         if (keepsOpen(r) && !isOpenRigs(chain[0]!)) liveMissions.add(mission);
       }
@@ -516,6 +529,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       return from.size ? [[g.card.id, [...from]] as const] : [];
     }));
     endedIds = new Map(groups.flatMap(g => (g.card.mission && !isOpen(g) ? [[g.card.id, g.members.filter(m => cards.get(m.card.id)?.given && m.card.since >= from).map(m => m.card.id)] as const] : [])));
+    askedCards = new Set(groups.flatMap(g => (g.card.mission && askedMissions.has(g.card.mission) ? [g.card.id] : [])));
     pathOf = new Map(groups.flatMap(g => {
       const by = g.members.find(m => m.open && m.row === g.card.row), path = by && cards.get(by.card.id)?.path;
       return path && path.length > 1 ? [[g.card.id, [...path]] as const] : [];
@@ -689,6 +703,7 @@ export function createBoard(deps: BoardDeps): BoardService {
 
     // One card per mission, named by its first request.
     await nameMissions(q, scope, [...cards.values()]);
+    for (const c of cards.values()) { const r = c.card.mission ? q.peek(c.row ?? c.card.id) : undefined; if (r) await askedFor(q, scope, c.card.mission!, r); }
     // An ended request that left the reads is a member as long as its mission is shown. What it had delegated and is still open is its
     // mission's from this read on, so a restart does not deliver the mission before the task ends.
     const before: EndedCard[] = [];
@@ -920,5 +935,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, missionOfRow, teamOf: id => teams.get(id), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, missionOfRow, teamOf: id => teams.get(id), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds, asked: () => askedCards };
 }

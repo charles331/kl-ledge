@@ -129,13 +129,22 @@ describe('createBoardWatch', () => {
     expect((await w.read([stalled('req', T(1))], new Map([['req', ['a']]]))).map(x => [x.kind, x.kind === 'stalled' && x.card.id])).toEqual([['stalled', 'req']]);
   });
 
-  it('nor is a mission without a request of the person, which only a team\'s tag makes (#217)', async () => {
-    const w = createBoardWatch(disk().deps), own = { mission: 'M' };
+  it('nor is a mission that only seats work on; one the person asked for is, whatever its card\'s id (#217)', async () => {
+    const w = createBoardWatch(disk().deps), own = { mission: 'M' }, asked = new Set(['mission:G', 'mission:H']);
     await w.read([card('a')]);
-    expect(await w.read([{ ...stalled('mission:M', T(1)), ...own }, { ...delivered('mission:N'), mission: 'N' }])).toEqual([]);
+    expect(await w.read([{ ...stalled('mission:M', T(1)), ...own }, { ...delivered('mission:N'), mission: 'N' }], undefined, undefined, asked)).toEqual([]);
+    expect((await w.read([{ ...stalled('mission:G', T(1)), mission: 'G' }, { ...delivered('mission:H'), mission: 'H' }], undefined, undefined, asked)).map(x => x.kind)).toEqual(['stalled', 'delivered']);
     // The person then asks for something in it: from there on it is theirs.
     expect((await w.read([{ ...delivered('req'), ...own }], new Map([['req', ['mission:M']]]))).map(x => x.kind)).toEqual(['delivered']);
-    expect([card('a'), { ...card('b'), loose: true as const }, { ...card('mission:M'), ...own }].map(told)).toEqual([true, false, false]);
+    expect([card('a'), { ...card('b'), loose: true as const }, { ...card('mission:M'), ...own }, { ...card('mission:G'), mission: 'G' }].map(c => told(c, asked))).toEqual([true, false, false, true]);
+  });
+
+  it('the first read after a daemon without mission cards tells no old stall of a mission; a later one is told (#217)', async () => {
+    const asked = new Set(['mission:G']), g = (since: string) => ({ ...stalled('mission:G', since), mission: 'G' });
+    const w = createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":[]}', save: async () => {} });
+    expect(await w.read([g(T(1))], undefined, undefined, asked)).toEqual([]);
+    expect(await w.read([g(T(1))], undefined, undefined, asked)).toEqual([]);
+    expect(await w.read([g(T(30))], undefined, undefined, asked)).toHaveLength(1);
   });
 
   it('a delivered card back at work is forgotten, so its next delivery is told (#217)', async () => {
