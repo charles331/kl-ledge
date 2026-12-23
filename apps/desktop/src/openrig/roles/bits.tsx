@@ -49,8 +49,8 @@ export function Row({ prov, label, yamlKey, children, badge, dim }: { prov: Prov
   );
 }
 
-export const Section = ({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children: ReactNode }) => (
-  <section className="orr-psec">
+export const Section = ({ title, sub, part, children }: { title: ReactNode; sub?: ReactNode; /** A name to scroll to. */ part?: string; children: ReactNode }) => (
+  <section className="orr-psec" data-part={part}>
     <h3>{title}{sub && <small>{sub}</small>}</h3>
     <div className="orr-rows">{children}</div>
   </section>

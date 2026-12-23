@@ -56,7 +56,7 @@ describe('the sidebar’s OpenRig menu', () => {
     expect(screen.getByRole('button', { name: 'Arrêter le daemon' })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Missions/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Topologie$/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Rôles/ })).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: /^Spécifications$/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Infrastructure$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lancer un rig…/ })).toBeInTheDocument();
   });
@@ -80,8 +80,8 @@ describe('the sidebar’s OpenRig menu', () => {
     m.show(rigTab('srv', 'ledge-dev'));
     expect(screen.getByRole('complementary', { name: /legion/ })).toBeInTheDocument();
     expect(nav().queryByRole('button', { current: 'page' })).toBeNull();
-    await userEvent.click(nav().getByRole('button', { name: /^Rôles/ }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'roles' });
+    await userEvent.click(nav().getByRole('button', { name: /^Spécifications/ }));
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'specs' });
   });
   it('« Lancer un rig… » asks for the launch modal of the machine', async () => {
     const m = mount(); m.f.state('local', state());

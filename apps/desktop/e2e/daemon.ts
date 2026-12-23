@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, OpenRigMap, SeatAnswer, SeatAsk, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool, OpenRigLaunched, OpenRigSpecDuplicated, OpenRigSpecRemoved, OpenRigSpecSearched, OpenRigSpecValidated, RigLaunch, SpecDetail, SpecEntry, SpecList, OpenRigMap, OpenRigUpdateAsk, OpenRigUpdateView, SeatAnswer, SeatAsk } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -41,17 +41,72 @@ export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'o
 /** #164: what `openrig.infra` and `openrig.log` answer, read at each ask so that a test may change it; absent, nothing answers.
  *  Give `daemon.openrigInfra` too, or the fleet answers « outdated ». */
 export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string };
+  /** OpenRig's update and backups (`openrig.update`, #164 lot 2): the view every ask answers with. Give `daemon.openrigUpdate` too, or nothing is asked. */ update?: OpenRigUpdateView;
+  /** How an ask that acts ends (its `result` or `error`; `update` may be changed first, and is what comes with it). Absent: `refused`, and « Me signaler » is saved. */
+  updateAct?: (ask: OpenRigUpdateAsk) => { result?: string; error?: string; folder?: string };
   /** What `openrig.map` answers (give `daemon.openrigMap`), and `openrig.seatAsk` by the gesture (give `daemon.openrigSeats`); undefined, nothing answers. */
   map?: { map: OpenRigMap } | { error: string }; seat?: (ask: SeatAsk, seat: string) => SeatAnswer | undefined }
 function answerInfra(ws: WebSocketRoute, msg: ClientMessage, extras: FakeInfra): void {
   if (msg.type === 'openrig.infra' && extras.infra) ws.send(JSON.stringify({ type: 'openrig.infraState', requestId: msg.requestId, ...extras.infra }));
+  if (msg.type === 'openrig.update' && extras.update) {
+    const { ask, requestId } = msg;
+    if (ask.kind === 'notify' && !extras.updateAct) extras.update = { ...extras.update, notify: ask.on };
+    const end = ask.kind === 'read' || ask.kind === 'check' ? {} : extras.updateAct?.(ask) ?? { result: ask.kind === 'notify' ? 'saved' : 'refused' };
+    ws.send(JSON.stringify({ type: 'openrig.updateState', requestId, view: extras.update, ...end }));
+  }
   if (msg.type === 'openrig.log' && extras.openrigLog) ws.send(JSON.stringify({ type: 'openrig.logText', requestId: msg.requestId, ...extras.openrigLog }));
   if (msg.type === 'openrig.map' && extras.map) ws.send(JSON.stringify({ type: 'openrig.mapState', requestId: msg.requestId, ...extras.map }));
   if (msg.type === 'openrig.seatAsk') { const answer = extras.seat?.(msg.ask, msg.seat); if (answer) ws.send(JSON.stringify({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer })); }
 }
+/** #164: the specs of the machine, read at each ask so that a test may change them (give `daemon.openrigSpecs` too, or the fleet answers
+ *  « outdated »). `details` by id; a spec without one is answered with its entry, no member and no text. A copy, a removal and the search
+ *  setting change the list, as the daemon does, unless `fails` says how one ends; `holds` leaves an ask without an answer. */
+export interface FakeSpecs {
+  specs?: {
+    list: SpecList | { error: string }; details?: Record<string, SpecDetail>; validated?: Record<string, Partial<OpenRigSpecValidated>>;
+    /** How a check (`plan`) or a launch of a spec ends, by the spec's id, over the plain success. */ launched?: (launch: RigLaunch) => Partial<OpenRigLaunched>;
+    depends?: string[]; fails?: { duplicate?: string; remove?: string; search?: string }; holds?: Array<'list' | 'detail' | 'validate' | 'plan'>;
+  };
+}
+function answerSpecs(ws: WebSocketRoute, msg: ClientMessage, extras: FakeSpecs): void {
+  const f = extras.specs;
+  if (!f) return;
+  const list = 'error' in f.list ? null : f.list, entry = 'id' in msg ? list?.specs.find(s => s.id === msg.id) : undefined;
+  const send = (m: object) => ws.send(JSON.stringify(m));
+  const copyOf = (from: SpecEntry, name: string): SpecEntry => ({ id: createHash('sha256').update(name).digest('hex').slice(0, 16), name, group: 'user', path: `/home/me/.openrig/specs/${name}/rig.yaml`, ...(from.mtime !== undefined ? { mtime: from.mtime } : {}) });
+  if (msg.type === 'openrig.specList' && !f.holds?.includes('list')) send({ type: 'openrig.specListed', requestId: msg.requestId, ...(list ? { list } : f.list) });
+  if (msg.type === 'openrig.specDetail' && !f.holds?.includes('detail')) send({ type: 'openrig.specDetailed', requestId: msg.requestId, ...(entry ? { detail: f.details?.[entry.id] ?? { entry, yaml: '', pods: [], folders: [] } } : { error: 'unknown_spec' }) });
+  if (msg.type === 'openrig.specValidate' && !f.holds?.includes('validate')) send({ type: 'openrig.specValidated', requestId: msg.requestId, ...(entry ? f.validated?.[entry.id] ?? { check: { kind: 'validate', at: Date.now(), ok: true, stages: [], errors: [], warnings: [] } } : { error: 'unknown_spec' }) });
+  if (msg.type === 'openrig.specSearch') {
+    const error = f.fails?.search;
+    if (!error && list) list.searchRepos = msg.on;
+    send({ type: 'openrig.specSearched', requestId: msg.requestId, ok: !error, ...(error ? { error } : { searchRepos: msg.on }) } satisfies OpenRigSpecSearched);
+  }
+  if (msg.type === 'openrig.specDuplicate') {
+    const error = entry ? f.fails?.duplicate ?? (list!.specs.some(s => s.name === msg.name) ? 'exists' : undefined) : 'unknown_spec';
+    if (error || !entry) { send({ type: 'openrig.specDuplicated', requestId: msg.requestId, ok: false, error: error! } satisfies OpenRigSpecDuplicated); return; }
+    const copy = copyOf(entry, msg.name), from = f.details?.[entry.id];
+    list!.specs = [...list!.specs, copy];
+    if (from) f.details![copy.id] = { ...from, entry: copy };
+    send({ type: 'openrig.specDuplicated', requestId: msg.requestId, ok: true, specId: copy.id, path: copy.path.replace(/\/rig\.yaml$/, ''), ...(f.depends ? { depends: f.depends } : {}) } satisfies OpenRigSpecDuplicated);
+  }
+  if (msg.type === 'openrig.specRemove') {
+    const error = entry ? f.fails?.remove : 'unknown_spec';
+    if (!error) list!.specs = list!.specs.filter(s => s !== entry);
+    send({ type: 'openrig.specRemoved', requestId: msg.requestId, ok: !error, ...(error ? { error } : { kept: `${entry!.path}.removed` }) } satisfies OpenRigSpecRemoved);
+  }
+}
+
 /** What a daemon answers about OpenRig's roles: the list, each role by library id, each file by absolute path. */
 export interface FakeRoles { list: RoleSummary[]; details: Record<string, RoleDetail>; files: Record<string, string>; openrigVersion?: string }
-export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInfra & { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** #163: how an `openrig.act` ends instead of `ok`: `hold` never answers (an action still running); otherwise the end's fields, and the state OpenRig is in afterwards. */ rigAct?: (action: OpenRigAction) => 'hold' | { done: Partial<OpenRigDone>; state?: OpenRigState; /** Answers this late (the action runs meanwhile). */ delayMs?: number }; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered> ; /** An answer that takes this long. */ delayMs?: number}; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
+/** OpenRig's roles: the list, a role by id, a file by absolute path. */
+function answerRoles(ws: WebSocketRoute, msg: ClientMessage, roles?: FakeRoles): void {
+  if (!roles) return;
+  if (msg.type === 'openrig.roles') ws.send(JSON.stringify({ type: 'openrig.roleList', requestId: msg.requestId, roles: roles.list, ...(roles.openrigVersion ? { openrigVersion: roles.openrigVersion } : {}) }));
+  if (msg.type === 'openrig.role') { const role = roles.details[msg.roleId]; ws.send(JSON.stringify({ type: 'openrig.roleDetail', requestId: msg.requestId, roleId: msg.roleId, ...(role ? { role } : { error: 'role_not_found' }) })); }
+  if (msg.type === 'openrig.roleFile') { const content = roles.files[msg.path]; ws.send(JSON.stringify({ type: 'openrig.roleFileContent', requestId: msg.requestId, roleId: msg.roleId, path: msg.path, ...(content !== undefined ? { content, size: content.length } : { error: 'missing' }) })); }
+}
+export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInfra & FakeSpecs & { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** #163: how an `openrig.act` ends instead of `ok`: `hold` never answers (an action still running); otherwise the end's fields, and the state OpenRig is in afterwards. */ rigAct?: (action: OpenRigAction) => 'hold' | { done: Partial<OpenRigDone>; state?: OpenRigState; /** Answers this late (the action runs meanwhile). */ delayMs?: number }; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered>; /** An answer that takes this long. */ delayMs?: number }; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
   /** The agents' browsers (docs/mockups/ledge-browser-live.html), by session: their state, and the image a `browser.watch` gets (JPEG, base64). */
   browsers?: Record<string, { live: Omit<BrowserLive, 'type'>; frame?: string }>;
   /** The harnesses' limits (`usage.state`, docs/mockups/ledge-harness-usage.html), sent after the island; `usage.set` and
@@ -119,14 +174,10 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
         ws.send(JSON.stringify({ type: 'browser.live', ...(b?.live ?? { id: msg.id, state: 'none', tabs: 0 }) }));
         if (b?.frame) ws.send(JSON.stringify({ type: 'browser.frame', id: msg.id, data: b.frame, at: b.live.image?.at ?? new Date().toISOString(), width: 1280, height: 800, live: b.live.state === 'live' }));
       }
-      answerInfra(ws, msg, extras);
+      answerInfra(ws, msg, extras); answerSpecs(ws, msg, extras); answerRoles(ws, msg, extras.roles);
       // OpenRig (docs/mockups/ledge-openrig.html): a status answers `extras.openrig`; an action succeeds and broadcasts it again.
       if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: rigState ?? extras.openrig }));
       if (msg.type === 'openrig.seats') ws.send(JSON.stringify({ type: 'openrig.reseated', requestId: msg.requestId, ok: true, commands: [], added: ['dev.build-2', 'dev.build-3', 'dev.review-2', 'dev.review-3'], removed: [], links: 4 }));
-      // OpenRig's roles (docs/mockups/ledge-openrig-roles.html): the list, a role by id, a file by absolute path, from `extras.roles`.
-      if (msg.type === 'openrig.roles' && extras.roles) ws.send(JSON.stringify({ type: 'openrig.roleList', requestId: msg.requestId, roles: extras.roles.list, ...(extras.roles.openrigVersion ? { openrigVersion: extras.roles.openrigVersion } : {}) }));
-      if (msg.type === 'openrig.role' && extras.roles) { const role = extras.roles.details[msg.roleId]; ws.send(JSON.stringify({ type: 'openrig.roleDetail', requestId: msg.requestId, roleId: msg.roleId, ...(role ? { role } : { error: 'role_not_found' }) })); }
-      if (msg.type === 'openrig.roleFile' && extras.roles) { const content = extras.roles.files[msg.path]; ws.send(JSON.stringify({ type: 'openrig.roleFileContent', requestId: msg.requestId, roleId: msg.roleId, path: msg.path, ...(content !== undefined ? { content, size: content.length } : { error: 'missing' }) })); }
       // Lot 7a: a rig's topology, snapshots, permissions and queue, from `extras.rig*` by rig name; a role duplicated.
       if (msg.type === 'openrig.graph') { const graph = extras.rigGraphs?.[msg.rig]; ws.send(JSON.stringify({ type: 'openrig.graphState', requestId: msg.requestId, rig: msg.rig, ...(graph ? { graph } : { error: 'unknown_rig' }) })); }
       if (msg.type === 'openrig.snapshots') { const snapshots = extras.rigSnapshots?.[msg.rig]; ws.send(JSON.stringify({ type: 'openrig.snapshotList', requestId: msg.requestId, rig: msg.rig, snapshots: snapshots ?? [], ...(snapshots ? {} : { error: 'unknown_rig' }) })); }
@@ -227,7 +278,12 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
       if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong', requestId: msg.requestId }));
       if (msg.type === 'openrig.specs') ws.send(JSON.stringify({ type: 'openrig.specList', requestId: msg.requestId, specs: extras.rigSpecs ?? [] }));
       // A launch's check answers a plan and a composed spec; a launch succeeds.
-      if (msg.type === 'openrig.launch') {
+      if (msg.type === 'openrig.launch' && msg.launch.specId !== undefined && extras.specs) {
+        const { plan } = msg.launch;
+        if (plan && extras.specs.holds?.includes('plan')) return;
+        ws.send(JSON.stringify({ type: 'openrig.launched', requestId: msg.requestId, ok: true, plan: plan === true, commands: [],
+          ...(plan ? { check: { status: 'planned', errors: [], warnings: [] }, output: JSON.stringify({ status: 'planned', stages: [{ stage: 'resolve_spec', status: 'ok' }, { stage: 'preflight', status: 'ok' }], errors: [], warnings: [] }) } : {}), ...extras.specs.launched?.(msg.launch) }));
+      } else if (msg.type === 'openrig.launch') {
         const n = Object.values(msg.launch.seats ?? {}).reduce((a, b) => a + b - 1, 2);
         ws.send(JSON.stringify({ type: 'openrig.launched', requestId: msg.requestId, ok: true, plan: msg.launch.plan === true, seats: n,
           commands: [`rig up ~/.ledge/rigs/${msg.launch.name}/rig.yaml --cwd ${msg.launch.cwd}${msg.launch.plan ? ' --plan' : ' --yes'}`],
@@ -391,7 +447,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
 /** A second machine reached through the daemon's `/ssh/<alias>` relay. `close()` drops it and refuses new connections until `reopen()`,
  *  after which the fleet's own retry gets through. `threads`: what `session.thread` answers, by the machine's raw session id.
  *  `openrig` answers `openrig.status`; `asks` answers `openrig.asks` and ends every `openrig.answer` as answered, as `fakeDaemon` does. */
-export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: FakeInfra & { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; asks?: { channel: HumanChannel; asks: HumanAsk[] }; /** That machine's own projects (its folders `local`), sent after its snapshot; `projects.set` replaces them. */ projects?: Projects; /** #194: that machine's Missions board and its cards' details, as `fakeDaemon`'s `board` (give `daemon.openrigBoard` too). */ board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>> }; /** #185: its `projects.set` are lost on the way (never answered). */ dropSets?: boolean } = {}) {
+export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: FakeInfra & FakeSpecs & { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; roles?: FakeRoles; asks?: { channel: HumanChannel; asks: HumanAsk[] }; /** That machine's own projects (its folders `local`), sent after its snapshot; `projects.set` replaces them. */ projects?: Projects; /** #194: that machine's Missions board and its cards' details, as `fakeDaemon`'s `board` (give `daemon.openrigBoard` too). */ board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>> }; /** #185: its `projects.set` are lost on the way (never answered). */ dropSets?: boolean } = {}) {
   let sessions = initial;
   let projects = extras.projects;
   let daemon = extras.daemon;
@@ -408,7 +464,7 @@ export async function fakeRemote(page: Page, alias: string, initial: Session[], 
       try { parsed = JSON.parse(String(m)) as ClientMessage; } catch { return; }
       const msg = parsed;
       received.push(msg);
-      answerInfra(ws, msg, extras);
+      answerInfra(ws, msg, extras); answerSpecs(ws, msg, extras); answerRoles(ws, msg, extras.roles);
       if (msg.type === 'projects.set' && projects && !extras.dropSets) { projects = msg.projects; ws.send(JSON.stringify({ type: 'projects', projects })); }
       if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: extras.openrig }));
       if (msg.type === 'openrig.asks' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.asksChanged', requestId: msg.requestId, channel: extras.asks.channel, asks: extras.asks.asks }));

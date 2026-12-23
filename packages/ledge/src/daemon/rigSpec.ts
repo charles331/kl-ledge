@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import { parse, stringify } from 'yaml';
-import type { RigLaunch, RigLink, RigSpec } from '@ledge/protocol';
+import type { RigLaunch, RigLink, RigSpec, SpecPod } from '@ledge/protocol';
 
 /**
  * A rig spec as the launch form needs it (docs/mockups/ledge-openrig.html, view 6), and the spec a launch composes when the
@@ -17,6 +17,17 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v 
 /** The agent a member runs, as a short name: the last folder of its `agent_ref`. */
 const agentName = (ref: unknown): string => (str(ref) ?? '').replace(/^(local|path|builtin):/, '').split('/').filter(Boolean).at(-1) ?? '';
 
+/** The pods and members of a parsed spec, those without an id left out. `ref` and `cwd` are as written. */
+export function specPods(doc: unknown): SpecPod[] {
+  return arr(obj(doc).pods).map(obj).map(pod => ({
+    id: str(pod.id) ?? '', ...(str(pod.label) ? { label: str(pod.label)! } : {}),
+    members: arr(pod.members).map(obj).map(x => ({
+      id: str(x.id) ?? '', runtime: str(x.runtime) ?? 'unknown', ...(str(x.model) ? { model: str(x.model)! } : {}), agent: agentName(x.agent_ref), ...(str(x.permission_policy) ? { policy: str(x.permission_policy)! } : {}),
+      ...(str(x.agent_ref) ? { ref: str(x.agent_ref)! } : {}), ...(str(x.cwd) ? { cwd: str(x.cwd)! } : {})
+    })).filter(m => m.id)
+  })).filter(p => p.id);
+}
+
 /** The spec's roles and links, from its YAML; null when it is not a rig spec (no pods). */
 export function readSpec(yaml: string, entry: { name: string; source: string; path: string; summary?: string }): RigSpec | null {
   let doc: unknown;
@@ -26,15 +37,13 @@ export function readSpec(yaml: string, entry: { name: string; source: string; pa
   let edges = arr(d.edges).length;
   const links: RigLink[] = [];
   const link = (from: string | undefined, to: string | undefined, kind: string | undefined) => { if (from && to && kind) links.push({ from, to, kind }); };
-  const out = pods.map(p => {
+  for (const p of pods) {
     const pod = obj(p); edges += arr(pod.edges).length;
     const pid = str(pod.id);
     if (pid) for (const e of arr(pod.edges).map(obj)) link(str(e.from) && `${pid}.${str(e.from)}`, str(e.to) && `${pid}.${str(e.to)}`, str(e.kind));
-    return {
-      id: str(pod.id) ?? '', ...(str(pod.label) ? { label: str(pod.label)! } : {}),
-      members: arr(pod.members).map(m => { const x = obj(m); return { id: str(x.id) ?? '', runtime: str(x.runtime) ?? 'unknown', ...(str(x.model) ? { model: str(x.model)! } : {}), agent: agentName(x.agent_ref), ...(str(x.permission_policy) ? { policy: str(x.permission_policy)! } : {}) }; }).filter(m => m.id)
-    };
-  }).filter(p => p.id);
+  }
+  // This older message does not carry the members' reference and folder.
+  const out = specPods(d).map(p => ({ ...p, members: p.members.map(({ ref: _ref, cwd: _cwd, ...m }) => m) }));
   for (const e of arr(d.edges).map(obj)) link(str(e.from), str(e.to), str(e.kind));
   const summary = entry.summary ?? str(d.summary)?.trim();
   return { name: entry.name, source: entry.source, path: entry.path, ...(summary ? { summary } : {}), ...(str(d.permission_policy) ? { policy: str(d.permission_policy)! } : {}), pods: out, edges, links };
@@ -43,11 +52,11 @@ export function readSpec(yaml: string, entry: { name: string; source: string; pa
 /** `build`, `build-2`, `build-3`: the ids of a role's `n` seats. */
 export const seatIds = (id: string, n: number): string[] => Array.from({ length: n }, (_, i) => (i === 0 ? id : `${id}-${i + 1}`));
 
-/** The links between the copies of `from` and of `to`: by pairs (the k-th to the k-th, the rest to the last), or each to each. */
+/** The links between the copies of `from` and of `to`: by pairs (the k-th to the k-th, the rest of either to the other's last: no seat is left without its link), or each to each. */
 export function expandEdge(from: string[], to: string[], mode: 'pairs' | 'all'): Array<[string, string]> {
   if (from.length === 0 || to.length === 0) return [];
   if (mode === 'all') return from.flatMap(f => to.map(t => [f, t] as [string, string]));
-  return from.map((f, i) => [f, to[Math.min(i, to.length - 1)]!] as [string, string]);
+  return Array.from({ length: Math.max(from.length, to.length) }, (_, i) => [from[Math.min(i, from.length - 1)]!, to[Math.min(i, to.length - 1)]!] as [string, string]);
 }
 
 /**

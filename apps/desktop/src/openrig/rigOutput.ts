@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 
-export interface RigOutputEntry { /** Counted by the log: a stable key. */ seq: number; at: number; machine: string; commands: readonly string[]; ok: boolean; result: string | null }
+export interface RigOutputEntry { /** Counted by the log: a stable key. */ seq: number; at: number; machine: string; commands: readonly string[]; /** Null: still running, or cut before its end. */ ok: boolean | null; result: string | null }
 export const RIG_OUTPUT_MAX = 200;
 
 const lastLine = (output: string | undefined): string | null => {

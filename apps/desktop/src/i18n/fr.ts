@@ -136,29 +136,11 @@ export const fr = {
     dnd: 'Ne pas déranger', dndOn: 'Ne pas déranger : activé', minimize: 'Réduire', maximize: 'Agrandir', restore: 'Restaurer', close: 'Fermer'
   },
   openrig: {
-    kernelSeats: 'Sièges du kernel', open: 'Ouvrir', openSeat: (role: string) => `Ouvrir la session de ${role}`, terminalSeat: 'terminal', notFollowedYet: 'Ledge le suit dans quelques secondes.',
-    seatStatus: (st: string) => ({ detached: 'détaché', stopped: 'arrêté', starting: 'démarrage…' } as Record<string, string>)[st] ?? st,
+    notFollowedYet: 'Ledge le suit dans quelques secondes.',
     talkToOperator: 'Parler à l’opérateur', writeToLedge: 'Écrire à Ledge', operatorNotYet: 'Ledge ne suit pas encore la session de l’opérateur : elle apparaît dans quelques secondes.',
-    seatOf: (rig: string, role?: string) => (role ? `Siège ${role} du rig ${rig}` : `Siège du rig ${rig}`),
-    title: 'OpenRig', side: 'OpenRig', refresh: 'Actualiser', updated: (time: string) => `mis à jour à ${time}`, version: (v: string) => `OpenRig ${v}`,
-    machines: 'Machines', machineOffline: 'hors ligne',
-    start: 'Démarrer', stop: 'Arrêter', restart: 'Redémarrer', log: 'Journal',
-    daemon: 'Daemon', kernel: 'Kernel', rigs: 'Rigs',
-    daemonState: { running: 'Actif', stopped: 'Arrêté', stale: 'Arrêté sans arrêt propre', unknown: 'Inconnu' } satisfies Record<'running' | 'stopped' | 'stale' | 'unknown', string>,
-    kernelState: { ready: 'Prêt', starting: 'Démarrage…', stopped: 'Arrêté', skipped: 'Désactivé', absent: 'Absent', unknown: 'Inconnu' } satisfies Record<'ready' | 'starting' | 'stopped' | 'skipped' | 'absent' | 'unknown', string>,
-    kernelLine: 'L’opérateur qui aide à choisir et lancer un rig.',
-    restoreLast: 'Au démarrage, relancer les rigs qui tournaient', noKernel: 'Sans le kernel',
-    daemonFirst: 'Démarrez le daemon d’abord.',
-    noRigs: 'Aucun rig sur cette machine.',
+    seatOf: (rig: string, role?: string) => (role ? `Siège ${role} du rig ${rig}` : `Siège du rig ${rig}`), version: (v: string) => `OpenRig ${v}`,
     rigStatus: (s: string) => ({ running: 'En marche', stopped: 'Arrêté', partial: 'Partiel', starting: 'Démarrage…' } as Record<string, string>)[s] ?? s,
-    seats: (running: number, all: number) => `${running}/${all} ${all > 1 ? 'sièges' : 'siège'}`,
-    attention: (n: number) => (n > 1 ? `${n} à surveiller` : '1 à surveiller'),
-    uptime: (u: string) => `depuis ${u}`, snapshot: (s: string) => `snapshot ${s}`,
-    showSeats: (rig: string) => `Voir les sièges de ${rig}`,
-    activity: (a: string) => ({ running: 'Au travail', idle: 'Disponible', unknown: '—' } as Record<string, string>)[a] ?? a,
-    work: (n: number) => (n === 0 ? '' : n > 1 ? `${n} tâches` : '1 tâche'),
-    noSeats: 'Aucun siège.',
-    running: (cmd: string) => `En cours : ${cmd}`,
+    daemon: 'Daemon', kernel: 'Kernel', rigs: 'Rigs', snapshot: (s: string) => `snapshot ${s}`,
     failed: (why: string) => `Échec : ${why}`,
     busy: 'Une autre action OpenRig est en cours sur cette machine.',
     notInstalledTitle: 'OpenRig n’est pas installé',
@@ -168,65 +150,30 @@ export const fr = {
     outdated: 'Le Ledge de cette machine est trop ancien pour piloter OpenRig. Mettez-le à jour.',
     loading: 'Lecture d’OpenRig…',
     launch: {
-      open: 'Lancer un rig…', title: 'Lancer un rig', close: 'Fermer',
-      spec: '1 · Spec de départ', specHint: 'Le modèle de rig : ses pods, ses rôles, les liens entre eux.',
-      mine: 'mes specs', builtin: 'OpenRig', seatsOf: (n: number) => `${n} ${n > 1 ? 'sièges' : 'siège'}`,
-      where: '2 · Où', folder: 'Dossier de travail', folderHint: 'Le dossier où les agents travaillent, sur cette machine (~ accepté).', name: 'Nom du rig', machine: 'Machine',
-      roles: '3 · Sièges par rôle', rolesHint: 'Un compteur à 3 donne build, build-2, build-3, copiés du premier.', role: 'Rôle', count: 'Sièges', runtime: 'Harnais', model: 'Modèle', modelPlaceholder: 'par défaut',
-      fewer: (role: string) => `Un siège de moins pour ${role}`, more: (role: string) => `Un siège de plus pour ${role}`,
-      perms: '4 · Permissions', permsHint: 'Ce que les agents peuvent faire sans demander. S’applique au rig ; une ligne de la table peut le changer pour un rôle.',
-      permsSpec: (p: string) => (p ? `Celle de la spec (${p})` : 'Celle de la spec'), permsRole: 'Comme le rig', permsColumn: 'Permissions',
+      role: 'Rôle', runtime: 'Harnais', model: 'Modèle', modelPlaceholder: 'par défaut',
+      fewer: (role: string) => `Un siège de moins pour ${role}`, more: (role: string) => `Un siège de plus pour ${role}`, permsRole: 'Comme le rig', permsColumn: 'Permissions',
       policy: { auto: 'Auto', standard: 'Standard', open: 'Ouvert', yolo: 'YOLO', locked: 'Verrouillé' } as Record<string, string>,
-      policyHint: {
-        none: 'Sans politique : Claude en acceptEdits, Codex en workspace-write.',
-        auto: 'Claude décide seul avec son mode auto ; Codex n’en a pas et garde la posture par défaut.',
-        standard: 'Tout passe, sauf PR, publication, fusion, force push et actions destructrices, qui demandent une personne. Règles appliquées une fois traduites dans les réglages de chaque harnais.',
-        open: 'Tout passe, sauf les actions destructrices. Règles appliquées une fois traduites dans les réglages de chaque harnais.',
-        yolo: 'Aucune demande : Claude --dangerously-skip-permissions, Codex danger-full-access.',
-        locked: 'Seuls la chaîne d’outils et rig up / down passent ; le reste est refusé. Règles appliquées une fois traduites dans les réglages de chaque harnais.'
-      } as Record<string, string>,
-      nonInterruptive: 'Accepter les avertissements de premier lancement', nonInterruptiveHint: 'Sinon un siège YOLO s’arrête sur l’avertissement de Claude et attend.',
+      nonInterruptive: 'Accepter les avertissements de premier lancement',
       delegation: '5 · Qui délègue à qui', pairs: 'Par paires (build-2 → review-2)', all: 'Chaque siège → tous ceux qu’il délègue',
       save: (name: string) => `Enregistrer dans mes specs sous « ${name} »`,
-      check: 'Vérifier', go: (n: number) => `Lancer ${n} ${n > 1 ? 'sièges' : 'siège'}`, cancel: 'Annuler',
+      check: 'Vérifier', go: (n: number) => `Lancer ${n} ${n > 1 ? 'sièges' : 'siège'}`,
       checking: 'Vérification…', launching: 'Lancement…',
       planOk: (n: number) => `Le plan passe : ${n} ${n > 1 ? 'sièges' : 'siège'}.`, planBlocked: (status: string) => `Le plan ne passe pas (${status}).`,
       noPolicy: (n: number) => `${n} ${n > 1 ? 'sièges sans' : 'siège sans'} politique de permissions : la posture par défaut s’applique.`,
-      preview: 'Aperçu · rig.yaml', previewHint: 'Vérifiez pour voir la spec qui sera lancée.',
       launched: (name: string) => `Rig « ${name} » lancé.`,
-      where2: 'Où vivent les specs', whereBuiltin: 'Bibliothèque OpenRig : livrée avec OpenRig, en lecture seule.', whereMine: 'Mes specs : la bibliothèque OpenRig de la machine (rig specs add).', whereLedge: 'Une spec composée par Ledge est écrite dans ~/.ledge/rigs/<nom>/.',
-      errors: { daemon_stopped: 'Démarrez le daemon OpenRig d’abord.', cwd_missing: 'Ce dossier n’existe pas sur cette machine.', spec_not_found: 'Cette spec n’est plus dans la bibliothèque.', busy: 'Une autre action OpenRig est en cours sur cette machine.', not_installed: 'OpenRig n’est pas installé sur cette machine.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.' } as Record<string, string>,
-      loadingSpecs: 'Lecture des specs…', noSpecs: 'Aucune spec de rig sur cette machine.'
+      errors: { reserved_name: 'Ce nom est réservé.', daemon_stopped: 'Démarrez le daemon OpenRig d’abord.', cwd_missing: 'Ce dossier n’existe pas sur cette machine.', spec_not_found: 'Cette spec n’est plus dans la bibliothèque.', busy: 'Une autre action OpenRig est en cours sur cette machine.', not_installed: 'OpenRig n’est pas installé sur cette machine.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.', rig_exists_running: 'Une équipe de ce nom tourne déjà : choisis un autre nom.', rig_exists_stopped: 'Une équipe arrêtée porte déjà ce nom : reprends-la, ou choisis un autre nom.', spec_changed: 'Le fichier a changé depuis sa lecture. Revérifie-le avant de lancer.', launch_slow: 'OpenRig n’a pas fini à temps et continue peut-être : attends que l’équipe apparaisse, lance-la sous un autre nom, ou redémarre OpenRig si rien ne vient.', openrig_too_old: 'Cet OpenRig est trop ancien pour cette action : mets-le à jour.', uncertain: 'La réponse n’est pas arrivée : regarde si l’équipe est là avant de recommencer.' } as Record<string, string>,
+      loadingSpecs: 'Lecture des specs…',
     },
     reseat: {
-      open: '± Sièges', openLabel: (rig: string) => `Changer les sièges de ${rig}`,
-      title: (rig: string, machine: string) => `Sièges du rig « ${rig} » · ${machine}`,
-      now: (parts: string) => `Le rig reste en marche. Aujourd’hui : ${parts}.`,
       fewer: (role: string) => `Un siège de moins pour ${role}`, more: (role: string) => `Un siège de plus pour ${role}`,
-      delegation: 'Liens des sièges ajoutés', pairs: 'Par paires', all: 'Chacun à tous',
       working: (id: string) => `${id} travaille : son travail en cours s’arrête.`,
-      command: 'Commandes', cancel: 'Annuler',
-      apply: (add: number, remove: number) => (add && remove ? `Ajouter ${add}, retirer ${remove}` : add ? `Ajouter ${add} ${add > 1 ? 'sièges' : 'siège'}` : `Retirer ${remove} ${remove > 1 ? 'sièges' : 'siège'}`),
-      applying: 'En cours…',
-      done: (add: number, remove: number, links: number) => `${[add && `+${add}`, remove && `−${remove}`].filter(Boolean).join(' ')} ${add + remove > 1 ? 'sièges' : 'siège'}${links ? `, ${links} ${links > 1 ? 'liens' : 'lien'}` : ''}.`,
-      noLinks: 'Cet OpenRig ne sait pas lier des sièges ajoutés à un rig en marche (avant 0.7) : ils n’ont pas de lien de délégation.',
-      snapshotNote: 'Un snapshot suit, pour qu’un redémarrage garde la nouvelle taille.',
-      errors: { rig_not_running: 'Ce rig ne tourne pas.', rig_root_unknown: 'Les agents de ce rig sont introuvables : impossible de copier un siège.' } as Record<string, string>
-    },
-    seatSettings: {
-      open: (role: string) => `Réglages de ${role}`, title: (role: string, rig: string) => `Réglages du siège ${role} · ${rig}`,
-      now: (what: string) => `Aujourd’hui sur ${what}.`,
-      runtime: 'Harnais', model: 'Modèle', effort: 'Effort', permissions: 'Permissions', unchanged: 'Inchangé', modelPlaceholder: 'celui de son agent',
-      whenNow: 'tout de suite', whenResume: 'à la reprise', whenLaunch: 'au lancement',
-      perm: { inherit: 'Celle du rig', floor: 'Par défaut', auto: 'Auto', full_bypass: 'YOLO' } as Record<string, string>,
-      moveNote: (from: string, to: string) => `OpenRig démarre un successeur ${to}, lui passe le contexte de ${from}, puis le met à la place (jusqu’à 3 min). La conversation ${from} reste dans l’historique.`,
-      seePlan: 'Voir le plan', planTitle: 'Plan', planEmpty: 'OpenRig n’a rien décrit.', move: (to: string) => `Passer sur ${to}`, save: 'Enregistrer', applying: 'En cours…'
+      errors: { rig_not_running: 'Ce rig ne tourne pas.', rig_root_unknown: 'Les agents de ce rig sont introuvables : impossible de copier un siège.', no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a changé.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.' } as Record<string, string>
     },
     /** The Roles view (docs/mockups/ledge-openrig-roles.html), read-only. */
     roles: {
       edit: 'Modifier', save: 'Enregistrer', saving: 'Enregistrement…', cancel: 'Annuler',
+      draftOver: 'Le fichier a changé depuis tes modifications : enregistrer le remplace.',
       editErrors: { no_coordinator: 'Le coordinateur n’est pas installé sur cette machine.', too_large: 'Ce rôle est trop long : 512 Kio au plus.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien pour modifier ce rôle.', uncertain: 'La connexion a coupé pendant l’enregistrement : relis le rôle avant de recommencer.' } as Record<string, string>,
-      views: 'Rigs ou rôles', rigs: 'Rigs', roles: 'Rôles', crumb: 'Rôles', readOnly: 'Lecture seule',
       searchPh: 'Rôle, skill, fichier…', searchLabel: 'Chercher un rôle',
       filters: { all: 'Tous', used: 'Utilisés', mine: 'Mes specs', builtin: 'OpenRig' } satisfies Record<'all' | 'used' | 'mine' | 'builtin', string>,
       filterLabel: 'Filtrer les rôles', listLabel: 'Rôles de la machine',
@@ -299,7 +246,6 @@ export const fr = {
       divergeT: 'La bibliothèque diffère du dépôt', showCopy: 'Afficher', libUsed: 'Bibliothèque (utilisée)', repoCopy: 'Dépôt', seeDiff: 'Voir les différences', hideDiff: 'Masquer les différences',
       noResultsT: (q: string) => `Aucun rôle ne contient « ${q} »`, noResults: 'La recherche porte sur le nom, le résumé, les skills et les fichiers de démarrage.', clear: 'Effacer la recherche',
       noneT: 'Aucun rôle', none: 'OpenRig ne liste aucun rôle sur cette machine.',
-      roleLink: (role: string, seat: string) => `Voir le rôle ${role} depuis ${seat}`, roleCol: 'rôle'
     },
     confirm: {
       title: (what: string, machine: string) => `Arrêter ${what} sur ${machine} ?`,
@@ -309,11 +255,6 @@ export const fr = {
       /** The daemon's stop leaves the seats in tmux: said with what it interrupts. */
       continues: (n: number) => `${n === 0 ? '' : n > 1 ? `Les ${n} sièges continuent dans tmux. ` : 'Le siège continue dans tmux. '}S’interrompent :`,
       restartNote: 'Un snapshot est pris d’abord ; chaque siège reprend ensuite sa conversation quand son harnais le permet.',
-      snapshot: 'Prendre un snapshot avant (pour le relancer tel quel)',
-      force: 'Couper tout de suite, sans laisser finir',
-      del: 'Supprimer aussi le rig : il ne pourra plus être relancé',
-      command: 'Commande', cancel: 'Annuler',
-      ok: (stop: boolean, what: string) => `${stop ? 'Arrêter' : 'Redémarrer'} ${what}`
     }
   },
   crumb: { atelier: 'Atelier', list: 'Liste', settings: 'Réglages', clearFilter: 'Retirer le filtre : voir tous les projets', escape: 'Échap', openParent: (n: string) => `Ouvrir la conversation de ${n}` },
@@ -1910,7 +1851,7 @@ export const fr = {
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', topology: 'Topologie', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', topology: 'Topologie', specs: 'Spécifications', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'specs' | 'infrastructure', string>,
       settings: 'Réglages OpenRig',
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
@@ -1924,6 +1865,9 @@ export const fr = {
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
       beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation même si aucun siège ne travaille',
+      /** #164: where Ledge finds the specs (text and code alternating, odd parts are code). */
+      repoSpecs: 'Specs des dépôts', repoSearch: ['Chercher ', 'openrig/*.yaml', ' dans les dossiers de mes projets'] as readonly string[],
+      repoUnread: 'Ledge n’a pas pu lire ce réglage sur cette machine.', repoUnsaved: 'Ledge n’a pas pu garder ce choix.',
       /** #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »). */
       coord: {
         title: 'Coordination',
@@ -1952,6 +1896,131 @@ export const fr = {
         /** The switch half done, read from OpenRig: the coordinator receives while the kernel still runs. */
         incomplete: 'Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.',
         seat: 'Ledge', seatRole: 'coordinateur'
+      },
+      /** #164: « Spécifications » (docs/mockups/ledge-openrig-screens-complete.html, screen `spec`). */
+      specs: {
+        title: 'Spécifications', list: 'Specs', loading: 'Lecture des specs…', retry: 'Réessayer', start: 'Démarrer OpenRig',
+        groups: { repo: 'Dans tes dépôts', user: 'À toi', ledge: 'De Ledge', builtin: 'Livrées avec OpenRig', agent: 'Agents' } as Record<'repo' | 'user' | 'ledge' | 'builtin' | 'agent', string>,
+        kinds: { rig: 'rig', coordinator: 'coordinateur', agent: 'agent' }, unreadable: 'illisible', running: 'en marche',
+        unread: (projects: string) => `N’a pas répondu à temps : ${projects}.`,
+        libraryStopped: 'Les autres specs viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.',
+        libraryAbsent: 'Les autres specs viennent de la bibliothèque d’OpenRig, qui n’est pas installé sur cette machine.',
+        libraryFailed: 'Ledge n’a pas pu lire toute la bibliothèque d’OpenRig : il peut en manquer ici.',
+        /** Text and code alternating (odd parts are code). */
+        noRepo: ['Aucun ', 'openrig/*.yaml', ' dans les dossiers de tes projets.'] as readonly string[], searchOff: 'Ledge ne cherche pas dans les dossiers de tes projets.',
+        noTeamSpec: (rig: string) => `Ledge n’a pas trouvé la spec de ${rig} dans cette liste.`,
+        emptyTitle: 'Aucune spec sur cette machine', nothingTitle: 'Aucune spec à montrer pour l’instant', emptyText: 'Une spec dit quels agents forment une équipe. Elle apparaît ici dès qu’un fichier existe.',
+        offlineText: 'Les specs affichées datent de la dernière lecture.', offlineUnread: 'Ses specs reviennent avec la connexion.',
+        failedTitle: (machine: string) => `Ledge n’a pas pu lire les specs de ${machine}.`, outdatedText: 'pour montrer les specs. Mets-le à jour pour les voir.',
+        source: { repo: (project: string, file: string) => (project ? `dépôt ${project} · ${file}` : file), builtin: 'livrée avec OpenRig · lecture seule', ledge: 'coordinateur de Ledge · lecture seule', agentShipped: 'agent livré avec OpenRig', agent: (path: string) => `agent · ${path}` },
+        tabsLabel: 'Ce que montre la spec', tabs: { composition: 'Composition', yaml: 'YAML', roles: 'Rôles', check: 'Vérifier' } as Record<'composition' | 'yaml' | 'roles' | 'check', string>,
+        reading: 'Lecture…', readFailed: 'Lecture impossible.', readAgain: 'Ledge réessaie tant que cette spec est affichée.', readOld: 'Ce qui suit date de la dernière lecture.', gone: 'Cette spec n’est plus dans la liste.',
+        broken: {
+          title: 'Ledge ne peut pas lire cette spec.', line: (line: number, what: string) => `Ligne ${line} : ${what}`, again: 'Elle se relit dès que le fichier change.',
+          why: { too_large: 'Le fichier est trop gros ou trop complexe.', no_access: 'Ledge n’a pas le droit d’ouvrir ce fichier.', not_a_rig_spec: 'Le fichier ne décrit aucune équipe.' } as Record<string, string>
+        },
+        stopped: 'OpenRig est arrêté : on ne sait pas si ce rig tourne, et rien ne peut être lancé.',
+        absent: 'OpenRig n’est pas installé sur cette machine : rien ne peut y être lancé.',
+        gaps: (n: number) => plural(n, '1 écart avec ce qui tourne.', `${n} écarts avec ce qui tourne.`),
+        gap: {
+          model: (who: string) => `${who} a un autre modèle`, access: (who: string) => `${who} a un autre accès`, wider: (who: string) => `${who} a un accès plus large`,
+          missing: (who: string) => `${who} est absent`, extra: (seat: string) => `${seat} est en trop`
+        },
+        runsOn: (model: string) => `tourne sur ${model}`, runsIn: (access: string) => `accès réel : ${access}`, notRunning: 'absent de l’équipe qui tourne',
+        nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
+        otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.', someAccess: 'Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.',
+        noSeats: 'Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.', someSeats: 'Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.',
+        roles: {
+          list: 'Rôles de la spec', does: 'Ce qu’il fait', context: 'Contexte', skills: 'Compétences', params: 'Paramètres', back: 'Retour', loading: 'Lecture des rôles…',
+          unknown: 'Ce rôle n’est pas dans la bibliothèque d’OpenRig : Ledge ne peut pas le montrer.', copy: 'D’après la copie de la bibliothèque d’OpenRig, qui peut différer : ',
+          shared: 'Il ne tient aucun siège : d’autres rôles reprennent ses ressources.', detailFailed: 'Ledge n’a pas pu lire ce rôle.', failed: 'Ledge n’a pas pu lire les rôles de cette machine.',
+          daemon_stopped: 'Les rôles viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.', not_installed: 'Les rôles viennent de la bibliothèque d’OpenRig, qui n’est pas installé sur cette machine.'
+        },
+        agent: { open: 'Ouvrir la page du rôle', where: 'Où il sert', nowhere: 'Aucune équipe connue ne l’utilise.', several: 'Plusieurs rôles portent ce nom, et Ledge ne sait pas lequel est dans ce fichier :' },
+        chosen: (what: string) => `Choisi au lancement, non comparé pour toute l’équipe : ${what}.`, choices: { model: 'les modèles', access: 'les accès', seats: 'le nombre de sièges' },
+        members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
+        check: {
+          run: 'Vérifier', again: 'Revérifier', running: 'Vérification en cours…',
+          ready: 'Prête à lancer.', at: (when: string) => `Vérifiée ${when}.`, refused: 'OpenRig refuse cette spec.', errors: (n: number) => plural(n, '1 erreur.', `${n} erreurs.`),
+          stale: 'À revérifier.', staleText: (when: string) => `Le fichier a changé depuis la vérification faite ${when}.`, never: 'Pas encore vérifiée.', failed: 'La vérification n’a pas abouti.', off: 'OpenRig doit tourner pour la vérifier.',
+          title: 'Contrôles', valid: 'Spec valide', stages: { resolve_spec: 'Spec lue par OpenRig', preflight: 'Contrôles avant lancement', resolve_packages: 'Paquets trouvés', verify_runtimes: 'Outils des agents', probe_requirements: 'Programmes requis', build_install_plan: 'Plan d’installation' } as Record<string, string>,
+          /** Read aloud before each line, in place of its mark. */ ok: 'réussi : ', bad: 'échoué : ', info: 'à savoir : ',
+          unchecked: (why: string) => `OpenRig n’a pas pu valider le fichier : ${why}`,
+          what: 'Ce qui serait lancé', seats: 'Sièges', groups: 'Groupes', folder: 'Dossier', know: 'À savoir', runs: 'ce rig tourne déjà',
+          folders: (n: number) => `ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci`,
+          why: { failed: 'OpenRig n’a pas donné de réponse lisible.', timeout: 'OpenRig n’a pas répondu à temps.', spec_not_found: 'Cette spec n’est plus dans la liste.', unknown_spec: 'Cette spec n’est plus dans la liste.', spec_changed: 'Le fichier a changé entre-temps.', cwd_missing: 'Le dossier de l’équipe n’existe pas sur cette machine.', bad_name: 'Son nom ne peut pas être celui d’une équipe.' } as Record<string, string>
+        }
+      },
+      /** #164: the windows of « Spécifications » (docs/mockups/ledge-openrig-screens-complete.html, `spec-aligner`, `-dupliquer`, `-nouvelle`,
+       *  `-lancer`, `-retirer`). `errors`: by the code the machine answers; `other`: a code that nothing here knows. */
+      specActions: {
+        add: '+ Nouvelle', duplicate: 'Dupliquer…', launch: 'Lancer…', align: 'Aligner…', more: 'Autres actions', remove: 'Retirer…', cancel: 'Annuler',
+        other: 'OpenRig n’a pas pu le faire. Rien d’autre n’a été dit.', needsOpenrig: 'OpenRig doit tourner sur cette machine.', refusedSpec: 'OpenRig refuse cette spec : corrige d’abord ses erreurs.',
+        name: 'Nom', goesTo: 'La copie va dans', taken: 'Ce nom est déjà pris.', reserved: 'Ce nom est réservé.',
+        errors: {
+          timeout: 'Ledge n’a pas reçu de réponse à temps. Réessaie.',
+          offline: 'Cette machine est hors ligne : rien n’a été fait.', outdated: 'Le Ledge de cette machine est trop ancien.', busy: 'Une autre action OpenRig est en cours sur cette machine. Réessaie quand elle est finie.',
+          daemon_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', not_installed: 'OpenRig n’est pas installé sur cette machine.', unknown_spec: 'Cette spec n’est plus dans la liste.',
+          not_a_rig_spec: 'Ce fichier ne décrit aucune équipe.', not_read: 'Le dossier de cette spec ne répond pas. Rien n’a été fait.', cancelled: 'L’écran a changé avant la réponse : regarde l’équipe avant de recommencer.'
+        } as Record<string, string>,
+        alignment: {
+          title: (rig: string) => `Aligner ${rig} sur sa spec`,
+          model: (who: string, model: string) => `${who} repasse sur ${model}`, modelWhen: 'À sa prochaine reprise. Rien n’est interrompu.',
+          access: (who: string, access: string) => `${who} repasse en accès ${access}`, accessDefault: (who: string) => `${who} reprend l’accès par défaut`,
+          accessWhen: (access: string) => `Il tourne en ${access}. À sa prochaine reprise.`, accessWhenDefault: 'Il tourne avec l’accès par défaut. À sa prochaine reprise.',
+          missing: (who: string) => `${who} rejoint l’équipe`, missingWhen: (from: string) => `Un siège neuf, copié de ${from}. Les autres continuent.`,
+          missingCannot: 'Ledge ajoute un siège en copiant un autre du même rôle, et cette équipe n’en a aucun.',
+          extra: (who: string) => `${who} quitte l’équipe`, extraWhen: 'Il s’arrête et sa conversation avec lui. Ses tâches ouvertes changent de siège.', working: 'Il travaille en ce moment.',
+          extraOrder: (seat: string) => `OpenRig retire d’abord le dernier siège d’un rôle : ici ${seat}.`, unread: 'Ledge n’a pas pu lire tous les sièges de l’équipe : il n’en ajoute ni n’en retire.',
+          never: 'Un siège en trop ou absent apparaît aussi ici, jamais coché d’avance.', keep: 'Pour garder ce qui tourne, modifie plutôt la spec.',
+          origin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}.`, confirm: 'C’est bien ce fichier :',
+          fallback: 'Qui reprend leurs tâches ouvertes ?', choose: 'Choisir un siège…', toCoordinator: 'Leurs tâches ouvertes passent au coordinateur.',
+          go: (n: number) => (n > 1 ? `Aligner ${n} écarts` : n === 1 ? 'Aligner 1 écart' : 'Aligner'), going: 'En cours…', done: 'fait',
+          aligned: 'L’équipe est alignée.', rerouted: (n: number, to: string) => (n > 1 ? `${n} tâches sont passées à ${to}.` : `1 tâche est passée à ${to}.`),
+          partly: (n: number) => (n > 1 ? `${n} écarts ont été alignés avant l’arrêt.` : '1 écart a été aligné avant l’arrêt.'),
+          reopen: 'Une partie est peut-être faite : ferme cette fenêtre et regarde à nouveau les écarts.',
+          errors: {
+            no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a été retiré.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.',
+            changed: 'L’équipe a changé entre-temps. Ferme cette fenêtre et regarde à nouveau ses écarts.', remove_unconfirmed: 'L’équipe a changé entre-temps. Ferme cette fenêtre et regarde à nouveau ses écarts.', uncertain: 'La réponse n’est pas arrivée : regarde l’équipe avant de recommencer.', not_added: 'OpenRig n’a ajouté aucun siège.'
+          } as Record<string, string>
+        },
+        copy: {
+          title: (name: string) => `Dupliquer ${name}`, /** Text and code alternating (odd parts are code). */ what: (file: string): readonly string[] => ['Copie ', file, ', les rôles et leurs fichiers. La spec d’origine ne change pas.'],
+          whatRole: 'Copie le rôle et ses fichiers. Le rôle d’origine ne change pas.',
+          go: 'Dupliquer', goOpen: (editor: string) => `Dupliquer et ouvrir dans ${editor}`, going: 'Copie en cours…',
+          done: 'La copie est dans', depends: 'Elle dépend encore de ces chemins, hors de son dossier :', keep: 'Garde-les en place, ou change-les dans la copie.',
+          errors: {
+            exists: 'Une spec ou un dossier porte déjà ce nom sur cette machine.', invalid_name: 'OpenRig n’accepte pas ce nom pour une spec.', unreadable: 'Ledge ne peut pas lire cette spec : elle ne peut pas être copiée.',
+            unknown_role: 'Ce rôle n’est plus dans la liste.', source_missing: 'Le fichier de ce rôle est introuvable.',
+            link: 'Son dossier contient un lien ou un fichier spécial : Ledge ne le copie pas.', too_large: 'Son dossier est trop gros : 5 Mo et 500 fichiers au plus.', needs_files: 'Elle utilise des fichiers posés à côté d’elle dans la bibliothèque : Ledge ne sait pas lesquels copier.',
+            uncertain: 'La réponse n’est pas arrivée : la copie est peut-être faite, regarde la liste avant de recommencer.', failed: 'La copie n’a pas abouti. Rien n’a été gardé.'
+          } as Record<string, string>
+        },
+        fresh: {
+          title: 'Nouvelle spec', how: 'Comment commencer', from: 'Partir d’une spec', fromText: 'Tu choisis la spec à copier, puis tu l’ouvres dans ton éditeur.', which: 'Spec à copier', none: 'Aucune spec à copier sur cette machine.',
+          small: 'Partir d’une petite équipe', smallText: (members: string) => (members ? `La spec starter d’OpenRig, à compléter : ${members}.` : 'La spec starter d’OpenRig, à compléter.'),
+          ask: 'Décrire l’équipe à Ledge', askText: 'Le coordinateur propose une équipe dans son fil. Rien ne démarre sans ton accord.', want: 'Ce que tu veux',
+          go: 'Créer', send: 'Envoyer à Ledge', sending: 'Envoi…', sent: 'Ledge prépare une équipe dans son fil.',
+          errors: {
+            no_operator: 'Aucun coordinateur ne reçoit les demandes sur cette machine.', openrig_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', unreachable: 'OpenRig ne répond pas. La demande n’est pas partie.',
+            uncertain: 'La demande est peut-être partie : regarde le fil de Ledge avant de la renvoyer.', refused: 'OpenRig a refusé la demande.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien.'
+          } as Record<string, string>
+        },
+        start: {
+          title: (name: string) => `Lancer ${name}`, running: (rig: string, machine: string) => `${rig} tourne déjà sur ${machine}.`, see: 'Voir le rig',
+          stopped: (rig: string, machine: string) => `L’équipe ${rig} existe déjà sur ${machine}, arrêtée.`, resume: 'Reprendre cette équipe', resuming: 'Reprise en cours…', resumed: (rig: string) => `L’équipe ${rig} a repris.`,
+          copyName: 'Lancer une copie sous le nom', name: 'Nom', folder: 'Dossier', seats: (n: number, parts: string) => `${n > 1 ? `${n} sièges` : `${n} siège`} : ${parts}.`,
+          folders: (n: number) => `Ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci.`, checkAgain: 'Revérifier'
+        },
+        removal: {
+          title: (name: string) => `Retirer ${name} ?`, leaves: 'La spec quitte la bibliothèque d’OpenRig, qui supprime son fichier. Ledge en garde le texte dans',
+          stays: 'Le reste de son dossier ne bouge pas, et son nom reste pris :', runs: (rig: string) => `Le rig ${rig} tourne avec elle : il continue.`, sameName: (rig: string) => `Un rig du même nom tourne : ${rig}.`, noRig: 'Aucun rig ne tourne avec elle.',
+          gone: 'La spec est retirée.', go: 'Retirer', going: 'Retrait en cours…', done: 'La spec est retirée. Son texte est dans', mayStill: 'OpenRig n’a pas répondu à temps et peut encore supprimer le fichier. Une copie du texte est dans',
+          errors: {
+            not_yours: 'Cette spec n’est pas dans ton dossier de specs : Ledge ne la retire pas.', not_listed: 'OpenRig ne connaît pas cette spec : il n’a rien à retirer.', changed: 'Le fichier a changé entre-temps : relis la spec avant de la retirer.',
+            uncertain: 'La réponse n’est pas arrivée : regarde la liste avant de recommencer.', failed: 'La spec n’a pas pu être retirée.'
+          } as Record<string, string>
+        }
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
       infra: {
@@ -2021,6 +2090,119 @@ export const fr = {
           title: 'Coordinateur', ready: 'prêt', stopped: 'arrêté', agent: 'Agent', address: 'Adresse', model: 'Modèle', kernel: 'Kernel', replaced: 'arrêté, remplacé', kernelRuns: 'en marche', none: 'Ni coordinateur ni kernel sur cette machine.',
           open: 'Ouvrir son fil', restart: 'Relancer…', start: 'Démarrer', back: 'Revenir au kernel…'
         },
+        /** #164, lot 2: OpenRig's update and backups (`infra-maj*`, `infra-sauvegardes`). `from` and `to` are versions. */
+        updates: {
+          title: 'Mises à jour et sauvegardes', newTitle: 'Mise à jour d’OpenRig',
+          available: (v: string) => `${v} disponible`, current: 'à jour', unchecked: 'non vérifié', running: 'en cours', attention: 'à régler',
+          version: 'OpenRig', checked: 'Vérifié', backup: 'Sauvegarde', room: 'Place prise', beforeStop: 'avant l’arrêt', never: 'jamais', none: 'aucune',
+          backups: (n: number) => (n === 0 ? 'aucune sauvegarde' : plural(n, '1 sauvegarde', `${n} sauvegardes`)),
+          sizes: { kb: 'ko', mb: 'Mo', gb: 'Go' }, seconds: (s: number) => `${s} s`, minutes: (m: number, s: string) => `${m} min ${s}`,
+          offer: (from: string) => `Tu as la ${from}. Ledge sauvegarde la base, installe et redémarre, sur ton accord.`,
+          noAnswer: 'Le registre npm n’a pas répondu : la version n’est pas vérifiée.',
+          check: 'Vérifier', checking: 'Vérification…', open: 'Sauvegardes…', update: 'Mettre à jour…', news: 'Nouveautés', detail: 'Voir le détail', steps: 'Voir les étapes', journal: 'Voir le journal',
+          /** What an action answered, when it did not begin. */
+          said: {
+            refused: 'Ledge n’a rien fait : l’état d’OpenRig a changé entre-temps.', no_space: 'Ledge n’a rien fait : il n’y a plus de place sur le disque.',
+            failed: 'Ledge n’a pas pu le faire.', unsure: 'Ledge n’a pas eu la réponse : c’est peut-être fait. Il relit l’état avant de te le proposer de nouveau.', timeout: 'Ledge n’a pas eu la réponse à temps.'
+          },
+          offline: (machine: string) => `${machine} est hors ligne : ce qui s’affiche est la dernière lecture.`,
+          /** Why Ledge cannot update this OpenRig; a command follows those that end with « : ». */
+          refused: {
+            not_npm: 'Ledge ne peut pas mettre à jour cet OpenRig : npm ne l’a pas installé. Lance toi-même cette commande :',
+            not_writable: 'Ledge ne peut pas mettre à jour OpenRig : le dossier de npm est protégé en écriture. Lance toi-même cette commande :',
+            unit_outdated: 'Le service d’OpenRig date d’un ancien Ledge : il pourrait démarrer OpenRig au milieu de la mise à jour. Lance cette commande, puis vérifie de nouveau :',
+            other_install: 'L’OpenRig qui tourne n’est pas celui de la commande rig. Arrête-le, puis vérifie de nouveau.',
+            no_database: 'Ledge ne trouve pas la base d’OpenRig, et ne met rien à jour sans la sauvegarder.',
+            no_space: 'Il faut 500 Mo libres pour mettre à jour. Libère de la place, puis vérifie de nouveau.',
+            not_installed: 'OpenRig n’est pas installé.'
+          } as Record<string, string>,
+          refusedOther: 'Ledge ne peut pas mettre à jour cet OpenRig pour l’instant.',
+          confirm: {
+            title: (machine: string) => `Mettre à jour OpenRig sur ${machine} ?`,
+            text: (from: string, to: string) => `De la ${from} à la ${to}. OpenRig est arrêté environ une minute.`,
+            stopped: (from: string, to: string) => `De la ${from} à la ${to}. OpenRig est déjà arrêté ; la mise à jour le démarre.`,
+            seats: (n: number, working: number) => `${plural(n, 'Le siège continue', `Les ${n} sièges continuent`)} dans tmux ; ${working === 0 ? 'aucun ne travaille' : plural(working, '1 travaille', `${working} travaillent`)} en ce moment.`,
+            cut: 'Rien ne passe d’un siège à l’autre pendant l’arrêt.',
+            base: 'La nouvelle version peut convertir la base : la sauvegarde sert à revenir en arrière.',
+            go: 'Mettre à jour', cancel: 'Annuler', gone: 'Cette version n’est plus proposée.'
+          },
+          /** Each step before, during and after, and when it failed. The install's `wait` ends with the package's name. */
+          step: {
+            prepare: { wait: (v: string) => `Télécharger et essayer la ${v}`, run: (v: string) => `Téléchargement et essai de la ${v}…`, done: (v: string) => `${v} téléchargée et essayée`, fail: (v: string) => `Téléchargement et essai de la ${v}` },
+            stop: { wait: () => 'Arrêter OpenRig', run: () => 'Arrêt d’OpenRig…', done: () => 'OpenRig arrêté', fail: () => 'Arrêt d’OpenRig' },
+            backup: { wait: () => 'Sauvegarder la base', run: () => 'Sauvegarde de la base…', done: () => 'Base sauvegardée', fail: () => 'Sauvegarde de la base' },
+            install: { wait: () => 'Installer ', run: (v: string) => `Installation de la ${v}…`, done: (v: string) => `${v} installée`, fail: (v: string) => `Installation de la ${v}` },
+            start: { wait: () => 'Redémarrer et vérifier', run: () => 'Redémarrage et vérification…', done: (v: string) => `OpenRig ${v} redémarré`, fail: () => 'Démarrage' }
+          } as Record<string, Record<'wait' | 'run' | 'done' | 'fail', (v: string) => string>>,
+          marks: { w: 'à faire', r: 'en cours', d: 'fait', k: 'échec' } as Record<'w' | 'r' | 'd' | 'k', string>,
+          restarted: (v: string) => `OpenRig ${v} relancé`,
+          silent: 'aucune réponse après 4 min', noReply: 'aucune réponse', died: (time: string) => `s’est arrêté au bout de ${time}`, npmNetwork: 'npm : réseau injoignable', npmSpace: 'npm : plus de place sur le disque',
+          goesOn: 'En cours…', unknownPhase: 'Le Ledge de cette machine est plus récent : son étape n’est pas connue ici.',
+          follow: 'Tu peux fermer cette fenêtre : la carte de l’écran Infrastructure continue de suivre.', background: 'Continuer en arrière-plan',
+          failedTitle: 'La mise à jour n’a pas abouti', lastFailed: (to: string) => `La mise à jour vers la ${to} n’a pas abouti.`, retry: 'Réessayer',
+          unchanged: (from: string) => `Rien n’a changé : OpenRig tourne en ${from} et ta base est intacte.`,
+          unchangedOff: (from: string) => `Rien n’a changé : OpenRig est arrêté, en ${from}, et ta base est intacte.`,
+          unchangedSilent: (from: string) => `Rien n’a changé : OpenRig est en ${from}, mais ne répond pas. Ta base est intacte.`,
+          byHand: (v: string) => `Une autre version d’OpenRig a été installée entre-temps : la ${v}. Ledge n’y touche pas.`, byHandUnknown: 'Une autre version d’OpenRig a été installée entre-temps. Ledge n’y touche pas.',
+          unreadEnded: 'Ledge n’a pas pu relire où en était la dernière mise à jour.',
+          now: { running: 'OpenRig tourne : il n’y a rien à faire.', stopped: 'OpenRig est arrêté : démarre-le depuis la carte du daemon.', silent: 'OpenRig ne répond pas : lis le journal.' },
+          /** Why it stopped, by the run's reason, then by the backup's own. */
+          why: {
+            no_database: 'Ledge n’a pas trouvé la base d’OpenRig : il n’a rien arrêté.',
+            started_meanwhile: 'Un siège ou un terminal a relancé OpenRig pendant la mise à jour. Attends que plus rien ne le relance, puis réessaie.',
+            interrupted: 'Ledge s’est arrêté pendant la mise à jour.', failed: 'Ledge n’a pas pu aller au bout.'
+          } as Record<string, string>,
+          whyBackup: {
+            no_space: 'Il n’y a pas assez de place sur le disque pour la sauvegarde. Libère de la place, puis réessaie.',
+            not_whole: 'La copie de la base n’était pas complète : Ledge l’a jetée. Réessaie.',
+            changing: 'Un fichier d’OpenRig a changé pendant chaque copie. Réessaie dans un moment.',
+            no_database: 'Ledge n’a pas trouvé la base d’OpenRig.'
+          } as Record<string, string>,
+          whyBackupOther: 'La sauvegarde n’a pas pu être faite.',
+          notStopped: (pid: string) => `OpenRig ne s’est pas arrêté${pid} : Ledge n’a rien installé. Arrête-le, puis réessaie.`,
+          startTitle: (to: string) => `OpenRig ${to} ne démarre pas`, unfinishedTitle: 'La mise à jour n’est pas finie',
+          back: (from: string, at: string) => `La base a pu être convertie. Revenir à la ${from} remet la base sauvegardée${at}. Ce qu’OpenRig a écrit depuis serait perdu ; la base actuelle est gardée à côté.`,
+          seatsGoOn: 'Les sièges continuent dans tmux.', comeBack: (from: string) => `Revenir à ${from}…`, retryStart: 'Réessayer le démarrage',
+          answers: (to: string) => `OpenRig ${to} répond maintenant : Ledge termine la mise à jour.`,
+          stillThere: (pid: string) => `OpenRig ne s’est pas arrêté${pid}. Arrête-le, puis recommence.`,
+          /** A return, or the package's, that did not go through; then its cause. */
+          notReturned: 'Le retour n’a pas pu se faire', notPutBack: (from: string) => `Ledge n’a pas pu remettre la ${from} en place`,
+          causes: { no_space: ' : il n’y a plus assez de place sur le disque. Libère de la place, puis recommence.', not_writable: ' : un dossier est protégé en écriture. Rends-le modifiable, puis recommence.', not_found: ' : la sauvegarde n’est plus là. Remets-la à sa place, puis recommence.' } as Record<string, string>,
+          causeOther: '.',
+          halfTitle: (from: string) => `Le retour à la ${from} n’est pas terminé`, half: (from: string) => `OpenRig reste arrêté tant que le retour à la ${from} n’est pas terminé.`, halfUp: (from: string) => `Ledge ne relance pas OpenRig tant que le retour à la ${from} n’est pas terminé.`, finishReturn: 'Terminer le retour',
+          stopping: 'Ledge finit d’arrêter la nouvelle version ; les choix s’afficheront ensuite.',
+          ask: {
+            title: (from: string) => `Revenir à OpenRig ${from} ?`,
+            text: (at: string) => `La base sauvegardée${at} est remise, avec Studio et les plugins. Ce qu’OpenRig a écrit depuis est gardé à côté, dans « Sauvegardes », mais n’est plus utilisé.`,
+            skills: (to: string) => `Les skills que la ${to} a installés pour tes agents restent dans leur nouvelle version.`, go: (from: string) => `Revenir à ${from}`
+          },
+          returningTitle: (from: string) => `Retour à OpenRig ${from}`, returning: (from: string) => `Remise de la ${from} et de la base sauvegardée…`,
+          returnedTitle: (from: string) => `OpenRig est revenu à la ${from}`, onBackup: (v: string, at: string) => `OpenRig tourne en ${v}, avec la base sauvegardée${at}.`, onBackupOff: (v: string, at: string) => `OpenRig est arrêté, en ${v}, avec la base sauvegardée${at}.`,
+          onBackupSilent: (v: string, at: string) => `OpenRig est en ${v}, avec la base sauvegardée${at}, mais ne répond pas.`, dataBack: (at: string) => `La base sauvegardée${at} a été remise.`,
+          sinceKept: (day: string | null) => `Ce qu’OpenRig avait écrit depuis est gardé dans « Sauvegardes »${day ? `, à la date du ${day}` : ''}.`,
+          byHandKept: 'Pour réparer à la main, dans le dossier des sauvegardes d’OpenRig :', keptBackup: 'la base d’avant : ', keptAside: 'ce que le retour a mis de côté : ',
+          doneTitle: (to: string) => `OpenRig ${to} est installé`, done: 'La sauvegarde faite avant reste dans « Sauvegardes ».',
+          rigsNotBack: (v: string) => `OpenRig ${v} tourne. Certaines équipes ne sont peut-être pas encore revenues : vérifie-les dans Topologie.`,
+          stuckTitle: 'OpenRig est arrêté', silentTitle: 'OpenRig ne répond pas', stuck: (from: string) => `La ${from} ne répond pas non plus. Ledge n’essaie plus rien : lis le journal, puis démarre OpenRig depuis la carte du daemon.`,
+          repair: 'Cette commande réinstalle OpenRig ; démarre-le ensuite :',
+          npmRunning: 'npm travaille encore sur OpenRig : Ledge n’y touche pas. Il regarde de nouveau toutes les 30 secondes et reprend seul quand npm a fini ; il ne relance pas OpenRig avant.',
+          unreadTitle: 'Mise à jour illisible',
+          unread: {
+            no_package: 'Ledge n’a pas pu relire où en était la mise à jour, et OpenRig n’est plus installé en entier. Réinstalle-le ; Ledge reprend seul dès qu’il est là.',
+            no_database: 'Ledge n’a pas pu relire où en était la mise à jour, et la base d’OpenRig n’est plus à sa place. Remets-la à la main depuis une sauvegarde ; Ledge reprend seul dès qu’elle est là.',
+            whole: 'Ledge n’a pas pu relire où en était la mise à jour. OpenRig est entier.',
+            retrying: 'Ledge n’arrive pas à relire où en est la mise à jour. Il réessaie seul, et ne touche à rien en attendant.'
+          },
+          list: {
+            title: 'Sauvegardes de la base', at: (day: string, time: string) => `${day}, ${time}`,
+            before: (v: string) => `avant la ${v}`, made: (v: string) => `faite en ${v}`, asked: 'faite par Ledge', hand: 'faite à la main', aside: 'mise de côté par un retour',
+            folder: 'Ouvrir le dossier', folderTip: 'Un terminal s’ouvre dans le dossier.', noFolder: 'Cette sauvegarde n’est plus là.', notOpened: (path: string) => `Le terminal ne s’est pas ouvert. Le dossier : ${path}`,
+            remove: 'Supprimer…', removeAsk: 'Supprimer cette sauvegarde ? Elle ne pourra pas être retrouvée.', removeGo: 'Supprimer', cancel: 'Annuler', kept: 'Gardée : une mise à jour non terminée en a besoin.',
+            note: 'Ledge ne supprime jamais une sauvegarde seul. Une copie faite pendant qu’OpenRig tourne reste cohérente.', former: (size: string) => `L’ancienne version d’OpenRig, gardée pour revenir en arrière, prend ${size}.`,
+            now: 'Sauvegarder maintenant', making: 'Sauvegarde en cours…', done: 'Sauvegarde faite.', empty: 'Aucune sauvegarde pour l’instant.'
+          },
+          setting: { row: 'Mises à jour d’OpenRig', notify: 'Me signaler une nouvelle version', hint: 'Ledge n’installe rien sans ton accord.', failed: 'Non enregistré.' }
+        },
         gateway: { title: 'Passerelle', ready: 'branchée', waiting: 'en attente', person: 'Personne', isDefault: 'ledge · par défaut', last: 'Dernier événement', beforeStop: 'avant l’arrêt', none: 'aucun' },
         tmux: { title: 'tmux', sessions: (n: number) => plural(n, '1 session', `${n} sessions`), none: 'aucune session', degraded: 'dégradé', openrig: 'OpenRig', reachable: 'joignable', degradedText: 'OpenRig joint mal ses terminaux', ledge: 'Ledge', apart: ', séparé' },
         machines: { title: 'Machines', reachable: (n: number, all: number) => `${n} sur ${all} ${plural(n, 'joignable', 'joignables')}`, shown: 'affichée', offline: 'hors ligne', outdated: 'connecté · Ledge à mettre à jour', add: 'Ajouter une machine…' },
@@ -2051,7 +2233,7 @@ export const fr = {
         tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
         stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
         outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
-        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', launch: 'Lancer un rig…',
+        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', viewSpecs: 'Voir les specs', launch: 'Lancer un rig…',
         close: 'Fermer le panneau',
         /** An agent's panel (`equipes`, `permission`, `kernel`). */
         waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
@@ -2072,7 +2254,7 @@ export const fr = {
         arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
         /** A team's panel (`rig`). */
         spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
-        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
+        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', viewSpec: 'Voir la spec', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
         /** The person's panel. */
         youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',
         /** What one can do to an agent, said before (`topo-ecrire`, `capture`, `modele`, `neuf`, `arreter`) and after. */

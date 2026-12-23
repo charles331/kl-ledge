@@ -44,7 +44,7 @@ const state = (working = false, o: Partial<OpenRigState> = {}): OpenRigState => 
 function mount(o: { section?: OpenRigSection; output?: number } = {}) {
   const f = fake(), dispatch = vi.fn(), onTab = vi.fn(), onLaunch = vi.fn();
   const output = Array.from({ length: o.output ?? 3 }, (_, i) => ({ seq: i, at: i, machine: 'local', commands: ['rig x'], ok: true, result: null }));
-  const page = (section: OpenRigSection) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine('local', 'locale'), machine('srv', 'legion')]} machine="local" section={section}
+  const page = (section: OpenRigSection) => <LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine('local', 'locale'), machine('srv', 'legion')]} machine="local" section={section}
     sessions={[]} asks={[]} output={output} dispatch={dispatch} onTab={onTab} onLaunch={onLaunch} /></LangProvider>;
   const r = render(page(o.section ?? 'missions'));
   return { f, dispatch, onTab, onLaunch, show: (section: OpenRigSection) => r.rerender(page(section)) };
@@ -121,7 +121,7 @@ describe('the sidebar\'s OpenRig menu', () => {
   it('lists four sections, then « Réglages OpenRig » at the bottom, just above « Lancer un rig… »', () => {
     const m = rail(); m.f.state('local', state());
     const names = within(screen.getByRole('navigation', { name: 'Sections d’OpenRig' })).getAllByRole('button').map(b => b.textContent!.replace(/\d+$/, ''));
-    expect(names).toEqual(['Missions', 'Topologie', 'Rôles', 'Infrastructure']);
+    expect(names).toEqual(['Missions', 'Topologie', 'Spécifications', 'Infrastructure']);
     const settings = screen.getByRole('button', { name: 'Réglages OpenRig' });
     expect(screen.getByRole('navigation', { name: 'Sections d’OpenRig' }).compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(settings.nextElementSibling).toBe(screen.getByRole('button', { name: 'Lancer un rig…' }));

@@ -71,7 +71,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Tests skipped on Windows, at most: raised only on purpose, with the reason in the skipped test's name.
-      MAX_WINDOWS_SKIPS: 400
+      MAX_WINDOWS_SKIPS: 610
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4

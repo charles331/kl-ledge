@@ -60,6 +60,8 @@ import { createGate, type GateService } from './openrigGate.js';
 import { knownRequest } from './openrigProofs.js';
 import { sentByAnswer } from './openrigSent.js';
 import { createInfra, type InfraService } from './openrigInfra.js';
+import { createSpecs, specErrorCode, type OpenRigSpecs } from './openrigSpecs.js';
+import type { OpenRigUpdatesFor } from './openrigUpdates.js';
 import { createSeats, type SeatsService } from './openrigSeats.js';
 import { createMap, type MapService } from './openrigMap.js';
 import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
@@ -218,6 +220,8 @@ export interface ServerHandle {
   port: number; close(): Promise<void>; broadcast(msg: ServerMessage): void;
   /** Remembers a session's terminal preview and broadcasts it; a client that connects later gets it after the snapshot. */
   preview(id: string, lines: string[]): void;
+  /** Ledge is at work on OpenRig's version (#164): its own update waits. */
+  openrigUpdating(): boolean;
   /** The OMP processes this daemon owns. */
   omp: OmpHost;
   /** Closes a session cleanly (its exit command, a kill as a last resort); rejects with a Refusal. */
@@ -257,6 +261,8 @@ const REPORTS_OPEN_MAX = 5;
 
 export async function startServer(opts: { store: Store; /** What `daemon.stop` does (startDaemon: stop, then exit when run by the CLI). */ onStop?: () => void; /** The daemon's platform (tests): `daemon.stop` is for Windows only. */ platform?: NodeJS.Platform; /** Tests: the agents' finder and installer (native Windows). */ agents?: { status(): Promise<AgentStatus[]>; install(tool: InstallableTool): Promise<Installed>; installing(): InstallableTool | null }; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
   /** « OpenRig › Infrastructure » (#164): what keeps OpenRig running here and the end of its log; tests give their own. */ infra?: InfraService;
+  /** « OpenRig › Spécifications » (#164): every team spec by its file; tests give their own. */ specs?: OpenRigSpecs;
+  /** OpenRig's update and backups (#164): the daemon's own, recovered at start; tests give one or none. */ openrigUpdates?: OpenRigUpdatesFor;
   /** The gestures on one agent's seat (#164); tests give their own. */ seats?: SeatsService;
   /** The map of the teams (#164); tests give their own. */ map?: MapService;
   /** #162: the Missions board, the person's requests and gestures, and its notices; the timer reads the board this often once a front
@@ -298,7 +304,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   let routines: Routines | undefined;
   const omp = opts.omp ?? createOmpHost({ store, env: agentEnv, dir: join(paths().dir, 'omp'), now, attachments });
   // OpenRig on this machine (docs/mockups/ledge-openrig.html): `rig` runs with the login shell's PATH, as an agent would.
-  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv, platform });
+  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv, platform, resolveSpec: id => specs.resolve(id) });
   /**
    * A session whose hooks come from an OpenRig seat (`dev-build@starter`) is that seat: its rig at once, its role (`dev.build`)
    * once OpenRig's listing names it. Read only when the seat is new to the session or its role is still unknown.
@@ -478,6 +484,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   // the API's calls go there too. A stop may take longer than a read.
   const seats = opts.seats ?? createSeats({ state: () => openrig.state(), run: execRun(async () => ({ ...await asLedge(), OPENRIG_HOST_SELECTED: 'local' }), platform), http: fetchHttpIn(60_000), exclusive: async work => await openrig.exclusive?.(work) ?? null });
   const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, platform, ...(opts.home ? { home: opts.home } : {}) });
+  const specs: OpenRigSpecs = opts.specs ?? createSpecs({ platform, run: execRun(agentEnv, platform), projects: () => projects.projects, settingsFile: join(openrigDir, 'specs.json'), exclusive: work => (openrig.exclusive ? openrig.exclusive(work) : work()), ...(opts.home ? { home: opts.home } : {}) });
+  const updates = opts.openrigUpdates?.({ openrig, env: agentEnv, platform, ledgeUpdating: () => opts.updater?.running() ?? false });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
   let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
@@ -1047,7 +1055,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1955,7 +1963,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return;
       }
       case 'openrig.seats': {
-        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true });
+        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true, ...(msg.remove ? { remove: msg.remove } : {}), ...(msg.add ? { add: msg.add } : {}), ...(msg.fallback !== undefined ? { fallback: msg.fallback } : {}) });
         reply({ type: 'openrig.reseated', requestId: msg.requestId, ...done });
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });
         return;
@@ -2032,6 +2040,14 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       // « OpenRig › Infrastructure » (#164), to the asker only. A failure is not detailed: it may name a path.
       case 'openrig.infra': return reply({ type: 'openrig.infraState', requestId: msg.requestId, ...await infra.read().then(read => ({ infra: read }), () => ({ error: 'failed' })) });
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
+      // « OpenRig › Spécifications » (#164), likewise. An id that is not in the current list is refused.
+      case 'openrig.specList': return reply({ type: 'openrig.specListed', requestId: msg.requestId, ...await specs.list().then(list => ({ list }), () => ({ error: 'failed' })) });
+      case 'openrig.specDetail': return reply({ type: 'openrig.specDetailed', requestId: msg.requestId, ...await specs.detail(msg.id).then(detail => (detail ? { detail } : { error: 'unknown_spec' }), () => ({ error: 'failed' })) });
+      case 'openrig.specValidate': return reply({ type: 'openrig.specValidated', requestId: msg.requestId, ...await specs.validate(msg.id).then(check => (check ? { check } : { error: 'unknown_spec' }), e => ({ error: specErrorCode(e) })) });
+      case 'openrig.specDuplicate': return reply({ type: 'openrig.specDuplicated', requestId: msg.requestId, ...await specs.duplicate(msg.id, msg.name).catch(() => ({ ok: false, error: 'failed' })) });
+      case 'openrig.specRemove': return reply({ type: 'openrig.specRemoved', requestId: msg.requestId, ...await specs.remove(msg.id).catch(() => ({ ok: false, error: 'failed' })) });
+      case 'openrig.specSearch': return reply({ type: 'openrig.specSearched', requestId: msg.requestId, ...await specs.setSearch(msg.on).then(() => ({ ok: true, searchRepos: msg.on }), () => ({ ok: false, error: 'failed' })) });
+      case 'openrig.update': return reply({ type: 'openrig.updateState', requestId: msg.requestId, ...(updates ? await updates.answer(msg.ask) : { error: 'failed' }) });
       // The gestures on one agent's seat (#164), to the asker only: an answer may carry a terminal's screen.
       case 'openrig.seatAsk': return reply({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer: await seats.ask(msg.seat, msg.ask) });
       // The map of the teams (#164), to the asker only. A task's card comes from the board, read from the first live map on.
@@ -2835,6 +2851,19 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     unsubscribePush = () => { unsubscribeDecided(); unsubscribeApply(); };
   }
 
+  // OpenRig's update (#164): each change to the local fronts, never to a phone. What a dead Ledge left is finished without waiting for it.
+  // OpenRig's own state is told again, phones included, when a run ends and when OpenRig is free again (its rigs are then back).
+  let updatePhase: string | undefined, updateBusy = true;
+  updates?.onChange(view => {
+    infra.forget();
+    for (const c of localClients) send(c, { type: 'openrig.updateChanged', view });
+    const phase = view.run?.phase, busy = updates.running(), atWork = phase === 'running' || phase === 'returning';
+    const over = (updatePhase !== undefined && phase !== updatePhase && !atWork) || (updateBusy && !busy);
+    updatePhase = phase; updateBusy = busy;
+    if (over) void openrig.state(true).then(state => broadcast({ type: 'openrig.state', state })).catch(e => log(`openrig: state not read: ${(e as Error).message}`));
+  });
+  void updates?.recover().catch(e => log(`openrig: update not recovered: ${(e as Error).message}`));
+
   if (opts.followRigs) {
     // OpenRig's asks are followed from the start where it is installed: the island's notices and the urgent asks' push need them
     // (#40, D11). The first list read is their baseline.
@@ -2896,6 +2925,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     port,
     broadcast,
     preview,
+    openrigUpdating: () => updates?.running() ?? false,
     omp,
     sweepAttachments,
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
@@ -2903,6 +2933,6 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     boardSeen: id => boardSeen.get(id),
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
     modeBusy: (id: string) => modeSwitching.has(id),
-    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { updates?.close(); clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

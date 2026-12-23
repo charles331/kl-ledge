@@ -6,6 +6,7 @@ import { Store } from './store.js';
 import { History } from './history.js';
 import { AttachmentStore } from './attachments.js';
 import { startServer } from './server.js';
+import type { OpenRigUpdatesFor } from './openrigUpdates.js';
 import { startPoller } from './poller.js';
 import { isPaneAddress, paneTmux, realTmux, routedTmux, type Tmux } from '../tmux.js';
 import { pickTmux, usesPaneHost } from '../panes/pick.js';
@@ -65,7 +66,7 @@ export async function settleTerminals(tmux: Pick<Tmux, 'killSession' | 'unsetWin
   }
 }
 
-export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket?: string; /** `daemon.stop` ends the process too (the CLI's daemon). */ exitOnStop?: boolean; /** Tests: the platform `daemon.stop` checks. */ platform?: NodeJS.Platform } = {}): Promise<{ stop(): Promise<void>; port: number }> {
+export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket?: string; /** `daemon.stop` ends the process too (the CLI's daemon). */ exitOnStop?: boolean; /** Tests: the platform `daemon.stop` checks. */ platform?: NodeJS.Platform; /** OpenRig's update (#164), the CLI's daemon's: it asks npm's registry at start. Tests give a fake or none. */ openrigUpdates?: OpenRigUpdatesFor } = {}): Promise<{ stop(): Promise<void>; port: number }> {
   await ensureLedgeDir();
   const store = new Store();
   const loaded = await store.load();
@@ -101,8 +102,8 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     store.apply(s.id, { name: 'SessionEnd', at, source: 'daemon', exitCode: null });
   }
   const daemon = await daemonInfo();
-  let ompLive = () => 0;
-  const updater = createDaemonUpdater(realUpdaterDeps({ info: daemon, save: () => store.save(), ownedLive: () => ompLive() }));
+  let ompLive = () => 0, openrigUpdating = () => false;
+  const updater = createDaemonUpdater(realUpdaterDeps({ info: daemon, save: () => store.save(), ownedLive: () => ompLive(), openrigUpdating: () => openrigUpdating() }));
   // One store for the thread's image refs and the server's attachment requests.
   const attachments = new AttachmentStore(paths().attachments);
   await attachments.load().catch(e => log(`attachments not loaded: ${(e as Error).message}`));
@@ -137,10 +138,11 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   };
   const forge = createForgeService({ store, env: forgeEnv });
   let onStop = () => {};
-  const server = await startServer({ onStop: () => onStop(), ...(opts.platform ? { platform: opts.platform } : {}), store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true, remote });
+  const server = await startServer({ onStop: () => onStop(), ...(opts.platform ? { platform: opts.platform } : {}), store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true, remote, ...(opts.openrigUpdates ? { openrigUpdates: opts.openrigUpdates } : {}) });
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();
+  openrigUpdating = server.openrigUpdating;
   const poller = startPoller({ store, tmux, broadcastPreview: server.preview, labelExited: server.labelExited, hookEdits: server.hookEdits, modeBusy: server.modeBusy });
   await writeFile(paths().pid, String(process.pid));
   log(`daemon started on ${server.port} with ${store.all().length} sessions`);

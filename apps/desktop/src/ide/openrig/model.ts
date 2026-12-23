@@ -7,10 +7,10 @@ import { seatLine, type SeatLine } from '../rigs/model';
 /** The OpenRig page (docs/mockups/ledge-ide-rigs.html `orPageB`) as pure functions: the rail's numbers, and the tiles « Missions » draws for a
  *  daemon without the board. */
 
-/** The menu's numbers: Missions counts the board's « À toi » cards (#162), Rôles the roles; a number not known yet (no board, roles
- *  unread) is left out. Topologie and Infrastructure have none (mockup). */
-export function navCounts(roles: number | null, mine: number | null = null): Partial<Record<OpenRigSection, number>> {
-  return { ...(mine !== null ? { missions: mine } : {}), ...(roles !== null ? { roles } : {}) };
+/** The menu's numbers: Missions counts the board's « À toi » cards (#162), left out while no board was read. The other sections have none
+ *  (mockup). */
+export function navCounts(mine: number | null = null): Partial<Record<OpenRigSection, number>> {
+  return mine !== null ? { missions: mine } : {};
 }
 
 export interface Tiles {

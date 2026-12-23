@@ -1,12 +1,13 @@
 import type { BoardView } from '@ledge/fleet/openrigBoard';
-import { daemonDown, type BoardCard, type OpenRigInfra, type OpenRigState } from '@ledge/protocol';
+import { daemonDown, type BoardCard, type OpenRigInfra, type OpenRigState, type OpenRigUpdateView } from '@ledge/protocol';
 import type { Messages } from '../../../i18n/messages';
 import { coordinationOf, isRunning, kernelLeft, listedRigs } from '../../../openrig/model';
+import { updateCardOf, type UpdateCard } from './updateModel';
 
 /** « OpenRig › Infrastructure » (#164, docs/mockups/ledge-openrig-screens-complete.html `infra`) as pure functions: what each card may
  *  claim, and their order. The rule of the screen: what was not read, or not whole, is never `ok`. */
 
-export type CardId = 'supervision' | 'daemon' | 'coordinator' | 'gateway' | 'tmux' | 'machines' | 'health' | 'usage';
+export type CardId = 'supervision' | 'daemon' | 'coordinator' | 'gateway' | 'tmux' | 'machines' | 'health' | 'usage' | 'updates';
 /** `quiet`: nothing to say, or not known. */
 export type Tone = 'ok' | 'warn' | 'bad' | 'quiet';
 export interface InfraInput {
@@ -18,9 +19,10 @@ export interface InfraInput {
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
   /** The reading was left by an earlier visit, and no answer has come since. */ old?: boolean;
+  /** OpenRig's update and backups; null before the first answer, absent where the machine's Ledge has none. */ update?: OpenRigUpdateView | null;
 }
 
-const CARDS: readonly CardId[] = ['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage'];
+const CARDS: readonly CardId[] = ['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage', 'updates'];
 const OFFLINE: readonly CardId[] = ['daemon', 'supervision', 'coordinator', 'machines'];
 const OUTDATED: readonly CardId[] = ['daemon', 'coordinator', 'machines'];
 
@@ -96,6 +98,13 @@ function healthTone(i: InfraInput, infra: OpenRigInfra | null): Tone {
   return health.findings.length > 0 || stuck === null || wakes === null || stalled === null ? 'quiet' : 'ok';
 }
 
+const updateOf = (i: InfraInput): UpdateCard => updateCardOf(i.update ?? null, i.state, i.since);
+function updatesTone({ kind, place, pill }: UpdateCard): Tone {
+  if (kind === 'attention') return 'bad';
+  if (kind === 'available') return place === 'first' ? 'warn' : 'quiet';
+  return kind === 'calm' && pill === 'current' ? 'ok' : 'quiet';
+}
+
 export function tonesOf(i: InfraInput): Record<CardId, Tone> {
   const { state, error } = i;
   const quiet = Object.fromEntries(CARDS.map(c => [c, 'quiet'])) as Record<CardId, Tone>;
@@ -113,20 +122,26 @@ export function tonesOf(i: InfraInput): Record<CardId, Tone> {
     gateway: stopped ? 'quiet' : gatewayTone(i.board),
     tmux: read('tmux', tmux?.state === 'degraded' ? 'warn' : tmux?.state === 'ok' && (tmux.sessions ?? 0) > 0 ? 'ok' : 'quiet'),
     health: read('health', healthTone(i, infra)),
-    usage: read('usage', infra?.usage && infra.usage.seats.length > 0 ? 'ok' : 'quiet')
+    usage: read('usage', infra?.usage && infra.usage.seats.length > 0 ? 'ok' : 'quiet'),
+    updates: i.update === undefined ? 'quiet' : updatesTone(updateOf(i))
   };
 }
 
 const RANK: Record<Tone, number> = { bad: 0, warn: 1, ok: 2, quiet: 2 };
-/** What is to settle first, then the screen's own order; a stopped OpenRig is started before anything else. */
-export function orderOf(t: Record<CardId, Tone>, stopped: boolean): CardId[] {
-  const rank = (c: CardId) => (stopped && c === 'daemon' ? -1 : RANK[t[c]]);
-  return [...CARDS].sort((a, b) => rank(a) - rank(b));
+/** What is to settle first, then the screen's own order; a stopped OpenRig is started before anything else, unless its update is what
+ *  stopped it. The updates are the last card, after Machines when OpenRig is stopped, and the first of those that are as urgent when they have something to say; `update` absent, they have no card. */
+export function orderOf(t: Record<CardId, Tone>, stopped: boolean, update?: UpdateCard): CardId[] {
+  const holds = update?.kind === 'running' || update?.kind === 'attention';
+  const rank = (c: CardId) => (holds && c === 'updates' ? -2 : stopped && c === 'daemon' ? -1 : RANK[t[c]]);
+  const others: CardId[] = CARDS.filter(c => c !== 'updates');
+  if (update) others.splice(update.place === 'first' ? 0 : stopped ? others.indexOf('machines') + 1 : others.length, 0, 'updates');
+  return others.sort((a, b) => rank(a) - rank(b));
 }
 
 /** The cards on screen: offline, those whose last reading still helps; with an older Ledge, those it can fill. */
 export const cardsOf = (i: InfraInput): readonly CardId[] =>
-  i.error === 'offline' ? OFFLINE : i.error === 'outdated' ? OUTDATED : orderOf(tonesOf(i), isStopped(i));
+  i.error === 'offline' ? OFFLINE : i.error === 'outdated' ? OUTDATED
+    : orderOf(tonesOf(i), isStopped(i), i.update === undefined ? undefined : updateOf(i));
 
 /** « N points à régler », among the cards on screen: a stopped OpenRig and the health remarks have their own words. */
 export function pointsOf(i: InfraInput): number {
@@ -134,12 +149,13 @@ export function pointsOf(i: InfraInput): number {
   return cardsOf(i).filter(c => c !== 'health' && c !== 'daemon' && (tones[c] === 'bad' || tones[c] === 'warn')).length;
 }
 
-/** The menu's dot, for a card the screen draws: red when OpenRig or its seats depend on Ledge, hollow when stopped (not while it starts), amber for the gateway or a health remark. */
+/** The menu's dot, for a card the screen draws: red when OpenRig or its seats depend on Ledge or its update waits for the person, hollow
+ *  when stopped (not while it starts), amber for the gateway, a health remark or a new version. */
 export function dotOf(i: InfraInput): 'off' | 'bad' | 'warn' | null {
   const tones = tonesOf(i), drawn = cardsOf(i);
-  if (tones.supervision === 'bad') return 'bad';
+  if (tones.supervision === 'bad' || (drawn.includes('updates') && tones.updates === 'bad')) return 'bad';
   if (i.error !== 'offline' && isStopped(i) && !i.starting) return 'off';
-  return (['gateway', 'health'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
+  return (['gateway', 'health', 'updates'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
 }
 
 export type ReportCopy = Messages['ide']['openrigPage']['infra']['report']['lines'] & { /** A moment as the screen writes it. */ when(iso: string): string };

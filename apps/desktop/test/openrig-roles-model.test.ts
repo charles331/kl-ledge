@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appliesOf, formatSize, groupRoles, isMissing, lineDiff, pieceTitle, pieces, profileOf, provOf, roleDocs, rolesBySeat, seatOf } from '../src/openrig/roles/model';
+import { appliesOf, formatSize, groupRoles, isMissing, lineDiff, pieceTitle, pieces, profileOf, provOf, roleDocs, seatOf } from '../src/openrig/roles/model';
 import { initialNav, navReducer } from '../src/nav/state';
 import { DEVELOPER, ROLES } from './openrig-roles-fixture';
 
@@ -15,9 +15,7 @@ describe('the Roles view model', () => {
     expect(groupRoles(ROLES, 'all', 'by effect').builtin.map(r => r.name)).toEqual(['qa']);
     expect(groupRoles(ROLES, 'all', 'role.md').mine.map(r => r.name)).toEqual(['ledge-developer']);
   });
-  it('maps each seat to its role, and a provenance to its badge', () => {
-    expect(rolesBySeat(ROLES).get('ledge-dev/dev.front')?.name).toBe('ledge-developer');
-    expect(rolesBySeat(ROLES).get('ledge-dev/pilot.lead')?.name).toBe('ledge-lead');
+  it('maps a provenance to its badge', () => {
     expect([provOf({ kind: 'here' }), provOf({ kind: 'inherited', from: 'import' }), provOf({ kind: 'absent' }), provOf({ kind: 'unknown', why: 'unreadable' })]).toEqual(['here', 'inh', 'abs', 'unk']);
   });
   it('the Role tab: role.md alone from the spec, then the seat’s own file from that seat', () => {
@@ -49,17 +47,17 @@ describe('the Roles view model', () => {
     expect([appliesOf(['fresh_start', 'restore']), appliesOf(['fresh_start']), appliesOf(['restore']), appliesOf([])]).toEqual(['both', 'fresh', 'restore', null]);
     expect(lineDiff('a\nb\nc', 'a\nx\nc')).toEqual([{ op: ' ', text: 'a' }, { op: '-', text: 'b' }, { op: '+', text: 'x' }, { op: ' ', text: 'c' }]);
   });
-  it('navigation: the Roles section, a role seen from a seat, another machine back to its list', () => {
+  it('navigation: the Spécifications section, a role seen from a seat, another machine back to its list', () => {
     let s = initialNav({ helpers: false, paused: false } as never);
-    s = navReducer(s, { type: 'openrig', section: 'roles' });
-    expect(s.place).toMatchObject({ kind: 'openrig', section: 'roles' });
+    s = navReducer(s, { type: 'openrig', section: 'specs' });
+    expect(s.place).toMatchObject({ kind: 'openrig', section: 'specs' });
     s = navReducer(s, { type: 'openrig', role: 'u1', seat: 'ledge-dev/dev.front' });
-    expect(s.place).toMatchObject({ kind: 'openrig', section: 'roles', role: 'u1', seat: 'ledge-dev/dev.front' });
+    expect(s.place).toMatchObject({ kind: 'openrig', section: 'specs', role: 'u1', seat: 'ledge-dev/dev.front' });
     // Picking « selon la spec » drops the seat; the role stays.
-    s = navReducer(s, { type: 'openrig', section: 'roles', role: 'u1' });
+    s = navReducer(s, { type: 'openrig', section: 'specs', role: 'u1' });
     expect(s.place).not.toHaveProperty('seat');
     s = navReducer(s, { type: 'openrig', machine: 'ec2' });
-    expect(s.place).toMatchObject({ kind: 'openrig', machine: 'ec2', section: 'roles' });
+    expect(s.place).toMatchObject({ kind: 'openrig', machine: 'ec2', section: 'specs' });
     expect(s.place).not.toHaveProperty('role');
     s = navReducer(s, { type: 'openrig', section: 'topology' });
     // The IDE's OpenRig page needs « rigs » kept apart from its default « overview »; the old page draws its rigs for anything but « roles ».

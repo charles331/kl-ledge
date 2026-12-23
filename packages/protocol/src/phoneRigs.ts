@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  GoalSchema, OpenRigStateSchema, RigRoleSchema, RigRoutingEntrySchema, RigSchema, RigSeatPermissionSchema, type OpenRigAction
+  GoalSchema, OpenRigActionSchema, OpenRigStateSchema, RigRoleSchema, RigRoutingEntrySchema, RigSchema, RigSeatPermissionSchema, type OpenRigAction
 } from './openrig.js';
 import { RigRowSchema } from './rigMessages.js';
 
@@ -26,7 +26,7 @@ export const PHONE_RIG_SUMMARY_MAX = 200;
 export const PHONE_GOALS_MAX = 50;
 
 /** A rig as the phone gets it: no spec file path. */
-export const PhoneRigSchema = RigSchema.omit({ specPath: true }).extend({ nodes: RigSchema.shape.nodes.max(PHONE_RIG_SEATS_MAX) });
+export const PhoneRigSchema = RigSchema.omit({ specPath: true, origin: true, chosen: true }).extend({ nodes: RigSchema.shape.nodes.max(PHONE_RIG_SEATS_MAX) });
 /** OpenRig on this PC as the phone gets it: the daemon's state, port and start, never its message (it may hold a path). */
 export const PhoneOpenRigStateSchema = OpenRigStateSchema.extend({
   daemon: OpenRigStateSchema.shape.daemon.omit({ message: true, pid: true }),
@@ -43,6 +43,17 @@ export const PhoneGoalSchema = GoalSchema;
 
 /** Seat counts per role (`pod.member` -> 0..9), as `openrig.seats` takes them. */
 export const RigSeatCountsSchema = z.record(RigRoleSchema, z.number().int().min(0).max(9));
+
+/** Which OpenRig actions a phone may ask for. Every kind is named, so that a new one is a choice made here, never a phone's by default. */
+const PHONE_RIG_ACTIONS = {
+  'daemon.start': true, 'daemon.stop': true, 'daemon.restart': true, 'kernel.start': true, 'kernel.stop': true, 'kernel.restart': true,
+  'coordinator.enable': true, 'coordinator.disable': true, 'coordinator.start': true, 'coordinator.stop': true, 'coordinator.restart': true,
+  'rig.start': true, 'rig.snapshot': true, 'rig.stop': true, 'rig.restart': true, 'rig.permissions': true, 'rig.policy': true, 'seat.set': true,
+  'rig.resumeTeam': false
+} as const satisfies Record<OpenRigAction['kind'], boolean>;
+type PhoneRigKind = { [K in OpenRigAction['kind']]: (typeof PHONE_RIG_ACTIONS)[K] extends true ? K : never }[OpenRigAction['kind']];
+export type PhoneRigAction = Extract<OpenRigAction, { kind: PhoneRigKind }>;
+export const PhoneRigActionSchema = OpenRigActionSchema.refine((a): a is PhoneRigAction => PHONE_RIG_ACTIONS[a.kind], 'not a phone\'s action');
 
 /**
  * Whether an action needs the device's passkey on the phone: what stops something (a rig, the kernel, the daemon, a restart, which stops

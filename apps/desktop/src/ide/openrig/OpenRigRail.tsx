@@ -1,6 +1,6 @@
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
-import { useOpenRig, useOpenRigActivity, useOpenRigRoles } from '@ledge/fleet/openrig';
+import { useOpenRig, useOpenRigActivity } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/protocol';
@@ -13,8 +13,9 @@ import { rigErrorText } from '../rig/errors';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
 import { powerOf } from '../rigs/model';
 import { POWER_GLYPH } from './glyphs';
-import { MENU_POLL_MS, useInfraInput, useReadAgain } from './infra/input';
+import { MENU_POLL_MS, useInfraInput, useReadAgain, useUpdateRead } from './infra/input';
 import { dotOf } from './infra/model';
+import { holdsOpenRig } from './infra/updateModel';
 import { navCounts } from './model';
 import { DAEMON, isAbout, prefAction, prefsMachines, useDaemonPrefs } from './prefs';
 import '../../styles/ide-openrig.css';
@@ -50,7 +51,6 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const label = shown?.label ?? machine;
   const ready = shown?.ready === true;
   const view = useOpenRig(client, ready ? machine : null, SIDEBAR_POLL_MS);
-  const roles = useOpenRigRoles(client, ready ? machine : null);
   const [prefs] = useDaemonPrefs(machine);
   const state = view.state;
   const installed = state?.installed === true;
@@ -61,8 +61,9 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const asking = ready && canRead && state?.installed !== false ? machine : null;
   const infra = useOpenRigInfra(client, asking, MENU_POLL_MS);
   useReadAgain({ client, machine, state, asks: asking !== null, reload: infra.reload });
-  const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' } });
-  const dot = state?.installed === false ? null : dotOf(input);
+  const { update } = useUpdateRead({ client, machine, shown, refresh: view.refresh, reload: infra.reload });
+  const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' }, update });
+  const dot = input.state?.installed === false ? null : dotOf(input);
 
   // The daemon's confirmation lives while the daemon still runs, as it did in the window's rail; the rigs' are
   // Topologie's own.
@@ -78,10 +79,9 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   // Also the one asked from the Infrastructure screen.
   const { running } = useOpenRigActivity(client, machine);
-  const pending = [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
+  const pending = holdsOpenRig(update?.view) || [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
-  const counts = useMemo(() => navCounts(roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
-    [roles.status, roles.error, roles.roles, mine]);
+  const counts = useMemo(() => navCounts(mine), [mine]);
 
   const d: OpenRigDone | null = view.last;
   const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, DAEMON) ? rigErrorText(t, d.error ?? '') : null;

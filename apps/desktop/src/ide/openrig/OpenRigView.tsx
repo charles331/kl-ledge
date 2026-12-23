@@ -2,13 +2,12 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
-import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, ServerMessage, Session } from '@ledge/protocol';
+import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, Projects, ServerMessage, Session } from '@ledge/protocol';
 import { useI18n } from '../../i18n/lang';
-import { type NavAction, type OpenRigSection } from '../../nav/state';
-import { OPENRIG_INSTALL_URL } from '../../openrig/OpenRigPage';
+import { type NavAction, type OpenRigSection, type TeamRef } from '../../nav/state';
+import { OPENRIG_INSTALL_URL } from '../../openrig/install';
 import { coordinatorOffered, isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
-import { RolesView } from '../../openrig/roles/RolesView';
 import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
 import { openUrl } from '../../tauri/bridge';
 import type { Tab } from '../../workspace/model';
@@ -17,14 +16,17 @@ import { useDaemonPrefs } from './prefs';
 import { Infrastructure } from './infra/Infrastructure';
 import { Board } from './missions/Board';
 import { Overview } from './sections/Overview';
+import { useSpecActions } from './specs/actions';
+import { SpecsView } from './specs/SpecsView';
 import { Topology } from './topology/Topology';
 import '../../styles/ide-openrig.css';
 
 /** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): the section's body at full width; its menu is the sidebar's
  *  OpenRig view (#194, OpenRigRail). */
 export interface OpenRigViewProps {
-  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined;
-  sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
+  client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined; /** Missions: the card to open. */ card?: string | undefined; /** Spécifications: the team whose spec to show. */ team?: TeamRef | undefined;
+  sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[]; projects: Projects | null;
+  /** A toast; `settings`: with the button that opens the editor's setting. */ notify(text: string, settings?: boolean): void;
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
   /** Sends an answer to the machine that holds the ask (the app's « À toi » answers, with their wait); a direct send when absent. */
   answer?(machineId: string, qitemId: string, answer: HumanAnswer): Promise<OpenRigAnswered>;
@@ -45,7 +47,7 @@ const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string,
   client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
 });
 
-export function OpenRigView({ client, machines, machine, section, role, seat, card, sessions, asks, output, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
+export function OpenRigView({ client, machines, machine, section, role, seat, card, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -58,6 +60,10 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
   const view = useOpenRig(client, ready ? machine : null, SIDEBAR_POLL_MS);
   const roles = useOpenRigRoles(client, ready ? machine : null);
   const [prefs] = useDaemonPrefs(machine);
+  // What was changed from Spécifications is read again there (`show`); its windows stay whatever the section becomes.
+  const [show, setShow] = useState<{ id?: string; n: number }>({ n: 0 });
+  const specs = useSpecActions({ client, machines, machine, view, sessions, projects, notify, onTab, onSession: id => dispatch({ type: 'open', id }),
+    onChanged: id => setShow(s => ({ n: s.n + 1, ...(id !== undefined ? { id } : {}) })) });
   const state = view.state;
   const error = view.error ?? (shown && !shown.ready ? 'offline' : undefined);
   const installed = state?.installed === true;
@@ -82,7 +88,6 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
       <button type="button" onClick={() => openUrl(OPENRIG_INSTALL_URL)}>{o.howToInstall}</button>
     </section>
   );
-  // The roles have their own read, and say themselves why they cannot show (stopped, not installed…) once the machine answers.
   const note = (text: string): ReactNode => <p className="ide-orp-note" role="status">{text}</p>;
   const missions = section === 'missions' && boardable;
   // An older daemon's Missions section is the former Overview's tiles.
@@ -97,7 +102,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
     : !state ? note(o.loading)
     : !installed ? absent : null;
   const title = p.sections[section];
-  // A role picked in the Roles section stays on this tab's machine: an `openrig` action without one would land on the local machine's tab.
+  // What the roles of an older Ledge send to stays on this tab's machine: an `openrig` action without one would land on the local machine's tab.
   const onMachine = (a: NavAction) => dispatch(a.type === 'openrig' && a.machine === undefined ? { ...a, machine } : a);
 
   const content = (): ReactNode => {
@@ -106,7 +111,6 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
       const send = answer ?? answerVia(client);
       return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} card={card} dispatch={dispatch} />;
     }
-    if (section === 'roles') return <div className="or-page ide-orp-roles"><RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(role !== undefined ? { roleId: role } : {})} {...(seat !== undefined ? { seat } : {})} dispatch={onMachine} /></div>;
     if (!state) return null;
     return <Overview state={state} machine={machine} label={label} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />;
   };
@@ -115,9 +119,12 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
     <div className="ide-orp" role="region" aria-label={p.rail(label)}>
       {boardable && shown && <BoardFeed key={machine} client={client} machine={machine} onBoard={b => setBoard({ machine, b })} />}
       <div className="ide-orp-main">
-        {/* Topologie and Infrastructure (#164) have their own header, and draw every state of the machine themselves. */}
+        {/* Topologie, Spécifications and Infrastructure (#164) have their own header, and draw every state of the machine themselves. */}
         {section === 'infrastructure'
           ? <Infrastructure client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />
+          : section === 'specs'
+          ? <SpecsView client={client} machines={machines} machine={machine} view={view} prefs={prefs} sessions={sessions} roles={roles} {...(role !== undefined ? { link: { role, ...(seat !== undefined ? { seat } : {}) } } : {})} {...(team !== undefined ? { team } : {})}
+              onLinked={() => dispatch({ type: 'openrig', machine, section: 'specs', role: null })} dispatch={onMachine} slots={specs.slots} show={show} />
           : section === 'topology'
           ? <Topology client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} dispatch={dispatch} onTab={onTab} onLaunch={onLaunch} />
           : <>
@@ -125,6 +132,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
             {unavailable ?? <section className={`ide-orp-body s-${tiles ? 'overview' : section}`} role="region" aria-label={title}>{content()}</section>}
           </>}
       </div>
+      {specs.dialog}
     </div>
   );
 }

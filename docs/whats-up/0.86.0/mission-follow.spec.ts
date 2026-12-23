@@ -5,9 +5,9 @@ import { walk as steps, WALK, type WalkStep } from './openrig-fixtures';
 import { installCursor, Pointer } from './zz-rec';
 import { FRAME, restPoint, shoot } from './zz-frame';
 
-// « What's up ? » 0.85.0, item `mission-follow` (#217, docs/mockups/ledge-missions-answer.html). Master copy: it runs from
+// « What's up ? » 0.86.0, item `mission-follow` (#217, docs/mockups/ledge-missions-answer.html). Master copy: it runs from
 // apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
-//   V=0.85.0 ID=mission-follow E2E=apps/desktop/e2e
+//   V=0.86.0 ID=mission-follow E2E=apps/desktop/e2e
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
 //   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
@@ -33,7 +33,7 @@ const ID = 'qitem-ledge-req-csv';
 const node = (logicalId: string, seat: string) => ({ logicalId, session: seat, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 });
 const web = { id: '1', name: 'web-dev', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: '1h', snapshot: null, nodes: [node('dev.build', 'dev-build@web-dev'), node('dev.qa', 'qa@web-dev')] };
 const STATE = { installed: true, version: '0.8.1', daemon: { state: 'running', pid: 1, port: 7433 }, kernel: { state: 'ready' }, at: new Date().toISOString(), rigs: [web] };
-const DAEMON = { version: '0.85.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigTasks: true, openrigRig: true, ping: true };
+const DAEMON = { version: '0.86.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigTasks: true, openrigRig: true, ping: true };
 const seat = (name: string, command?: string): Session => session(name, { name, title: name, state: command ? 'waiting_permission' : 'working', rig: { seat: `${name}@web-dev`, name: 'web-dev' },
   ...(command ? { pending: { kind: 'permission' as const, text: command, tool: 'Bash', source: 'hook' as const, whole: true as const } } : {}) });
 

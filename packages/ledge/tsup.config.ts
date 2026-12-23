@@ -5,9 +5,9 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 
 export default defineConfig({
   // The reduce worker is its own file beside the CLI (daemon/captureReducer.ts starts `./reduceWorker.js` from the bundle);
-  // no splitting, so each stays one self-contained file.
+  // so is the one that copies OpenRig's database (daemon/openrigBackups.ts starts `./sqliteCopyWorker.js`). No splitting, so each stays one self-contained file.
   // index.js is the bin and imports nothing when it loads (see src/cli/index.ts): it loads hook.js for `ledge hook`, main.js for the rest.
-  entry: { index: 'src/cli/index.ts', main: 'src/cli/main.ts', hook: 'src/cli/hook.ts', reduceWorker: 'src/daemon/reduceWorker.ts' },
+  entry: { index: 'src/cli/index.ts', main: 'src/cli/main.ts', hook: 'src/cli/hook.ts', reduceWorker: 'src/daemon/reduceWorker.ts', sqliteCopyWorker: 'src/daemon/sqliteCopyWorker.ts' },
   splitting: false,
   format: ['esm'],
   target: 'node22',

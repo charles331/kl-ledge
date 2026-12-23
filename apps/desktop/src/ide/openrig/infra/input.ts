@@ -1,9 +1,12 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRigActivity, type OpenRigView } from '@ledge/fleet/openrig';
 import type { BoardView, OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { longestGap, type useOpenRigInfra } from '@ledge/fleet/openrigInfra';
+import { useOpenRigUpdate } from '@ledge/fleet/openrigUpdate';
 import type { OpenRigDone, OpenRigInfra, OpenRigState } from '@ledge/protocol';
+import { onWindows } from '../../../native/agents';
+import { isActive, isOpen } from './updateModel';
 import { isStopped, sawDaemon, type InfraInput } from './model';
 
 /** What the Infrastructure screen and the menu's dot judge, built the same way for both, so that the dot never says something else
@@ -111,15 +114,36 @@ export function useReadAgain({ client, machine, state, asks, reload }: {
   }, [machine, power, ended]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function useInfraInput({ client, machine, shown, view, board, read }: {
+/** The machine's update and backups; `update` is null where its Ledge has none. OpenRig's state is read again when an update has stopped it
+ *  and when it ends: the state read every minute would still say what was before. */
+export function useUpdateRead({ client, machine, shown, refresh, reload }: {
+  client: DaemonClient; machine: string; shown: MachineState | undefined; /** Reads OpenRig's state again. */ refresh(): void; /** And its infrastructure. */ reload(): void;
+}): { read: ReturnType<typeof useOpenRigUpdate>; update: ReturnType<typeof useOpenRigUpdate> | null } {
+  const has = shown?.daemon?.openrigUpdate === true && !onWindows(shown.daemon);
+  const read = useOpenRigUpdate(client, has ? machine : null);
+  const run = read.view?.run;
+  const active = isActive(run), stopped = active && run?.steps.some(s => s.id === 'stop' && s.state === 'done') === true;
+  const seen = useRef({ machine, active, stopped });
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = { machine, active, stopped };
+    if (was.machine === machine && ((was.active && !active) || (!was.stopped && stopped && was.active))) { refresh(); reload(); }
+  }, [machine, active, stopped]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { read, update: has && read.error !== 'outdated' && read.view?.refused !== 'windows' ? read : null };
+}
+
+export function useInfraInput({ client, machine, shown, view, board, read, update }: {
   client: DaemonClient; machine: string; shown: MachineState | undefined;
   view: OpenRigView; board: OpenRigBoardState | null; read: Pick<ReturnType<typeof useOpenRigInfra>, 'infra' | 'error'>;
+  /** `useUpdateRead`'s. */ update?: Pick<ReturnType<typeof useOpenRigUpdate>, 'view'> | null;
 }): InfraInput {
   const kept = useLastState(client, machine, view.state);
   const { running, ended } = useOpenRigActivity(client, machine);
   const offline = shown?.ready !== true || view.error === 'offline' || read.error === 'offline';
   const error: InfraInput['error'] = offline ? 'offline' : view.error === 'outdated' ? 'outdated' : read.error;
-  const state = offline ? (kept?.installed ? kept : null) : view.state;
+  const said = offline ? (kept?.installed ? kept : null) : view.state;
+  // An update takes the package away for a moment, or could not put it back: OpenRig is stopped then, and its card says so.
+  const state = useMemo<OpenRigState | null>(() => (said?.installed === false && isOpen(update?.view?.run) ? { ...said, installed: true, daemon: { state: 'stopped' } } : said), [said, update?.view?.run]);
   const asked = running?.kind === 'daemon.start' || running?.kind === 'daemon.restart';
   const since = state ? sinceOf(client, machine, state) : undefined;
   const stopped = isStopped({ state, infra: read.infra, since });
@@ -147,6 +171,7 @@ export function useInfraInput({ client, machine, shown, view, board, read }: {
   const waited = (restarting || settling) && !failed && board?.read !== undefined && board.read === former.current && board.read.gate.state === 'needs_restart';
   return {
     state, ...(!offline && stopped && asked ? { starting: true } : {}), ...(settling || restarting ? { settling: true } : {}), infra, ...(since ? { since } : {}),
-    board: !offline && board?.read && !board.stale && !waited ? board.read : null, ...(error ? { error } : {}), old: isOld(infra)
+    board: !offline && board?.read && !board.stale && !waited ? board.read : null, ...(error ? { error } : {}), old: isOld(infra),
+    ...(update ? { update: update.view } : {})
   };
 }

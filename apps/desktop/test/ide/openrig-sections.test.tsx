@@ -50,11 +50,11 @@ const entry = (seq: number, machineId: string, cmd: string): RigOutputEntry => (
 
 const MACHINES = [machine('local', 'locale'), machine('srv', 'legion', 'legion'), machine('old', 'vieux', 'old')];
 
-function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Session[]; output?: RigOutputEntry[]; role?: string; asks?: HumanAsk[] } = {}) {
-  const f = fake(), dispatch = vi.fn(), onTab = vi.fn(), onLaunch = vi.fn();
+function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Session[]; output?: RigOutputEntry[]; role?: string; asks?: HumanAsk[]; machines?: MachineState[] } = {}) {
+  const f = fake(), dispatch = vi.fn(), onTab = vi.fn(), onLaunch = vi.fn(), notify = vi.fn();
   const output = o.output ?? [entry(1, 'local', 'rig ps'), entry(2, 'srv', 'rig up remote'), entry(3, 'local', 'rig down synapse-review --snapshot')];
-  const props = { client: f.client, machines: MACHINES, machine: o.machine ?? 'local', section: o.section ?? 'missions', role: o.role, seat: undefined,
-    projects: null, sessions: o.sessions ?? [], asks: o.asks ?? [] as HumanAsk[], output, dispatch, onTab, onLaunch } as const;
+  const props = { client: f.client, machines: o.machines ?? MACHINES, machine: o.machine ?? 'local', section: o.section ?? 'missions', role: o.role, seat: undefined,
+    projects: null, sessions: o.sessions ?? [], asks: o.asks ?? [] as HumanAsk[], output, dispatch, onTab, onLaunch, notify } as const;
   const r = render(<LangProvider lang="fr"><OpenRigView {...props} /></LangProvider>);
   const rerender = (section: OpenRigSection) => r.rerender(<LangProvider lang="fr"><OpenRigView {...props} section={section} /></LangProvider>);
   return { f, dispatch, onTab, onLaunch, rerender };
@@ -276,17 +276,50 @@ describe('Infrastructure’s machines (R15, #164)', () => {
   });
 });
 
-describe('Rôles (R14)', () => {
-  it('Rôles shows RolesView on the shell’s one read of the roles', () => {
-    const m = mount({ section: 'roles' }); m.f.state('local', state()); m.f.roles();
-    expect(within(body('Rôles')).getByRole('listbox', { name: 'Rôles de la machine' })).toBeInTheDocument();
+describe('Spécifications (#164)', () => {
+  const withSpecs = [{ ...machine('local', 'locale'), daemon: { openrigSpecs: true, openrigRig: true } } as unknown as MachineState];
+  const TEAM = { id: 'aaaaaaaaaaaaaaaa', name: 'ledge-dev', group: 'user', path: '/home/u/.openrig/specs/ledge-dev/rig.yaml', mtime: 1 };
+  const reply = (m: ReturnType<typeof mount>, ask: 'openrig.specList' | 'openrig.specDuplicate', o: object) =>
+    m.f.emit({ requestId: (m.f.sent.filter(x => x.type === ask).at(-1) as { requestId: string }).requestId, machineId: 'local', ...o } as ServerMessage);
+  const listed = (m: ReturnType<typeof mount>, ...more: object[]) => reply(m, 'openrig.specList', { type: 'openrig.specListed', list: { specs: [TEAM, ...more], library: 'ok', searchRepos: true } });
+
+  it('shows the specs, with « + Nouvelle » and « Dupliquer… », and draws its own header', () => {
+    const m = mount({ section: 'specs', machines: withSpecs }); m.f.state('local', state()); m.f.roles(); listed(m);
+    const b = body('Spécifications');
+    expect(within(b).getByRole('navigation', { name: 'Specs' })).toHaveTextContent('ledge-dev');
+    expect(within(b).getByRole('button', { name: '+ Nouvelle' })).toBeInTheDocument();
+    expect(within(b).getByRole('button', { name: 'Dupliquer…' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Spécifications', level: 3 })).toBeNull();
     expect(m.f.sent.filter(x => x.type === 'openrig.roles')).toHaveLength(1);
   });
-  it('the page’s `role` opens that role, and a role picked in the list stays on this machine', async () => {
-    const m = mount({ section: 'roles', machine: 'srv', role: 'b2' }); m.f.state('srv', state()); m.f.roles();
+  it('a copy made from there is listed again, and opened', async () => {
+    const m = mount({ section: 'specs', machines: withSpecs }); m.f.state('local', state()); m.f.roles(); listed(m);
+    await userEvent.click(screen.getByRole('button', { name: 'Dupliquer…' }));
+    const dialog = screen.getByRole('dialog');
+    const field = within(dialog).getByRole('textbox');
+    await userEvent.clear(field); await userEvent.type(field, 'copie');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dupliquer' }));
+    const lists = m.f.sent.filter(x => x.type === 'openrig.specList').length;
+    reply(m, 'openrig.specDuplicate', { type: 'openrig.specDuplicated', ok: true, specId: 'bbbbbbbbbbbbbbbb', path: '/home/u/.openrig/specs/copie/rig.yaml' });
+    await act(async () => {});
+    expect(m.f.sent.filter(x => x.type === 'openrig.specList')).toHaveLength(lists + 1);
+    listed(m, { ...TEAM, id: 'bbbbbbbbbbbbbbbb', name: 'copie', path: '/home/u/.openrig/specs/copie/rig.yaml' });
+    expect(screen.getByRole('button', { name: /^copie/, current: true })).toBeInTheDocument();
+  });
+  it('the page’s `role` opens that role, then is forgotten, on this machine', () => {
+    const m = mount({ section: 'specs', machine: 'srv', role: 'b2' }); m.f.state('srv', state()); m.f.roles();
+    reply(m, 'openrig.specList', { type: 'openrig.specListed', machineId: 'srv', list: { specs: [TEAM], library: 'ok', searchRepos: true } });
     expect(m.f.sent.some(x => x.type === 'openrig.role' && x.roleId === 'b2' && x.machineId === 'srv')).toBe(true);
-    await userEvent.click(within(screen.getByRole('listbox', { name: 'Rôles de la machine' })).getByRole('option', { name: /ledge-lead/ }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'roles', role: 'u2' });
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'specs', role: null });
+  });
+  it('a machine whose Ledge does not know the specs keeps its roles, under what to update', async () => {
+    const m = mount({ section: 'specs', machine: 'srv' }); m.f.state('srv', state()); m.f.roles();
+    reply(m, 'openrig.specList', { type: 'openrig.specListed', machineId: 'srv', error: 'outdated' });
+    const roles = within(body('Spécifications')).getByRole('listbox', { name: 'Rôles de la machine' });
+    expect(body('Spécifications')).toHaveTextContent('pour montrer les specs. Mets-le à jour pour les voir.');
+    await userEvent.click(within(roles).getByRole('option', { name: /ledge-lead/ }));
+    expect(m.f.sent.some(x => x.type === 'openrig.role' && x.roleId === 'u2')).toBe(true);
+    expect(m.dispatch).not.toHaveBeenCalled();
   });
 });
 

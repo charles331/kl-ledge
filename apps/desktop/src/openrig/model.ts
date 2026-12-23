@@ -63,9 +63,6 @@ export function workingSeats(s: OpenRigState, action: OpenRigAction): Array<{ ri
   }
 }
 
-/** Whether an action stops something, and so asks first: a switch to or from the coordinator stops one of them. */
-export const asksFirst = (a: OpenRigAction): boolean => a.kind.endsWith('.stop') || a.kind.endsWith('.restart') || a.kind === 'coordinator.enable' || a.kind === 'coordinator.disable';
-
 /** The commands as the page shows them, `rig down starter --snapshot`. */
 export const commandsOf = (a: OpenRigAction): string[] => rigCommands(a).map(showRigCommand);
 

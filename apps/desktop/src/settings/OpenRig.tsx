@@ -1,6 +1,9 @@
-import { useId, type JSX } from 'react';
-import type { MachineState } from '@ledge/fleet';
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import type { DaemonClient, MachineState } from '@ledge/fleet';
+import { setOpenRigSpecSearch, useOpenRigSpecs } from '@ledge/fleet/openrigSpecs';
 import { useI18n } from '../i18n/lang';
+import { useUpdateRead } from '../ide/openrig/infra/input';
+import { useUpdateActs } from '../ide/openrig/infra/updates';
 import { prefsMachines, useDaemonPrefs } from '../ide/openrig/prefs';
 import { PermSegment } from '../ide/PermSegment';
 import { useRigsMachine } from '../workspace/prefs';
@@ -8,8 +11,11 @@ import { Card, Row } from './controls';
 // The permission segment's look lives with the launch modal's, scoped to each screen that draws it.
 import '../styles/ide-launch-rig.css';
 
-function Check({ label, on, disabled = false, onChange }: { label: string; on: boolean; disabled?: boolean; onChange(on: boolean): void }): JSX.Element {
-  return <label className="set-check"><input type="checkbox" checked={on} disabled={disabled} onChange={e => onChange(e.currentTarget.checked)} /><span>{label}</span></label>;
+/** `on` null: not known, neither one nor the other. */
+function Check({ label, on, disabled = false, onChange }: { label: ReactNode; on: boolean | null; disabled?: boolean; onChange(on: boolean): void }): JSX.Element {
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (box.current) box.current.indeterminate = on === null; }, [on]);
+  return <label className="set-check"><input ref={box} type="checkbox" checked={on === true} disabled={disabled} onChange={e => onChange(e.currentTarget.checked)} /><span>{label}</span></label>;
 }
 
 /** The machine whose preferences show: the sidebar's choice, else (it is on native Windows) the first that has any. */
@@ -31,9 +37,54 @@ export function OpenRigMachine({ machines }: { machines: readonly MachineState[]
   );
 }
 
+/** Whether the machine's Ledge looks for specs in the projects' folders (#164): kept by that Ledge, not by this app. */
+function RepoSpecs({ client, machine }: { client: DaemonClient; machine: string }): JSX.Element {
+  const p = useI18n().t.ide.openrigPage;
+  const { list, error, reload } = useOpenRigSpecs(client, machine);
+  const [kept, setKept] = useState<boolean | null>(null), [sending, setSending] = useState(false), [failed, setFailed] = useState(false);
+  // The last list read is the machine's word, over what was last sent.
+  useEffect(() => { setKept(list?.searchRepos ?? null); }, [list]);
+  const known = error ? null : kept;
+  const send = async (on: boolean) => {
+    setSending(true); setFailed(false);
+    const r = await setOpenRigSpecSearch(client, machine, on);
+    setSending(false);
+    if (r.ok) setKept(r.searchRepos ?? on); else { setFailed(true); reload(); }
+  };
+  return (
+    <Row label={p.repoSpecs}>
+      <div className="set-checks" role="group" aria-label={p.repoSpecs}>
+        <Check label={p.repoSearch.map((x, i) => (i % 2 ? <code key={i}>{x}</code> : x))} on={known} disabled={known === null || sending} onChange={on => { void send(on); }} />
+        {failed ? <span className="set-hint" role="alert">{p.repoUnsaved}</span> : error && <span className="set-hint" role="status">{p.repoUnread}</span>}
+      </div>
+    </Row>
+  );
+}
+
+/** Whether the machine tells of a new OpenRig (#164): its daemon's own setting, so nothing shows as changed before it is saved. */
+function NotifyRow({ client, machine, shown }: { client: DaemonClient; machine: string; shown: MachineState | undefined }): JSX.Element | null {
+  const { t } = useI18n();
+  const u = t.ide.openrigPage.infra.updates.setting;
+  const { read, update } = useUpdateRead({ client, machine, shown, refresh: nothing, reload: nothing });
+  const acts = useUpdateActs(machine, read);
+  const hint = useId();
+  if (!update) return null;
+  return (
+    <Row label={u.row}>
+      <div className="set-checks" role="group" aria-label={u.row} aria-describedby={hint}>
+        <Check label={u.notify} on={update.view?.notify ?? false} disabled={!update.view || update.error === 'offline' || acts.busy !== null || acts.unsure} onChange={on => void acts.act({ kind: 'notify', on })} />
+        <span className="set-hint" id={hint}>{u.hint}</span>
+        {acts.said && acts.said.code !== 'unsure' && <span className="set-hint" role="alert">{u.failed}</span>}
+      </div>
+    </Row>
+  );
+}
+/** Settings shows no state of OpenRig's: there is none to read again here. */
+const nothing = (): void => {};
+
 /** Settings › OpenRig (docs/mockups/ledge-openrig-screens-complete.html `#set-page`): Ledge's preferences for OpenRig's daemon, per
- *  machine (R9), each written at once. The machine chosen is the sidebar's. */
-export function OpenRigSettings({ machines }: { machines: readonly MachineState[] }): JSX.Element {
+ *  machine (R9), each written at once, and where its Ledge finds the specs. The machine chosen is the sidebar's. */
+export function OpenRigSettings({ client, machines }: { client: DaemonClient; machines: readonly MachineState[] }): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage;
   const { machine } = usePrefsMachine(machines);
@@ -61,6 +112,8 @@ export function OpenRigSettings({ machines }: { machines: readonly MachineState[
             <Check label={p.askBusy} on={prefs.askAlways} onChange={askAlways => save({ askAlways })} />
           </div>
         </Row>
+        <NotifyRow client={client} machine={machine} shown={machines.find(m => m.id === machine)} />
+        {machines.find(m => m.id === machine)?.daemon?.openrigSpecs === true && <RepoSpecs key={machine} client={client} machine={machine} />}
       </Card>
     </div>
   );

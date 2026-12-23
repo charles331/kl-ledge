@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { HumanAsk, OpenRigAction, PhoneOpenRigState, PhoneSession, RigGraph, RigGraphSeat } from '@ledge/protocol';
+import type { HumanAsk, PhoneRigAction, PhoneOpenRigState, PhoneSession, RigGraph, RigGraphSeat } from '@ledge/protocol';
 import { copy } from '../../copy';
 import { ageLabel, requestsOf } from '../../model/requests';
 import {
@@ -242,7 +242,7 @@ export function RigView({ rig, rigs, store }: { rig: string; rigs: RigsStore; st
   const confirm = !!m.device?.confirm;
   const run = lastRun(r.runs, x => runRig(x.subject) === rig);
   const busy = isRunning(run);
-  const act = (a: OpenRigAction) => { void rigs.act(a); };
+  const act = (a: PhoneRigAction) => { void rigs.act(a); };
   const reseat = (seats: Record<string, number>, delegation: 'pairs' | 'all' | undefined) => { void rigs.reseat(rig, seats, delegation ? { delegation } : {}); };
   const close = () => setSheet(null);
   const reopen = () => rigs.openRig(rig);

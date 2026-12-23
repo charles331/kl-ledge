@@ -528,3 +528,18 @@ describe('realUpdaterDeps: OMP processes the daemon owns', () => {
     expect(await live.atRisk()).toBe(true);
   });
 });
+
+describe('while OpenRig is being updated (#164)', () => {
+  it('neither an update nor a restart of Ledge begins: only the asker is told, busy', async () => {
+    let updating = true;
+    const d = deps({ openrigUpdating: () => updating }), u = createDaemonUpdater(d), all = collect(), asker = collect();
+    await u.update('0.3.0', all.send, asker.send);
+    await u.restart(all.send, asker.send);
+    expect(all.sent).toEqual([]);
+    expect(asker.sent).toEqual([{ type: 'update.failed', version: '0.3.0', reason: 'busy' }, { type: 'update.failed', version: '0.2.2', reason: 'busy' }]);
+    expect(d.calls).toEqual([]);
+    updating = false;
+    await u.restart(all.send, asker.send);
+    expect(d.calls).toContain('restart');
+  });
+});

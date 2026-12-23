@@ -1,0 +1,16 @@
+{
+  "version": "0.86.0",
+  "items": [
+    {
+      "id": "mission-follow",
+      "title": "Suis une demande du début à la fin",
+      "text": "Dans OpenRig › Missions, une demande est une seule carte, même avec plusieurs agents. Ouvre-la pour voir qui travaille, répondre à celui qui t’attend et lire le compte rendu.",
+      "video": "mission-follow.mp4",
+      "poster": "mission-follow-poster.png",
+      "en": {
+        "title": "Follow a request from start to finish",
+        "text": "In OpenRig › Missions, a request is a single card, even with several agents. Open it to see who is working, answer the one waiting for you and read the report."
+      }
+    }
+  ]
+}

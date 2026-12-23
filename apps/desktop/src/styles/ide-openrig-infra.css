@@ -92,3 +92,30 @@ fieldset.inf-gate { margin: 0; padding: 0; border: 0; }
 .inf-dlg-f { display: flex; align-items: center; gap: 7px; margin: 2px -18px 0; padding: 10px 18px 0; border-top: 1px solid var(--border); }
 .inf-dlg-f .ledge-btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; }
 .inf-dlg-fill { flex: 1; }
+
+/* The update and the backups (mockup .steps, .it.row, .dlg ul). */
+.inf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.inf-steps { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.inf-steps li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, auto); gap: 8px; }
+.inf-steps li > span:last-child:not(:nth-child(3)) { max-width: 280px; text-align: right; color: var(--muted-foreground); overflow-wrap: anywhere; }
+/* The two circles are drawn: the fonts that have them sit them at different heights. */
+.inf-steps li > .is-w, .inf-steps li > .is-r { display: flex; align-items: center; height: 19px; font-size: 0; }
+.inf-steps li > .is-w::before, .inf-steps li > .is-r::before { content: ''; flex: none; box-sizing: border-box; width: 10px; height: 10px; border: 1px solid; border-radius: 50%; }
+.inf-steps li > .is-r::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.inf-steps .is-w { color: var(--muted-foreground); }
+.inf-steps .is-d { color: var(--success); }
+.inf-steps .is-k { color: var(--destructive); }
+.inf-steps code, .inf-bullets code, .inf-cmd code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 12px/18px 'Geist Mono', monospace; overflow-wrap: anywhere; }
+.inf-cmd { display: flex; align-items: center; gap: 7px; }
+.inf-cmd code { flex: 1; min-width: 0; padding: 5px 9px; user-select: text; }
+.inf-cmd .ledge-btn, .inf-backups .ledge-btn { flex: none; height: 24px !important; padding: 0 8px !important; font-size: 12px !important; }
+/* The mockup writes these dialogs in the page's ink, and only their asides dimmed. */
+.inf-dlg.inf-upd { line-height: 19px; }
+.inf-dlg.inf-upd p:not(.inf-refused) { color: var(--foreground); }
+.inf-dlg.inf-upd p.inf-small { font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.inf-bullets { margin: 0; padding-left: 18px; list-style: disc; }
+.inf-backups { max-height: 50vh; overflow: auto; }
+.inf-backups .inf-it { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); }
+.inf-backups .danger { color: var(--danger-text) !important; }
+.inf-backups .inf-ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.inf-backups .inf-ask > span { flex: 1 1 200px; }

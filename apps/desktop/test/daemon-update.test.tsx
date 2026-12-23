@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { MachineState } from '@ledge/fleet';
+import type { OpenRigUpdateRun, ServerMessage } from '@ledge/protocol';
 import { daemonOffer, daemonTarget, useDaemonUpdates, type DaemonUpdates } from '../src/update/daemon';
 import { fakeFleet, machine } from './fleet-helpers';
 
@@ -117,5 +118,60 @@ describe('useDaemonUpdates (#48: every machine of the fleet)', () => {
       expect(b.result.current.of('local').journal.at(-1)).toEqual({ kind: 'failed', reason: 'timeout' });
       expect(b.result.current.updating.size).toBe(0);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('an automatic update refused because OpenRig is being updated (#164)', () => {
+  const at = (phase: OpenRigUpdateRun['phase'], type: 'openrig.updateChanged' | 'openrig.updateState' = 'openrig.updateChanged') =>
+    ({ type, requestId: 'r', view: { notify: true, backups: [], bytes: 0, run: { from: '0.8.1', to: '0.8.3', startedAt: 1, phase, steps: [] } } }) as unknown as ServerMessage;
+  const busy = { type: 'update.failed', version: '0.6.0', reason: 'busy' } as const;
+  const auto = () => { const fleet = fakeFleet(); return { fleet, h: renderHook(({ ms }: Props) => useDaemonUpdates(fleet, ms, '0.6.0', '0.6.0'), { initialProps: { ms: [npm('devbox', '0.5.0'), npm('local', '0.6.0')] } }) }; };
+
+  it('is sent again once that update ends, and again while the daemon is still at its last work', () => {
+    const { fleet, h } = auto();
+    act(() => fleet.emit('devbox', busy));
+    act(() => fleet.emit('devbox', at('running')));
+    act(() => fleet.emit('devbox', at('unknown')));
+    act(() => fleet.emit('local', at('done')));
+    expect(fleet.sent).toHaveLength(1);
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(2);
+    expect(fleet.sent[1]).toEqual({ machine: 'devbox', msg: { type: 'update.daemon', version: '0.6.0' } });
+    act(() => fleet.emit('devbox', busy));
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(3);
+    // Under way: a later change of OpenRig's sends nothing more.
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(3);
+    h.unmount();
+  });
+  it('the end missed while the connection was down: sent again when it is back', () => {
+    const { fleet, h } = auto();
+    act(() => fleet.emit('devbox', busy));
+    h.rerender({ ms: [npm('devbox', '0.5.0', { status: 'unreachable', ready: false }), npm('local', '0.6.0')] });
+    expect(fleet.sent).toHaveLength(1);
+    h.rerender({ ms: [npm('devbox', '0.5.0'), npm('local', '0.6.0')] });
+    expect(fleet.sent).toHaveLength(2);
+  });
+  it('« Update » pressed for the same version while it waits, and refused too: the wait stands', () => {
+    const { fleet, h } = auto();
+    act(() => fleet.emit('devbox', busy));
+    act(() => h.result.current.start('devbox'));
+    act(() => fleet.emit('devbox', busy));
+    expect(fleet.sent).toHaveLength(2);
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(3);
+  });
+  it('another refusal, or one of « Update », is not sent again', () => {
+    const { fleet } = auto();
+    act(() => fleet.emit('devbox', { type: 'update.failed', version: '0.6.0', reason: 'npm-failed' }));
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(1);
+    const hand = fakeFleet();
+    const h = renderHook(() => useDaemonUpdates(hand, [npm('devbox', '0.5.0')], '0.6.0', null));
+    act(() => h.result.current.start('devbox'));
+    act(() => hand.emit('devbox', busy));
+    act(() => hand.emit('devbox', at('done')));
+    expect(hand.sent).toHaveLength(1);
   });
 });

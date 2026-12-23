@@ -64,6 +64,7 @@ describe('launchProblem', () => {
     expect(launchProblem({ ...ok, name: 'ledge-survey' }, state, starter)).toBe('exists');
     expect(launchProblem({ ...ok, name: 'ledge-dev' }, state, starter)).toBe('exists');
     expect(launchProblem({ ...ok, name: 'bad name!' }, state, starter)).toBe('name');
+    expect(['ledge', 'kernel', 'Ledge'].map(name => launchProblem({ ...ok, name }, state, starter))).toEqual(['reserved', 'reserved', 'reserved']);
     expect(launchProblem({ ...ok, cwd: ' ' }, state, starter)).toBe('cwd');
     expect(launchProblem({ ...ok, seats: emptySeats(starter), }, state, starter)).toBe('noSeat');
   });

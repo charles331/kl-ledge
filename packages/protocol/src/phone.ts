@@ -13,8 +13,8 @@ import { PushSubscriptionSchema } from './push.js';
 import { DeviceKindSchema, DeviceNameSchema } from './mobile.js';
 import { EffortSchema, ModelChoiceSchema, ModelIdSchema, ModelRefusalSchema } from './models.js';
 import { SlashCommandSchema } from './commands.js';
-import { GoalErrorSchema, HumanAnswerErrorSchema, HumanAnswerSchema, HumanAskSchema, HumanChannelSchema, OpenRigActionSchema, RigGraphSchema, RigNameSchema, RigSnapshotSchema } from './openrig.js';
-import { PHONE_GOALS_MAX, PHONE_RIG_ROWS_MAX, PHONE_RIG_SEATS_MAX, PHONE_RIG_TEXT_MAX, PhoneGoalSchema, PhoneOpenRigStateSchema, PhoneRigErrorSchema, PhoneRigPermissionSchema, PhoneRigQueueRowSchema, PhoneRigRejectedSchema, PhoneRigRoutingSchema, RigSeatCountsSchema } from './phoneRigs.js';
+import { GoalErrorSchema, HumanAnswerErrorSchema, HumanAnswerSchema, HumanAskSchema, HumanChannelSchema, RigGraphSchema, RigNameSchema, RigSnapshotSchema } from './openrig.js';
+import { PHONE_GOALS_MAX, PHONE_RIG_ROWS_MAX, PHONE_RIG_SEATS_MAX, PHONE_RIG_TEXT_MAX, PhoneGoalSchema, PhoneOpenRigStateSchema, PhoneRigActionSchema, PhoneRigErrorSchema, PhoneRigPermissionSchema, PhoneRigQueueRowSchema, PhoneRigRejectedSchema, PhoneRigRoutingSchema, RigSeatCountsSchema } from './phoneRigs.js';
 import { QitemIdSchema, RigRowSchema } from './rigMessages.js';
 import { FolderPathSchema, ProjectColorSchema, ProjectIdSchema, ProjectNameSchema, projectNameKey, SESSION_ORDER_MAX } from './projects.js';
 import { MachineIdSchema } from './machines.js';
@@ -379,7 +379,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
     /** A `folder` challenge: the project (`project`) and the folder of this PC added to it. */ path: FolderPathSchema.optional(),
     /** A `folder` challenge for a project being created (issue #2): its name, in place of `project`. */ newProject: ProjectNameSchema.optional(),
     /** A `rigs` challenge: the action (`rigAct`) or the change of seats (`rigSeats`) it covers, exactly as it will be sent. */
-    rigAct: OpenRigActionSchema.optional(), rigSeats: z.object({ rig: RigNameSchema, seats: RigSeatCountsSchema }).strict().optional(),
+    rigAct: PhoneRigActionSchema.optional(), rigSeats: z.object({ rig: RigNameSchema, seats: RigSeatCountsSchema }).strict().optional(),
     /** A `launch` challenge: the « Nouvelle session » it covers, exactly as it will be sent. */
     launch: PhoneLaunchSchema.optional(),
     /** A `forge` challenge: the request and the action it covers, exactly as they will be sent. */
@@ -538,8 +538,8 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rigs.snapshots'), rig: RigNameSchema }).strict(),
   /** The goals given to the operator, answered by `rigs.goals`, then each change, whole, while the phone follows. */
   z.object({ type: z.literal('rigs.goals') }).strict(),
-  /** An action on OpenRig, every kind the Desktop's `openrig.act` takes. One that `rigActNeedsCheck` names carries a passkey, purpose `rigs`. */
-  z.object({ type: z.literal('rigs.act'), op: OperationIdSchema, action: OpenRigActionSchema, assertion: AssertionSchema.optional() }).strict(),
+  /** An action on OpenRig, of the kinds a phone may ask for (`PhoneRigActionSchema`). One that `rigActNeedsCheck` names carries a passkey, purpose `rigs`. */
+  z.object({ type: z.literal('rigs.act'), op: OperationIdSchema, action: PhoneRigActionSchema, assertion: AssertionSchema.optional() }).strict(),
   // ── Pull and merge requests (`daemon.forge`, docs/contracts/mobile-forge-contract.md) ──
   /** The requests of this PC's sessions and seats; subscribes the device to each change. */
   z.object({ type: z.literal('forge.state') }).strict(),

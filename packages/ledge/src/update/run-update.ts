@@ -83,6 +83,8 @@ export const npmEnv = (execPath: string, env: NodeJS.ProcessEnv): NodeJS.Process
 export interface UpdaterDeps {
   info: () => DaemonInfo;
   atRisk: () => Promise<boolean>;
+  /** Whether OpenRig is being updated or put back (#164): Ledge does that work, so it neither updates nor restarts itself meanwhile. */
+  openrigUpdating?: () => boolean;
   npm: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
   /**
    * The global `node_modules` folder npm itself reports (`npm root -g`), when it holds `version` of the package; null when
@@ -134,7 +136,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
     running: () => busy,
     /** `reply` reaches only the asking client: a busy refusal must not fail the flow other overlays are following. */
     async update(version: string, send: (m: ServerMessage) => void, reply: (m: ServerMessage) => void = send): Promise<void> {
-      if (busy) return reply({ type: 'update.failed', version, reason: 'busy' });
+      if (busy || deps.openrigUpdating?.()) return reply({ type: 'update.failed', version, reason: 'busy' });
       const info = deps.info();
       const cmd = npmCommand(deps.execPath ?? process.execPath, version);
       const shown = withNode(deps.execPath ?? process.execPath, cmd);
@@ -251,7 +253,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
     /** The restart alone, for the phone (spec 2026-10-28 mobile daemon update): the update's guards but npm, then the same restart. */
     async restart(send: (m: ServerMessage) => void, reply: (m: ServerMessage) => void = send): Promise<void> {
       const version = deps.info().version;
-      if (busy) return reply({ type: 'update.failed', version, reason: 'busy' });
+      if (busy || deps.openrigUpdating?.()) return reply({ type: 'update.failed', version, reason: 'busy' });
       if (!deps.info().systemd) return send({ type: 'update.failed', version, reason: 'no-systemd', command: RESTART_COMMAND });
       busy = true;
       try {
@@ -265,10 +267,11 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
   };
 }
 
-export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<void>; /** OMP processes the daemon itself owns: restarting it would end each of them (spec 2026-10-20 §6). */ ownedLive?: () => number }): UpdaterDeps {
+export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<void>; /** OMP processes the daemon itself owns: restarting it would end each of them (spec 2026-10-20 §6). */ ownedLive?: () => number; openrigUpdating?: () => boolean }): UpdaterDeps {
   const env = async () => npmEnv(process.execPath, overlayEnv(process.env, await userEnv()));
   return {
     info: () => opts.info,
+    ...(opts.openrigUpdating ? { openrigUpdating: opts.openrigUpdating } : {}),
     atRisk: async () => (opts.ownedLive?.() ?? 0) > 0 || await restartAtRisk(),
     npm: async cmd => {
       const r = await runFile(cmd.file, cmd.args, await env(), { timeoutMs: NPM_TIMEOUT_MS });

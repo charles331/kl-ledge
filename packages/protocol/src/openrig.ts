@@ -30,6 +30,8 @@ export type Runtime = z.infer<typeof RuntimeSchema>;
 /** The coordinator replaces the kernel as the OpenRig agent that answers Ledge (#163): the rig it lives in, its seat, its logical id, and
  *  the OpenRig config key that names the seat receiving the operator's messages. */
 export const COORDINATOR_RIG = 'ledge';
+/** Whether a team may not be launched under a name: Ledge's own rig, whose folder a composed launch would write over, or OpenRig's kernel. */
+export const isReservedRig = (name: string): boolean => [COORDINATOR_RIG, KERNEL_RIG].includes(name.toLowerCase());
 export const COORDINATOR_SEAT = 'coord-agent@ledge';
 export const COORDINATOR_ID = 'coord.agent';
 export const RECEIVER_KEY = 'agents.operator_session';
@@ -47,12 +49,19 @@ export const RigSeatSchema = z.object({
 });
 export type RigSeat = z.infer<typeof RigSeatSchema>;
 
+/** What a person can change of a spec when launching it: the models (a changed harness too), the permissions, how many seats. */
+export const RigChoiceSchema = z.enum(['model', 'access', 'seats']);
+export type RigChoice = z.infer<typeof RigChoiceSchema>;
 /** A rig of the machine. `status`: running, stopped, partial… as OpenRig says; `uptime` and `snapshot` are its own words. */
 export const RigSchema = z.object({
   id: z.string(), name: z.string(), status: z.string(), lifecycleState: z.string(),
   seats: z.number().int().min(0), running: z.number().int().min(0), attention: z.number().int().min(0),
   uptime: z.string().nullable(), snapshot: z.string().nullable(), nodes: z.array(RigSeatSchema),
-  /** The spec file of a rig Ledge launched, when it is on the machine. */ specPath: z.string().optional()
+  /** The spec file of a rig Ledge launched, when it is on the machine. */ specPath: z.string().optional(),
+  /** The spec that `specPath` was composed from, when the launch changed it (seats, models, policies…) and it is still on the machine (#164). */ origin: z.string().optional(),
+  /** With `origin`: what the person changed from it at the launch, so that a team that differs from it there is as they chose. A kind this reader does
+   *  not know is left out. */
+  chosen: z.array(RigChoiceSchema.nullable().catch(null)).transform(all => all.filter((c): c is RigChoice => c !== null)).optional()
 });
 export type Rig = z.infer<typeof RigSchema>;
 
@@ -111,6 +120,9 @@ const OpenRigActionUnion = z.discriminatedUnion('kind', [
     fresh: z.array(RigLogicalIdSchema).min(1).max(200).optional() }),
   /** Takes a snapshot of the rig now (`rig snapshot <rig>`, kind `manual`). */
   z.object({ kind: z.literal('rig.snapshot'), rig: RigNameSchema }),
+  /** « Reprendre cette équipe » (#164): brings the stopped team of that name back with its conversations, in place of a launch that would
+   *  archive it. Not a phone's (`PHONE_RIG_ACTIONS`). Its `error` may be `launch_slow`, as a launch's. */
+  z.object({ kind: z.literal('rig.resumeTeam'), rig: RigNameSchema }),
   z.object({ kind: z.literal('rig.stop'), rig: RigNameSchema, snapshot: z.boolean().optional(), force: z.boolean().optional(), delete: z.boolean().optional() }),
   z.object({ kind: z.literal('rig.restart'), rig: RigNameSchema }),
   /** A seat's settings (docs/mockups/ledge-openrig-groups.html, view 2). `runtime`: moves it now to the other harness (a successor
@@ -266,6 +278,7 @@ export function rigCommands(a: OpenRigAction, specPolicies?: Record<string, stri
     case 'coordinator.enable': case 'coordinator.disable': return [];
     case 'rig.start': return [a.snapshot ? ['restore', a.snapshot, '--rig', a.rig] : a.fresh ? ['up', a.rig, '--existing', '--fresh', ...a.fresh, '--yes', '--json'] : up(a.rig)];
     case 'rig.snapshot': return [['snapshot', a.rig]];
+    case 'rig.resumeTeam': return [up(a.rig)];
     case 'rig.stop': return [down(a.rig, a)];
     case 'rig.restart': return [down(a.rig, { snapshot: true }), up(a.rig)];
     case 'rig.permissions': return a.seats.map(seat => ['seat', 'set-permissions', seat, '--mode', a.mode, ...who, '--json']);
@@ -358,7 +371,11 @@ export const RigLaunchSchema = z.object({
   /** The rig's permission policy, in place of the spec's; `policies`: a role's, over the rig's. */
   policy: RigPolicySchema.optional(), policies: z.record(RigRoleSchema, RigPolicySchema).optional(),
   /** Accept the harnesses' first-launch warnings (`rig up --non-interruptive`), so a bypassing seat does not stop on Claude's dialog. */
-  nonInterruptive: z.boolean().optional()
+  nonInterruptive: z.boolean().optional(),
+  /** The spec's id in `openrig.specList` (#164): that very file is launched or checked, whatever other spec bears the name `spec`. Without
+   *  it, the library's first spec of that name. Sent only to a daemon that has `openrigSpecs`: an older one drops it. */
+  specId: z.string().min(1).max(100).optional(),
+  /** The `mtime` the front showed that spec with: a file with another one is refused (`spec_changed`). */ mtime: z.number().optional()
 });
 export type RigLaunch = z.infer<typeof RigLaunchSchema>;
 
@@ -372,7 +389,8 @@ export function changesSpec(l: RigLaunch): boolean {
  *  `rig` without `--name` (`o.name`: before 0.7 another name was a composed copy too). The daemon and the front both decide by this. */
 export const composes = (l: RigLaunch, spec: RigSpec, o: { name: boolean }): boolean => changesSpec(l) || l.save === true || (l.name !== spec.name && !o.name);
 
-/** The `rig` commands a launch runs (the daemon runs exactly these; a front shows them). `rigsDir`: where Ledge keeps the specs it composes;
+/** The `rig` commands a launch runs, as a front shows them before it. The daemon may write them otherwise: a spec chosen by its id goes by its file's
+ *  path, and `rig up` gets a `--timeout` where it knows one. What really ran is the answer's `commands` (`OpenRigLaunchedSchema`). `rigsDir`: where Ledge keeps the specs it composes;
  *  `name`: whether this `rig` knows `rig up --name` (0.7). A composed spec (changed, kept, or renamed on a `rig` without `--name`) launches from
  *  `<rigsDir>/<name>/rig.yaml`; `save` then adds it to the library. */
 export function launchCommands(l: RigLaunch, spec: RigSpec, o: { rigsDir: string; name: boolean }): string[][] {
@@ -385,7 +403,10 @@ export function launchCommands(l: RigLaunch, spec: RigSpec, o: { rigsDir: string
 }
 export const OpenRigLaunchSchema = z.object({ type: z.literal('openrig.launch'), requestId: z.string().min(1).max(100), launch: RigLaunchSchema, machineId: z.string().optional() });
 /** A launch (or its check) ended. `yaml`: the spec launched (composed or the library's); `seats`: how many; `output`: what `rig` printed
- *  (the plan, for a check); `commands`: what was run; `error`: why it failed. */
+ *  (the plan, for a check); `commands`: what was run; `error`: why it failed: `busy`, `cwd_missing`, `spec_not_found`, `not_installed`,
+ *  `daemon_stopped`, `reserved_name` (`isReservedRig`), or (#164) `rig_exists_running` / `rig_exists_stopped` (a team has that name: nothing was launched), `spec_changed` (the file
+ *  is not what was shown or checked), `launch_slow` (longer than its limit and maybe still going on: look at the team, it did not
+ *  fail), else what `rig` said. */
 export const OpenRigLaunchedSchema = z.object({
   type: z.literal('openrig.launched'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), plan: z.boolean(),
   commands: z.array(z.string()), yaml: z.string().optional(), seats: z.number().int().optional(), output: z.string().optional(), error: z.string().optional(),
@@ -434,15 +455,23 @@ export const OpenRigSeatsSchema = z.object({
   /** Refuse, before anything runs, a change whose plan (computed on the rig as read then) removes a seat: `remove_unconfirmed`. The phone
    *  sends it when it has no passkey for the change, so the check holds on the plan actually run, not on an earlier read. */
   noRemove: z.literal(true).optional(),
+  /** The very seats the person was shown leaving and coming (`pod.member`), an empty list for none (#164): refused as `changed`, before
+   *  anything runs, when the plan, computed on the rig as read then, holds others. An older daemon ignores both; one that has
+   *  `openrigSpecs` never does. */
+  remove: z.array(z.string().min(1).max(201)).max(200).optional(), add: z.array(z.string().min(1).max(201)).max(200).optional(),
+  /** The running seat that takes the open tasks of the removed ones (#164). Without it the daemon picks one: the coordinator first. */
+  fallback: RigSeatNameSchema.optional(),
   /** The answer's `commands` without the PC's paths, as `openrig.act`'s. */ noPaths: z.literal(true).optional()
 });
-/** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `rig_root_unknown` (its
- *  agents cannot be found to copy a seat), `busy`, the fleet's `offline` / `outdated`, or what `rig` said. */
+/** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `changed` (the plan is not `remove` and `add`: nothing ran), `rig_root_unknown` (its
+ *  agents cannot be found to copy a seat), `no_fallback` (no running seat, or not the one named, can take the removed ones' tasks: nothing ran), `openrig_too_old` (it cannot move them: nothing ran), `busy`, the fleet's `offline` / `outdated`, or what `rig` said. */
 export const OpenRigReseatedSchema = z.object({
   type: z.literal('openrig.reseated'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
   commands: z.array(z.string()), added: z.array(z.string()), removed: z.array(z.string()), output: z.string().optional(), error: z.string().optional(),
   /** The links ensured between the seats; `linksUnsupported`: this OpenRig cannot add links to a running rig (before 0.7). */
-  links: z.number().int().optional(), linksUnsupported: z.boolean().optional()
+  links: z.number().int().optional(), linksUnsupported: z.boolean().optional(),
+  /** The open tasks of the removed seats and the seat each went to (#164), said even when the change then failed; absent when none moved. */
+  rerouted: z.array(z.object({ to: z.string(), qitems: z.array(z.string()) })).optional()
 });
 export type OpenRigReseated = z.infer<typeof OpenRigReseatedSchema>;
 
