@@ -9,7 +9,7 @@ export function useErrorText(): (code: string | undefined) => string {
 }
 
 /** Why the board or its archive could not be read, in place of it: the machine or its Ledge first, then OpenRig stopped by its owner, as
- *  the sidebar's menu and Rigs say it; anything else is an OpenRig that does not answer. */
+ *  the sidebar's menu and Topologie say it; anything else is an OpenRig that does not answer. */
 export function useReadError(): (code: string) => string {
   const { t } = useI18n();
   const e = t.ide.openrigPage.missions.errors;
