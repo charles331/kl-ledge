@@ -212,7 +212,8 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const reason = m.reason?.trim() ?? '';
     switch (m.gesture) {
       case 'wake': {
-        const holder = await holderOf(at.url, row);
+        // The seat the person saw was just checked: read again, the row may be someone else's by now, whom nobody chose to wake.
+        const holder = m.seat ?? await holderOf(at.url, row);
         if (holder === 'unreachable') return { ok: false, error: 'unreachable' };
         if (!holder) return { ok: false, error: 'not_found' };
         // `--` ends the options: what follows is the seat and the text, whatever they start with.

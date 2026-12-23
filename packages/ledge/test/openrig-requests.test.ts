@@ -219,6 +219,27 @@ describe('#217 a gesture on one task of a mission', () => {
     expect(g.posts.map(p => (p.body as { qitemId: string }).qitemId)).toEqual(['lead']);
   });
 
+  it('reassigns with the row and the seat the person saw, under the same two checks', async () => {
+    const g = gestures(rows, cards), ask = (row: string, seat: string) => g.svc.unblock({ ...unblock, gesture: 'reassign', to: COORD, row, seat });
+    expect(await ask('else', BACK)).toEqual({ ok: false, error: 'not_found' });
+    expect(await ask('lead', BACK)).toEqual({ ok: false, error: 'row_moved' });
+    expect(g.calls).toEqual([]);
+    expect(await ask('lead', LEAD)).toEqual({ ok: true });
+    expect(g.calls).toEqual([['queue', 'fallback', '--destination', COORD, '--reason', expect.any(String), '--json', '--', 'lead']]);
+  });
+
+  it('wakes the seat the person saw, never one the row went to between two reads', async () => {
+    // Each read of the row gives it to someone else.
+    let reads = 0;
+    const f = fakeRig({ rows }), http: typeof f.http = async (m, url, body) => {
+      const r = await f.http(m, url, body);
+      return m === 'GET' && url.endsWith('/lead') && ++reads > 1 ? { ...r, json: { ...(r.json as Row), destinationSession: BACK } } : r;
+    };
+    const g = gestures(rows, { ...cards, http });
+    expect(await g.svc.unblock({ ...unblock, gesture: 'wake', row: 'lead', seat: LEAD })).toEqual({ ok: true });
+    expect(g.calls.map(a => a[2])).toEqual([LEAD]);
+  });
+
   it('never acts on a row of another card', async () => {
     const g = gestures(rows, cards);
     for (const gesture of ['wake', 'resume', 'cancel'] as const)
