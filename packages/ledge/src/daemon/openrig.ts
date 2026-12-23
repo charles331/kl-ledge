@@ -7,7 +7,7 @@ import { composeSpec, fragmentOf, linksFor, memberOf, readSpec, specSeats } from
 import { homedir, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { RigChoiceSchema, type RigChoice, COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_OPERATOR, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, type SpecEntry, operatorOf, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
+import { RigChoiceSchema, type RigChoice, COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_OPERATOR, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, isReservedRig, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, type SpecEntry, operatorOf, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
 import { log } from '../log.js';
 import { cleanRigEnv, createDaemonControl, openrigFiles, type DaemonControl } from './openrigService.js';
 import { installCoordinator, ROLE_PATH } from './openrigCoordinator.js';
@@ -818,6 +818,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   async function launch(l: RigLaunch): Promise<LaunchResult> {
     const plan = l.plan === true;
     const refuse = (error: string): LaunchResult => ({ ok: false, plan, commands: [], error });
+    if (!plan && isReservedRig(l.name)) return refuse('reserved_name');
     if (acting) return refuse('busy');
     acting = true;
     let scratch: string | undefined, undo: (() => Promise<void>) | undefined, putBack: (() => Promise<void>) | undefined;
@@ -942,16 +943,16 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
 
   async function reseat(rigName: string, seats: Record<string, number>, delegation: 'pairs' | 'all' = 'pairs', opts: ReseatOptions = {}): Promise<ReseatResult> {
     const none = { added: [] as string[], removed: [] as string[] };
-    const st = await state(true);
     // Not read while another change runs: the plan would be made on a team that is no longer so when its turn comes.
     if (acting) return { ok: false, commands: [], ...none, error: 'busy' };
+    const st = await state(true);
     const rig = st.rigs.find(r => r.name === rigName);
     if (!rig || (rig.status !== 'running' && rig.status !== 'partial' && rig.running === 0)) return { ok: false, commands: [], ...none, error: 'rig_not_running' };
     const plan = seatPlan(rig.nodes, seats);
-    if (plan.add.length === 0 && plan.remove.length === 0) return { ok: true, commands: [], ...none };
     const other = (shown: string[] | undefined, planned: string[]) => shown !== undefined && [...new Set(shown)].sort().join(' ') !== [...planned].sort().join(' ');
     // Before « nothing to do »: another window may have done it, and the caller did not see that.
     if (!(opts.noRemove && plan.remove.length > 0) && (other(opts.remove, plan.remove) || other(opts.add, plan.add.map(a => `${a.pod}.${a.id}`)))) return { ok: false, commands: [], ...none, error: 'changed' };
+    if (plan.add.length === 0 && plan.remove.length === 0) return { ok: true, commands: [], ...none };
     // Checked on this plan, the one that runs: a seat added meanwhile is not removed without the caller's confirmation.
     if (opts.noRemove && plan.remove.length > 0) return { ok: false, commands: [], ...none, error: 'remove_unconfirmed' };
     const takers = plan.remove.map(id => ({ id, to: fallbackOf(st, rig, id, plan.remove, opts.fallback) }));

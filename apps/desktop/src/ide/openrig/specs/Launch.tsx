@@ -109,7 +109,7 @@ export function Launch(p: LaunchProps): JSX.Element {
   const command = launchCommands(launchOf(detail, false), spec, { rigsDir: '~/.ledge/rigs', name: true })
     .map(a => showRigCommand(a[0] === 'up' && a[1] === spec.name ? ['up', shownFile(entry), ...a.slice(2)] : a)).join(' && ');
   const folders = folderChoices(projects, machine);
-  const alert = failed?.text ?? (!up ? c.needsOpenrig : problem === 'exists' ? L.problems.exists(label) : problem ? L.problems[problem] : null);
+  const alert = failed?.text ?? (!up ? c.needsOpenrig : problem === 'exists' ? L.problems.exists(label) : problem === 'reserved' ? c.reserved : problem ? L.problems[problem] : null);
   return (
     <Window title={k.title(entry.name)} frame={p} onGo={() => void run()} foot={<>
       <Button variant="primary" disabled={off} onClick={() => void run()}>{busy === 'launch' ? l.launching : l.go(total)}</Button>
@@ -126,7 +126,7 @@ export function Launch(p: LaunchProps): JSX.Element {
       <fieldset className="spd-all" disabled={busy !== null}>
         <div className="spd-f">
           <label htmlFor={`${id}-name`}>{team ? k.copyName : k.name}</label>
-          <input id={`${id}-name`} value={form.name} autoFocus spellCheck={false} aria-invalid={problem === 'name' || problem === 'exists'} onChange={e => set({ name: e.target.value })} />
+          <input id={`${id}-name`} value={form.name} autoFocus spellCheck={false} aria-invalid={problem === 'name' || problem === 'reserved' || problem === 'exists'} onChange={e => set({ name: e.target.value })} />
         </div>
         <div className="spd-f">
           <label htmlFor={`${id}-cwd`}>{k.folder}</label>

@@ -30,6 +30,8 @@ export type Runtime = z.infer<typeof RuntimeSchema>;
 /** The coordinator replaces the kernel as the OpenRig agent that answers Ledge (#163): the rig it lives in, its seat, its logical id, and
  *  the OpenRig config key that names the seat receiving the operator's messages. */
 export const COORDINATOR_RIG = 'ledge';
+/** Whether a team may not be launched under a name: Ledge's own rig, whose folder a composed launch would write over, or OpenRig's kernel. */
+export const isReservedRig = (name: string): boolean => [COORDINATOR_RIG, KERNEL_RIG].includes(name.toLowerCase());
 export const COORDINATOR_SEAT = 'coord-agent@ledge';
 export const COORDINATOR_ID = 'coord.agent';
 export const RECEIVER_KEY = 'agents.operator_session';
@@ -402,7 +404,7 @@ export function launchCommands(l: RigLaunch, spec: RigSpec, o: { rigsDir: string
 export const OpenRigLaunchSchema = z.object({ type: z.literal('openrig.launch'), requestId: z.string().min(1).max(100), launch: RigLaunchSchema, machineId: z.string().optional() });
 /** A launch (or its check) ended. `yaml`: the spec launched (composed or the library's); `seats`: how many; `output`: what `rig` printed
  *  (the plan, for a check); `commands`: what was run; `error`: why it failed: `busy`, `cwd_missing`, `spec_not_found`, `not_installed`,
- *  `daemon_stopped`, or (#164) `rig_exists_running` / `rig_exists_stopped` (a team has that name: nothing was launched), `spec_changed` (the file
+ *  `daemon_stopped`, `reserved_name` (`isReservedRig`), or (#164) `rig_exists_running` / `rig_exists_stopped` (a team has that name: nothing was launched), `spec_changed` (the file
  *  is not what was shown or checked), `launch_slow` (longer than its limit and maybe still going on: look at the team, it did not
  *  fail), else what `rig` said. */
 export const OpenRigLaunchedSchema = z.object({
@@ -453,12 +455,12 @@ export const OpenRigSeatsSchema = z.object({
   /** Refuse, before anything runs, a change whose plan (computed on the rig as read then) removes a seat: `remove_unconfirmed`. The phone
    *  sends it when it has no passkey for the change, so the check holds on the plan actually run, not on an earlier read. */
   noRemove: z.literal(true).optional(),
-  /** The running seat that takes the open tasks of the removed ones (#164). Without it the daemon picks one: the coordinator first. */
-  fallback: RigSeatNameSchema.optional(),
   /** The very seats the person was shown leaving and coming (`pod.member`), an empty list for none (#164): refused as `changed`, before
    *  anything runs, when the plan, computed on the rig as read then, holds others. An older daemon ignores both; one that has
    *  `openrigSpecs` never does. */
   remove: z.array(z.string().min(1).max(201)).max(200).optional(), add: z.array(z.string().min(1).max(201)).max(200).optional(),
+  /** The running seat that takes the open tasks of the removed ones (#164). Without it the daemon picks one: the coordinator first. */
+  fallback: RigSeatNameSchema.optional(),
   /** The answer's `commands` without the PC's paths, as `openrig.act`'s. */ noPaths: z.literal(true).optional()
 });
 /** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `changed` (the plan is not `remove` and `add`: nothing ran), `rig_root_unknown` (its

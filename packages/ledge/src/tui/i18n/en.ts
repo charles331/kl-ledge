@@ -291,6 +291,7 @@ export const en: Messages = {
     check: 'check (--plan)', launch: n => `launch ${n} ${plural(n, 'seat', 'seats')}`,
     missing: { spec: 'Pick a spec.', cwd: 'Give the working folder.', name: 'The rig’s name: letters, digits, . _ - (no leading -).', seats: 'At least one seat.' },
     why: {
+      reserved_name: 'This name is reserved.',
       busy: 'Another OpenRig action runs on this machine.', cwd_missing: 'This folder does not exist on the machine.', spec_not_found: 'This spec is no longer in the library.',
       daemon_stopped: 'Start the OpenRig daemon first (D on the OpenRig screen).', not_installed: 'OpenRig is not installed on this machine.',
       offline: 'Machine offline.', outdated: 'This machine’s Ledge daemon cannot launch a rig: update it.'

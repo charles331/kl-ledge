@@ -454,6 +454,19 @@ describe('lancer', () => {
     const x = mount();
     await press('Lancer…');
     expect(dlg()).toHaveTextContent('ledge-dev tourne déjà sur Laptop.');
+  it('Ledge’s own name and the kernel’s are reserved', async () => {
+    const x = mount({ state: state([]) });
+    await press('Lancer…');
+    for (const name of ['ledge', 'kernel']) {
+      type('Nom', name);
+      expect(within(dlg()).getByRole('alert')).toHaveTextContent('Ce nom est réservé.');
+      expect(button('Lancer 3 sièges')).toBeDisabled();
+    }
+    type('Nom', 'autre');
+    await press('Lancer 3 sièges');
+    await x.launched({ ok: false, error: 'reserved_name' });
+    expect(within(dlg()).getByRole('alert')).toHaveTextContent('Ce nom est réservé.');
+  });
     expect(within(dlg()).getByLabelText('Lancer une copie sous le nom')).toHaveValue('ledge-dev-2');
     expect(dlg()).toHaveTextContent('--name ledge-dev-2');
     type('Lancer une copie sous le nom', 'ledge-dev');

@@ -49,11 +49,11 @@ export function NewRigFields({ client, machine, machineLabel, state, spec, empty
   useGo(go, problem || busy ? null : () => void send(false));
   useBusy(onBusy, busy !== null);
 
-  const problemText = problem === 'exists' ? L.problems.exists(machineLabel) : problem ? L.problems[problem] : null;
+  const problemText = problem === 'exists' ? L.problems.exists(machineLabel) : problem === 'reserved' ? t.ide.openrigPage.specActions.reserved : problem ? L.problems[problem] : null;
 
   return <>
     <Row label={L.name} htmlFor={`${id}-name`}>
-      <input id={`${id}-name`} className="ide-rl-input mono" value={form.name} spellCheck={false} aria-invalid={problem === 'name' || problem === 'exists'} onChange={e => set({ name: e.target.value })} />
+      <input id={`${id}-name`} className="ide-rl-input mono" value={form.name} spellCheck={false} aria-invalid={problem === 'name' || problem === 'reserved' || problem === 'exists'} onChange={e => set({ name: e.target.value })} />
     </Row>
     {machineRow}
     <Row label={L.folder} htmlFor={`${id}-cwd`}>

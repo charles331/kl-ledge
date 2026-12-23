@@ -532,7 +532,21 @@ it('a spec whose folder was not read in time is a failure, never a spec that is 
   expect(existsSync(rigsDir)).toBe(false);
 });
 
-it('a launch or a check that OpenRig refuses says why in its words, not in its JSON', async () => {
+it('never launches a team under Ledge’s own name or the kernel’s, whose folder a composed launch would write over', async () => {
+  const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), own = put(join(rigsDir, 'ledge', 'rig.yaml'), yamlOf('ledge'));
+  const b = bench({ specs: { a: { name: 'team', path } }, library: [{ name: 'team', path }] });
+  for (const name of ['ledge', 'kernel', 'Ledge']) for (const by of [{ specId: 'a' }, {}]) {
+    expect(await b.rig.launch(launch({ ...by, name, models: { 'dev.build': 'sonnet' } }))).toEqual({ ok: false, plan: false, commands: [], error: 'reserved_name' });
+  }
+  expect(b.calls).toEqual([]);
+  expect([readFileSync(own, 'utf8'), readdirSync(rigsDir)]).toEqual([yamlOf('ledge'), ['ledge']]);
+});
+linuxOnly('hidden-in-native')('the coordinator’s spec and the kernel’s can still be checked', async () => {
+  const path = put(join(root, 'lib', 'rig.yaml'), yamlOf('kernel')), b = bench({ specs: { k: { name: 'kernel', path } } });
+  expect(await b.rig.launch(launch({ spec: 'kernel', name: 'kernel', specId: 'k', plan: true }))).toMatchObject({ ok: true, plan: true });
+});
+
+linuxOnly('hidden-in-native')('a launch or a check that OpenRig refuses says why in its words, not in its JSON', async () => {
   const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), errors = ['dev.build: agent_ref resolution failed: No agent.yaml found', 'dev.build: another'];
   const b = bench({ specs: { a: { name: 'team', path } }, up: { code: 2, stdout: JSON.stringify({ runId: 'x', status: 'failed', stages: [{ stage: 'import_rig', status: 'failed', detail: { code: 'preflight_failed' } }], errors, warnings: ['w'] }), stderr: 'Command failed: rig up' } });
   for (const plan of [false, true]) expect((await b.rig.launch(launch({ specId: 'a', plan }))).error).toBe(errors.join(' · '));
