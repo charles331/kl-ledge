@@ -1788,6 +1788,135 @@ describe('#217 board: a mission\'s detail', () => {
   });
 });
 
+describe('#217 board: what the person settled outside the queue\'s own questions', () => {
+  const M1 = ['mission:M1'], HOST = 'human@host', closed = { state: 'done', closureReason: 'no-follow-on' };
+  const held = (hhmm: string, extra: Record<string, unknown> = {}) => ({ claimedAt: t(hhmm), tsUpdated: t(hhmm), ...extra });
+  const bodyOf = (action: string, tool = 'Bash') => `${BACK} is waiting for a permission.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\nShown as Claude gave it.`;
+  /** A harness's prompt sent to the person, as runner-permissions.js (0.8.1) writes it; it has no tag of any mission. */
+  const perm = (id: string, created: string, ended: string, answer: unknown, extra: Record<string, unknown> = {}) => row(id, BACK, PERSON, 'done', created, {
+    ...closed, humanIntent: 'decision', tsUpdated: t(ended), summary: `Permission: ${BACK} asks to Bash: git push`, body: bodyOf('git push origin main'),
+    tags: ['runner-permission', 'permission-allow:allow', 'permission-allow-kind:allow_once', 'permission-reject:deny', 'permission-native-hook:claude'],
+    humanQuestions: [{ id: 'permission', question: `Allow ${BACK} to Bash: git push?`, options: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }] }],
+    ...(answer === undefined ? {} : { humanAnswers: { permission: answer } }), ...extra });
+  const click = (at: string, option: string, by = PERSON) => step('pending', at, by, `human-answer-recorded: {"questionId":"permission","optionId":"${option}"}`);
+  const REQ = row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: ['ledge-request', ...M1], summary: 'Exporter', body: 'Exporter', ...held('17:01') });
+  const WORK = row('w', LEAD, BACK, 'in-progress', '17:10', { tags: M1, ...held('17:11') });
+  const wSteps = [step('pending', '17:10', LEAD, 'created'), step('in-progress', '17:11', BACK, 'claimed')];
+  const settled = async (rows: Row[], steps: Record<string, unknown[]>, id = 'req', o: Partial<Parameters<typeof boardOf>[0]> = {}) => {
+    const { board } = boardOf({ rows, steps: { w: wSteps, ...steps }, ...o });
+    const d = await board.detail(id);
+    expect(() => ServerMessageSchema.parse({ type: 'openrig.cardDetail', requestId: 'r', ...d })).not.toThrow();
+    return d;
+  };
+  const saidOf = (d: Awaited<ReturnType<typeof settled>>) => d.thread.filter(e => e.kind === 'answer');
+
+  it.each([['allow', 'allowed', 'Allow', PERSON], ['deny', 'refused', 'Deny', PERSON], ['allow', 'allowed', 'Allow', HOST]] as const)(
+    'a permission answered « %s » is %s, with its command and its moment', async (option, permission, text, by) => {
+      const d = await settled([REQ, WORK, perm('p', '17:20', '17:22', option)], { p: [step('pending', '17:20', BACK, 'created'), click('17:21', option, by), step('done', '17:22', by, 'direct human reply received')] });
+      const answer = { at: t('17:21'), text, permission, action: 'git push origin main' };
+      expect(saidOf(d)).toEqual([{ ...answer, by: PERSON, kind: 'answer' }]);
+      expect(d.request!.answers).toEqual([{ ...answer, question: `Allow ${BACK} to Bash: git push?` }]);
+      expect(d.error).toBeUndefined();
+    });
+
+  it('one the person\'s click settled in part (a runner\'s, kept open) is theirs too, with what its agent described', async () => {
+    const body = `${BACK}'s agent asks permission for one tool call.\n\n- **Tool call:** Read the logs (read), as the agent described it.`;
+    const open = perm('p', '17:20', '17:21', 'ok1', { state: 'pending', closureReason: null, body, tags: ['runner-permission', 'permission-allow:ok1', 'permission-allow-kind:allow_once', 'permission-reject:no1'],
+      humanQuestions: [{ id: 'permission', question: 'Allow?', options: [{ id: 'ok1', label: 'Go' }, { id: 'no1', label: 'Stop' }] }] });
+    expect(saidOf(await settled([REQ, WORK, open], { p: [click('17:21', 'ok1')] }))).toMatchObject([{ permission: 'allowed', text: 'Go', action: 'Read the logs (read)' }]);
+  });
+
+  it('a tool that is no shell command is named before its action, and a long action is cut', async () => {
+    const edit = perm('p', '17:20', '17:22', 'allow', { body: bodyOf('/w/a.ts', 'Edit') }), long = perm('p2', '17:30', '17:32', 'allow', { body: bodyOf('x'.repeat(900)) });
+    const d = await settled([REQ, WORK, edit, long], { p: [click('17:21', 'allow')], p2: [click('17:31', 'allow')] });
+    expect(saidOf(d).map(e => e.action)).toEqual(['Edit : /w/a.ts', `${'x'.repeat(299)}…`]);
+  });
+
+  it('one allowed for good, or answered in words, is an answer like another: never « once »', async () => {
+    const always = perm('p', '17:20', '17:22', 'allow', { tags: ['runner-permission', 'permission-allow:allow', 'permission-allow-kind:allow_always'] });
+    const words = perm('p2', '17:30', '17:32', { kind: 'typed-reply', text: 'Oui, mais sans --force' });
+    const d = await settled([REQ, WORK, always, words], { p: [click('17:21', 'allow')], p2: [step('done', '17:32', PERSON, 'direct human reply received; placed under the first question')] });
+    expect(saidOf(d)).toEqual([{ at: t('17:21'), by: PERSON, kind: 'answer', text: 'Allow', action: 'git push origin main' }, { at: t('17:32'), by: PERSON, kind: 'answer', text: 'Oui, mais sans --force', action: 'git push origin main' }]);
+  });
+
+  it.each([
+    ['an agent that decided for them', 'allow', [step('done', '17:22', MAX, 'runner-permission-decided by operator: allow')]],
+    ['another registered person', 'allow', [click('17:21', 'allow', 'guest@external'), step('done', '17:22', 'guest@external', 'reply from guest@external, a registered person, on the runner permission request asked of ledge@external')]],
+    ['the terminal, which names nobody', undefined, [step('canceled', '17:22', 'daemon@system', 'runner-permission-withdrawn reason=answered_in_terminal')]],
+    ['an unknown author, the journal unread', 'allow', null]
+  ])('answered by %s: nothing is said to be the person\'s', async (_who, answer, steps) => {
+    const d = await settled([REQ, WORK, perm('p', '17:20', '17:22', answer)], { p: steps ?? [] }, 'req', steps ? {} : { fail: path => path.includes('/p/transitions') });
+    expect(saidOf(d)).toEqual([]);
+    expect(d.request!.answers).toEqual([]);
+    expect(d.error).toBe(steps ? undefined : 'partial');
+  });
+
+  it('the person\'s click stays theirs when an agent decided after it', async () => {
+    const steps = [click('17:21', 'deny'), step('done', '17:25', MAX, 'runner-permission-decided by operator: allow')];
+    expect(saidOf(await settled([REQ, WORK, perm('p', '17:20', '17:25', 'allow')], { p: steps }))).toMatchObject([{ at: t('17:21'), permission: 'refused', text: 'Deny' }]);
+  });
+
+  it('it is on the mission its seat was working on when it asked, never on another of its missions', async () => {
+    const two = row('w2', LEAD, BACK, 'in-progress', '17:30', { tags: ['mission:M2'], ...held('17:31', { tsUpdated: t('18:00') }) });
+    const rows = [REQ, { ...WORK, ...closed, tsUpdated: t('17:29') }, two, row('req2', PERSON, LEAD, 'in-progress', '17:02', { tags: ['ledge-request', 'mission:M2'], ...held('17:03') }),
+      perm('p1', '17:20', '17:22', 'allow'), perm('p2', '17:40', '17:42', 'deny')];
+    const steps = { w: [...wSteps, step('done', '17:29', BACK, 'fini')], w2: [step('pending', '17:30', LEAD, 'created'), step('in-progress', '17:31', BACK, 'claimed'), step('in-progress', '18:00', BACK, 'suite')],
+      p1: [click('17:21', 'allow')], p2: [click('17:41', 'deny')] };
+    expect(saidOf(await settled(rows, steps)).map(e => [e.at, e.permission])).toEqual([[t('17:21'), 'allowed']]);
+    expect(saidOf(await settled(rows, steps, 'req2')).map(e => [e.at, e.permission])).toEqual([[t('17:41'), 'refused']]);
+  });
+
+  it('a task moved to another seat since keeps what its first seat was allowed, and the new one\'s are its own', async () => {
+    const FRONT2 = 'dev-front-2@ledge-dev';
+    const moved = { ...WORK, destinationSession: FRONT2, chainOfRecord: [`fallback-from:${BACK}`], tsUpdated: t('17:30') };
+    const steps = { w: [...wSteps, step('in-progress', '17:30', 'system:queue-fallback', `fallback-routed: ${BACK} → ${FRONT2} (manual)`)], p: [click('17:21', 'allow')], late: [click('17:41', 'allow')] };
+    const d = await settled([REQ, moved, perm('p', '17:20', '17:22', 'allow'), perm('late', '17:40', '17:42', 'allow')], steps);
+    expect(saidOf(d).map(e => e.at)).toEqual([t('17:21')]);
+    // The same from the other side: the seat's own card never takes what was asked for a task it no longer has.
+    const other = row('own', PERSON, BACK, 'in-progress', '17:05', held('17:06'));
+    const own = [step('pending', '17:05', PERSON, 'created'), step('in-progress', '17:06', BACK, 'claimed')];
+    expect(saidOf(await settled([REQ, moved, other, perm('p', '17:20', '17:22', 'allow')], { ...steps, own }, 'own'))).toEqual([]);
+  });
+
+  it('when the seat\'s other work cannot be read, nothing is claimed and the detail is partial', async () => {
+    const rows = [REQ, WORK, perm('p', '17:20', '17:22', 'allow')], steps = { p: [click('17:21', 'allow')] };
+    const d = await settled(rows, steps, 'req', { fail: path => path.includes('/list?updatedSince=') });
+    expect(saidOf(d)).toEqual([]);
+    expect(d.error).toBe('partial');
+  });
+
+  it('a question another person answered is not the person\'s answer', async () => {
+    const q = row('k', BACK, PERSON, 'done', '17:20', { ...closed, tags: M1, humanIntent: 'decision', tsUpdated: t('17:22'), humanQuestions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Oui' }] }], humanAnswers: { q1: 'yes' } });
+    const by = (who: string) => ({ k: [step('pending', '17:21', who, 'human-answer-recorded: {"questionId":"q1","optionId":"yes"}')] });
+    expect((await settled([REQ, WORK, q], by('guest@external'))).request!.answers).toEqual([]);
+    expect((await settled([REQ, WORK, q], by(HOST))).request!.answers).toEqual([{ at: t('17:21'), question: 'Fusionner ?', text: 'Oui' }]);
+  });
+
+  describe('attaching a task', () => {
+    const tagged = (at: string, by: string, mission: string) => step('in-progress', at, by, `tags added: ["mission:${mission}"]`);
+    const task = (id: string, mission: string, summary = 'Écrire l\'aide') => row(id, BACK, BACK, 'in-progress', '17:15', { summary, tags: [`mission:${mission}`], ...held('17:15') });
+
+    it('to a mission: its title, when the person did it', async () => {
+      const d = await settled([REQ, WORK, task('aide', 'M1')], { aide: [step('in-progress', '17:15', BACK, 'created'), tagged('17:40', PERSON, 'M1')] });
+      expect(d.attached).toEqual([{ at: t('17:40'), title: 'Écrire l\'aide', as: 'existing' }]);
+    });
+    it('one handed on before it was attached has the title its card had', async () => {
+      const first = row('aide', BACK, BACK, 'handed-off', '17:15', { summary: 'Écrire l\'aide', handedOffTo: QA, tsUpdated: t('17:20') });
+      const d = await settled([REQ, WORK, first, { ...task('suite', 'M1', 'Relire l\'aide'), sourceSession: BACK, destinationSession: QA, handedOffFrom: 'aide' }], { suite: [tagged('17:40', PERSON, 'M1')] });
+      expect(d.attached).toEqual([{ at: t('17:40'), title: 'Écrire l\'aide', as: 'existing' }]);
+    });
+    it('to a mission made from it', async () => {
+      const id = 'qitem-20261127171500-abcdef0123', mission = 'ledge-ecrire-l-aide-abcdef01';
+      const d = await settled([task(id, mission)], { [id]: [tagged('17:40', PERSON, mission)] }, `mission:${mission}`);
+      expect(d.attached).toEqual([{ at: t('17:40'), title: 'Écrire l\'aide', as: 'new' }]);
+    });
+    it('nothing for a tag a seat added, one of another kind, or a row made with its tag', async () => {
+      const d = await settled([REQ, WORK, task('aide', 'M1'), task('b', 'M1')], { aide: [tagged('17:40', LEAD, 'M1')], b: [step('in-progress', '17:41', PERSON, 'tags added: ["pr:12"]')] });
+      expect(d.attached).toBeUndefined();
+    });
+  });
+});
+
 describe('#217 board: the result of a request, sent to the person', () => {
   const tags = ['mission:M1'];
   const req = (extra: Partial<Row> = {}) => row('req', PERSON, BACK, 'done', '17:00', { tags, closureReason: 'no-follow-on', tsUpdated: t('18:00'), ...extra });

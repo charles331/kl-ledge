@@ -786,11 +786,14 @@ export const CardTaskSchema = z.object({
   /** A task with no mission. */ loose: z.literal(true).optional()
 });
 export type CardTask = z.infer<typeof CardTaskSchema>;
+/** A permission the person settled (#217), beside the words of their answer: what they gave, absent when it was neither « once » nor a
+ *  refusal, and the action it was about, on a line of its own or several, cut to CARD_LINE_MAX. */
+const SettledPermission = { permission: z.enum(['allowed', 'refused']).optional().catch(undefined), action: z.string().max(CARD_LINE_MAX).optional() };
 /** What the person asked (#217): the mission's first request, the ones added later and the person's answers, each list oldest first. */
 export const CardRequestSchema = z.object({
   at: z.string(), text: z.string().max(CARD_TEXT_MAX),
   followups: z.array(z.object({ at: z.string(), text: z.string().max(CARD_TEXT_MAX) })),
-  answers: z.array(z.object({ at: z.string(), question: z.string().max(CARD_TEXT_MAX), text: z.string().max(CARD_TEXT_MAX) }))
+  answers: z.array(z.object({ at: z.string(), question: z.string().max(CARD_TEXT_MAX), text: z.string().max(CARD_TEXT_MAX), ...SettledPermission }))
 });
 export type CardRequest = z.infer<typeof CardRequestSchema>;
 /** The longest text of a report, and how many reports, a card's detail carries. */
@@ -808,7 +811,7 @@ export const ProofStateSchema = z.enum(['open', 'merged', 'closed', 'passed', 'f
 export type ProofState = z.infer<typeof ProofStateSchema>;
 export const OpenRigCardDetailSchema = z.object({
   type: z.literal('openrig.cardDetail'), requestId: z.string(), machineId: z.string().optional(), id: z.string(),
-  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
+  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note'), ...SettledPermission })),
   proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string(),
     state: ProofStateSchema.optional().catch(undefined) })),
   /** The rows of the card's work, `to` being who has each now. */
@@ -816,6 +819,8 @@ export const OpenRigCardDetailSchema = z.object({
     /** #217: only for a row given to another seat since (`rig queue fallback`): the moves its journal has, oldest first, with the reason someone typed… */
     moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), reason: z.string().optional() })).optional(),
     /** …and who it was first given to, absent when the journal does not say it. */ first: z.string().optional() })),
+  /** #217: the tasks the person attached to this mission, and when: to it as it was, or as the one it was made from. */
+  attached: z.array(z.object({ at: z.string(), title: z.string().max(CARD_LINE_MAX), as: z.enum(['existing', 'new']).catch('existing') })).optional(),
   /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
   /** #217: newest first. Absent from an older daemon, and when they could not be read. */ reports: z.array(CardReportSchema).optional(),
   /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),

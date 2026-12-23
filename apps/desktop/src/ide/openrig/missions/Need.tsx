@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendUnblock } from '@ledge/fleet/openrigBoard';
-import { pendingKey, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type Session } from '@ledge/protocol';
+import { exactAction, pendingKey, runnerRequest, SHELL, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type Session } from '@ledge/protocol';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { endOf } from '../../../asks/model';
@@ -10,7 +10,7 @@ import { cls } from '../../../shell/cls';
 import { useAge } from './Card';
 import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
-import { decidable, exactAction, isPermissionAsk, permissionOptions, QUIET_MS, runnerRequest, seatName, SHELL } from './model';
+import { decidable, isPermissionAsk, permissionOptions, QUIET_MS, seatName } from './model';
 import { useLostFocus } from './useLostFocus';
 import { usePrompt, type Prompt } from './usePrompt';
 

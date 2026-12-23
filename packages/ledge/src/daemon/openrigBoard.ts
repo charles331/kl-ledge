@@ -7,13 +7,14 @@ import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
 import { askText, awaitingSeat, blockedOnOf, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, STALLED_MS, tagsOf, workBySeat, type PlaceContext } from './openrigRowState.js';
 import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
+import { attachedTo, permissionsOf } from './openrigSettled.js';
 import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
   CHAIN_MAX, CHANGED_MS, delegates, ENDS, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
   type QueueReader
 } from './openrigMissions.js';
-import { isDrop, rerouteIn } from './openrigWords.js';
+import { isDrop, REROUTED, rerouteIn } from './openrigWords.js';
 
 /**
  * #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html, section 2; decisions D2, D5). One card per chain: the rows
@@ -183,7 +184,6 @@ async function delegated(q: ReturnType<typeof queueReader>, chain: readonly Json
   return { end, rows, roots, path, partial };
 }
 
-const REROUTED = 'fallback-from:';
 /** A row's title and where it went: OpenRig reroutes a row in place, so its destination is the seat that has it now, and only its journal
  *  says who it was first given to. The rows of a chain copy its record, so a row's own reroutes are those after the last row it names. */
 function givenOf(r: Json, steps: readonly Json[] | null): Pick<CardDetail['history'][number], 'title' | 'moves' | 'first'> {
@@ -835,9 +835,12 @@ export function createBoard(deps: BoardDeps): BoardService {
       for (const qn of questions) {
         thread.push({ at: a.createdAt, by: a.from.seat, text: qn.question, kind: 'ask' });
         const text = answerText(qn);
-        if (text !== null) thread.push({ at: a.updatedAt, by: PERSON, text, kind: 'answer' });
+        if (text !== null && !isPermissionAsk(a.questions, null)) thread.push({ at: a.updatedAt, by: PERSON, text, kind: 'answer' });
       }
     }
+    const { settled, partial: settledPartial } = await permissionsOf({ work, mailed: mailed ?? [], q });
+    for (const { id: _, question: _q, ...said } of settled) thread.push({ ...said, by: PERSON, kind: 'answer' });
+    const attached = mission ? await attachedTo(mission, work, q) : [];
     thread.sort((a, b) => a.at.localeCompare(b.at));
     const seats = seatsOf(st), openAsks = asks.filter(a => a.kind !== 'update');
     // A permission is on the row its seat works on, as on the board; the open rows are read only when a seat of the card may ask one.
@@ -865,11 +868,11 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (onRow(on)) waited.add(on);
       blockedOnOf(await q.journal(r) ?? []).forEach(x => waited.add(x));
     }
-    const { request, partial: requestPartial } = await requestDetail({ rows: work, questions: waited, asks: openAsks.filter(a => waited.has(a.id) || work.has(a.id)), q });
+    const { request, partial: requestPartial } = await requestDetail({ rows: work, questions: waited, asks: openAsks.filter(a => waited.has(a.id) || work.has(a.id)), settled, q });
     // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
-    if (tasksPartial || requestPartial || q.missed()) partial = true;
+    if (tasksPartial || requestPartial || settledPartial || q.missed()) partial = true;
     if (news.size > CARD_REPORTS_MAX) partial = true;
-    return { id, thread, proofs: proofsOf(chain, deps.proofState), history, tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
+    return { id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
   };
 
   /** One read at a time, in the order asked: an older read never lands after a newer one. */

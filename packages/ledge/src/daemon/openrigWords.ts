@@ -39,6 +39,8 @@ export function typedIn(note: string): string | null {
   return (said.startsWith(LIFTED_WHY) ? said.slice(LIFTED_WHY.length) : said).trim() || null;
 }
 
+/** What a row's record keeps of each seat it was rerouted from, before that seat's name. */
+export const REROUTED = 'fallback-from:';
 /** The reasons OpenRig gives a reroute by itself (0.8.1): `rig queue fallback` with none, a node or a pod removed, a wake nobody took. */
 const OWN_REROUTE = /^(?:manual|explicit fallback while (?:removing node|shrinking pod) \S+|unaccepted wake escalation uses a local carrier; .*)$/;
 const ROUTED = /^fallback-routed: (\S+) → (\S+) \((.*)\)$/s;

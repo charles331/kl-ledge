@@ -4,7 +4,8 @@ import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
 import { delegates, ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, saidIn, str, titleOf, toPerson, type Json, type QueueReader } from './openrigMissions.js';
 import { isDrop, outcomeIn } from './openrigWords.js';
-import { awaitingSeat, blockedOnOf, idOf, isAnswer, outcomeOf, type Place } from './openrigRowState.js';
+import { awaitingSeat, blockedOnOf, idOf, isAnswer, isPermissionAsk, outcomeOf, type Place } from './openrigRowState.js';
+import { byPerson, recordedIn, type SettledPermission } from './openrigSettled.js';
 
 /**
  * #217: what a card's panel shows of its mission beyond the thread: its tasks, and what the person asked and answered. Everything is
@@ -78,7 +79,9 @@ async function answersOn(row: Json, q: QueueReader, replies: () => Promise<reado
     const id = str(o.id), question = str(o.question), answer = id && question ? answerOf(row.humanAnswers, id) : null;
     if (!id || !question || !answer) return [];
     const options = (Array.isArray(o.options) ? o.options : []).map(obj).map(p => ({ id: str(p.id) ?? '', label: str(p.label) ?? '', recommended: false }));
-    const at = steps.filter(s => str(s.transitionNote)?.startsWith('human-answer-recorded:') && str(s.transitionNote)!.includes(`"questionId":${JSON.stringify(id)}`)).at(-1);
+    const at = steps.findLast(s => recordedIn(s)?.questionId === id);
+    // Another registered person may answer in their place.
+    if (at && !byPerson(at)) return [];
     return [{ id: `${idOf(row)}\n${id}`, answer: { at: str(at?.ts) ?? updated, question, text: answerText({ id, question, options, answer })! } }];
   });
   if (out.length || !ENDS.has(str(row.state) ?? '')) return out;
@@ -103,9 +106,10 @@ function parkedAnswers(row: Json, steps: readonly Json[]): Answer[] {
   return out;
 }
 
-/** The person's requests among the rows, and their answers: to `questions` (question rows by id), to the open `asks` and to parked rows.
+/** The person's requests among the rows, and their answers: to `questions` (question rows by id), to the open `asks`, to parked rows and
+ *  to permissions (`settled`, found apart: their rows do not say by themselves who answered).
  *  Undefined when the person asked nothing here. */
-export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions: Iterable<string>; asks: readonly HumanAsk[]; q: QueueReader }): Promise<{ request?: CardRequest; partial: boolean }> {
+export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions: Iterable<string>; asks: readonly HumanAsk[]; settled: readonly SettledPermission[]; q: QueueReader }): Promise<{ request?: CardRequest; partial: boolean }> {
   let partial = false;
   const asked = [...x.rows.values()].filter(isRequest).sort((a, b) => (str(a.tsCreated) ?? '').localeCompare(str(b.tsCreated) ?? '') || idOf(a).localeCompare(idOf(b)));
   if (!asked.length) return { partial };
@@ -116,10 +120,10 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
   for (const id of new Set(x.questions)) {
     const row = await x.q.row(id);
     if (!row) { if (x.q.failed(id)) partial = true; continue; }
-    if (!isPerson(str(row.destinationSession) ?? '') || str(row.humanIntent) === 'update' || isSweep(row)) continue;
+    if (!isPerson(str(row.destinationSession) ?? '') || str(row.humanIntent) === 'update' || isSweep(row) || isPermissionAsk(row.humanQuestions, row)) continue;
     for (const a of await answersOn(row, x.q, carried)) answers.set(a.id, a.answer);
   }
-  for (const a of x.asks) for (const qn of a.questions) {
+  for (const a of x.asks) if (!isPermissionAsk(a.questions, null)) for (const qn of a.questions) {
     const text = answerText(qn), key = `${a.id}\n${qn.id}`;
     if (text !== null && !answers.has(key)) answers.set(key, { at: a.updatedAt, question: qn.question, text });
   }
@@ -127,9 +131,10 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
     const steps = await x.q.journal(r);
     if (!steps) partial = true; else parkedAnswers(r, steps).forEach((a, i) => answers.set(`${idOf(r)}\npark ${i}`, a));
   }
+  for (const { id, ...a } of x.settled) answers.set(id, a);
   return { partial, request: {
     ...said(asked[0]!), followups: asked.slice(1).slice(-SAID_MAX).map(said),
-    answers: [...answers.values()].map(a => ({ at: a.at, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at)).slice(-SAID_MAX)
+    answers: [...answers.values()].map(a => ({ ...a, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at)).slice(-SAID_MAX)
   } };
 }
 

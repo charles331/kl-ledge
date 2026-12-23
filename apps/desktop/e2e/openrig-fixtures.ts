@@ -211,18 +211,21 @@ const REPORT = `Les rapports s’exportent en CSV depuis l’écran, avec le fil
 - la page d’aide explique l’export.
 
 La PR #21 attend ta fusion.`;
+/** When each request's walkthrough began: its times are counted from there, so that nothing already shown moves from step to step. */
+const begun = new Map<string, number>();
 /** The board, the details and the asks at one step; `id` is the request's row, which names its card. */
 export function walk(step: WalkStep, id: string): { board: ReturnType<typeof BOARD>; details: typeof BOARD_DETAILS; asks: HumanAsk[] } {
   const n = WALK_STEPS.indexOf(step), from = (s: WalkStep) => n >= WALK_STEPS.indexOf(s), over = step === 'delivered';
-  const at = { asked: ago(30), lead: ago(28), split: ago(26), taken: ago(25), help: ago(14), back: ago(9), pr: ago(6), end: ago(3), news: ago(2) };
+  const start = begun.get(id) ?? begun.set(id, Date.now()).get(id)!, ago = (min: number) => new Date(start - min * 60_000).toISOString();
+  const at = { asked: ago(30), lead: ago(28), split: ago(26), taken: ago(25), help: ago(14), run: ago(2), allow: ago(0.9), push: ago(0.8), refuse: ago(0.7), attach: ago(0.6), back: ago(0.5), pr: ago(0.4), end: ago(0.3), news: ago(0.2) };
   const held = step === 'permission' ? QA : step === 'second' ? BUILD : null;
-  const sent = step === 'allowed' ? { at: ago(0), seat: QA, what: 'allowed' as const } : step === 'refused' ? { at: ago(0), seat: BUILD, what: 'refused' as const } : undefined;
-  const command = step === 'permission' ? WALK.run : WALK.push, question = `Autoriser : ${command} ?`;
+  const sent = step === 'allowed' ? { at: at.allow, seat: QA, what: 'allowed' as const } : step === 'refused' ? { at: at.refuse, seat: BUILD, what: 'refused' as const } : undefined;
+  const blocked = step === 'permission' ? at.run : at.push, command = step === 'permission' ? WALK.run : WALK.push, question = `Autoriser : ${command} ?`;
   const asks = !held ? [] : [permissionOf(q(`ask-${step}`, held, 'hold-dev', held === QA ? 'qa' : 'dev', question, question, [['allow', 'Allow'], ['deny', 'Deny']]), command)];
 
   type Task = NonNullable<OpenRigCardDetail['tasks']>[number];
   /** A task of a seat at work, unless it waits for the person or has not moved since their answer. */
-  const live = (row: string, title: string, seat: string, since: string): Task => (seat === held ? { id: row, title, seat, state: 'mine', kind: 'permission', at: ago(1), text: question }
+  const live = (row: string, title: string, seat: string, since: string): Task => (seat === held ? { id: row, title, seat, state: 'mine', kind: 'permission', at: blocked, text: question }
     : seat === sent?.seat ? { id: row, title, seat, state: 'waiting', kind: 'blocked', at: sent.at } : { id: row, title, seat, state: 'running', kind: 'working', at: since });
   const done = (row: string, title: string, seat: string, when: string, text?: string): Task => ({ id: row, title, seat, state: 'done', kind: 'delivered', at: when, ...(text ? { text } : {}) });
   const FILE = 'Écrire le fichier CSV', TESTS = 'Tester l’export dans Chrome', HELP = 'Écrire la page d’aide de l’export', BACK = 'Tests de l’export faits';
@@ -241,22 +244,26 @@ export function walk(step: WalkStep, id: string): { board: ReturnType<typeof BOA
     ...(from('returned') ? [{ at: at.back, from: QA, to: LEAD, state: over ? 'done' : 'pending', title: BACK }] : []),
     ...(over ? [{ at: at.end, from: LEAD, to: COORD, state: 'done', title: 'Export CSV prêt' }] : [])
   ];
+  /** The permissions the person settled so far, as OpenRig words its question and its choices. */
+  const settled = [...(from('allowed') ? [{ at: at.allow, text: 'Allow', permission: 'allowed' as const, action: WALK.run, seat: QA }] : []), ...(from('refused') ? [{ at: at.refuse, text: 'Deny', permission: 'refused' as const, action: WALK.push, seat: BUILD }] : [])];
   // The thread titles every row given but the request's own, then what was said.
   const thread: OpenRigCardDetail['thread'] = [
     ...history.slice(1).map(h => ({ at: h.at, by: h.from, text: h.title!, kind: 'handoff' as const })),
+    ...settled.map(({ seat: _, ...a }) => ({ ...a, by: ME, kind: 'answer' as const })),
     ...(over ? [{ at: at.pr, by: BUILD, text: 'PR #21 ouverte, CI verte.', kind: 'note' as const }, { at: at.news, by: COORD, text: 'Export CSV prêt', kind: 'note' as const }] : [])
   ];
   const top = over ? COORD : held ?? sent?.seat ?? (step === 'sent' ? COORD : from('attached') ? DOCS : BUILD);
   const mine = card(id, { mission: WALK.mission, title: WALK.title, lead: COORD, stamp: step, holder: { seat: top, ...(over ? {} : { activity: held ? 'needs_input' : sent || step === 'sent' ? 'idle' : 'running' }) },
-    ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: ago(0), row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1 }
-      : held ? { column: 'mine', kind: 'permission', since: ago(1), asks: asks.map(a => a.id), row: held === QA ? 'qitem-csv-tests' : 'qitem-csv-file', waitsOn: { kind: 'question', text: question, qitemId: asks[0]!.id } }
+    ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: at.asked, row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1 }
+      : held ? { column: 'mine', kind: 'permission', since: blocked, asks: asks.map(a => a.id), row: held === QA ? 'qitem-csv-tests' : 'qitem-csv-file', waitsOn: { kind: 'question', text: question, qitemId: asks[0]!.id } }
       : sent ? { column: 'waiting', kind: 'blocked', since: sent.at, sent, row: sent.seat === QA ? 'qitem-csv-tests' : 'qitem-csv-file' } : { since: from('attached') ? at.help : at.taken, row: from('attached') ? 'qitem-csv-help' : 'qitem-csv-file' }) });
   const loose = from('second') && !from('attached') ? [card('qitem-csv-help', { loose: true, title: HELP, since: at.help, row: 'qitem-csv-help', holder: { seat: DOCS, activity: 'running' } })] : [];
   const base = BOARD(), board = { ...base, missions: over ? base.missions : [...base.missions, { id: WALK.mission, title: WALK.title }], cards: [mine, ...loose, ...BOARD_CARDS.filter(c => c.column !== 'mine' && !c.loose)] };
   return {
     board, asks, details: {
       ...BOARD_DETAILS,
-      [id]: { thread, history, tasks, request: { at: at.asked, text: WALK.request, followups: [], answers: [] }, reports: over ? [{ id: 'qitem-csv-news', at: at.news, by: COORD, title: 'Export CSV prêt', text: REPORT }] : [],
+      [id]: { thread, history, tasks, request: { at: at.asked, text: WALK.request, followups: [], answers: settled.map(({ seat, ...a }) => ({ ...a, question: `Allow ${seat} to Bash: ${a.action}?` })) },
+        ...(from('attached') ? { attached: [{ at: at.attach, title: HELP, as: 'existing' as const }] } : {}), reports: over ? [{ id: 'qitem-csv-news', at: at.news, by: COORD, title: 'Export CSV prêt', text: REPORT }] : [],
         proofs: over ? [{ kind: 'pr', label: '21', ref: 'pr:21', state: 'open' }, { kind: 'ci', label: 'green', ref: 'ci:green', state: 'passed' }, { kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }] : from('returned') ? [{ kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }] : [] },
       'qitem-csv-help': { thread: [], proofs: [], history: [{ at: at.help, from: BUILD, to: DOCS, state: 'in-progress', title: HELP }], tasks: [{ id: 'qitem-csv-help', title: HELP, seat: DOCS, state: 'running', kind: 'working', at: at.help, loose: true }] }
     }

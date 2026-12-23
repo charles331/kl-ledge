@@ -1964,6 +1964,8 @@ export const en: Messages = {
           created: (who: string, title: string) => `${who} creates the task “${title}”.`,
           moved: (title: string | undefined, from: string, to: string, reason?: string) => `${title === undefined ? 'The task' : `“${title}”`} moves from ${from} to ${to}.${reason ? ` Reason: ${reason}` : ''}`,
           asks: (who: string, question: string) => `${who} asks you: “${question}”`, answered: (text: string) => `You answer: “${text}”.`,
+          allowed: 'You allow this command once.', refused: 'You deny the command.',
+          attached: (title: string) => `You attach “${title}” to this mission.`, attachedNew: 'You create a mission from this task.',
           said: (who: string, text: string) => `${who}: ${text}`
         },
         allTasks: (n: number) => `Show all tasks (${n})`, hideTasks: 'Hide the tasks',

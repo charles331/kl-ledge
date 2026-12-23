@@ -652,6 +652,23 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
     expect(heads()).toEqual(['Demande initiale', 'Compléments', 'Ta réponse · 09:51']);
     for (const text of ['Exporter les rapports en CSV.', 'Avec les dates.', 'Quel séparateur ?', 'Tu réponds : « Point-virgule ».']) expect(page()).toHaveTextContent(text);
   });
+  it('a permission the person settled is in « Historique » and « Demande » in the mockup\'s words, with its command', async () => {
+    const said = (min: number, text: string, extra: object) => ({ at: at(10, min), text, ...extra });
+    const answers = [said(5, 'Allow', { permission: 'allowed', action: 'pnpm test' }), said(6, 'Deny', { permission: 'refused', action: 'git push' }), said(7, 'Allow always', { action: 'ls' })];
+    const question = 'Allow dev-front to Bash: pnpm test?';
+    await open(MISSION(), { ...DETAIL, thread: answers.map(a => ({ ...a, by: 'ledge@external', kind: 'answer' })), history: [], request: { ...DETAIL.request!, answers: answers.map(a => ({ ...a, question })) } } as Detail);
+    expect(events()).toEqual(['10:07|Tu réponds : « Allow always ».ls', '10:06|Tu refuses la commande.git push', '10:05|Tu autorises cette commande une fois.pnpm test']);
+    await userEvent.click(tab('Demande'));
+    const said1 = within(page()).getByRole('heading', { name: 'Ta réponse · 10:05' }).parentElement!;
+    expect(said1).toHaveTextContent(/^Ta réponse · 10:05Tu autorises cette commande une fois\.pnpm test$/);
+    expect(within(page()).getByRole('heading', { name: 'Ta réponse · 10:06' }).parentElement).toHaveTextContent('Tu refuses la commande.git push');
+    // Neither once nor refused: OpenRig's own question says what the words answered.
+    expect(within(page()).getByRole('heading', { name: 'Ta réponse · 10:07' }).parentElement).toHaveTextContent(`${question}Tu réponds : « Allow always ».`);
+  });
+  it('attaching a task is in « Historique »', async () => {
+    await open(MISSION(), { ...DETAIL, thread: [], history: [], attached: [{ at: at(10, 1), title: 'Export CSV des rapports', as: 'new' }, { at: at(10, 2), title: 'Écrire l’aide', as: 'existing' }] } as Detail);
+    expect(events()).toEqual(['10:02|Tu rattaches « Écrire l’aide » à cette mission.', '10:01|Tu crées une mission à partir de cette tâche.']);
+  });
   it('the ask, the gestures and the reply stay in sight on the three tabs, with the draft', async () => {
     const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
     await userEvent.click(hitOf('Miniatures'));

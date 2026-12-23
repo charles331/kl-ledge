@@ -135,19 +135,26 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
   );
 }
 
-/** « Historique »: what was said, asked, answered, handed on and moved to another seat, newest first, in the words of the rows. */
+/** What the person answered, in words: a permission given once or refused says so, any other answer is quoted. */
+function useAnswered(): (a: { text: string; permission?: 'allowed' | 'refused' | undefined }) => string {
+  const w = useI18n().t.ide.openrigPage.missions.events;
+  return a => (a.permission ? w[a.permission] : w.answered(a.text));
+}
+
+/** « Historique »: what was said, asked, answered, handed on, moved to another seat and attached, newest first, in the words of the rows. */
 function History({ detail, root, empty }: { detail: CardDetail; /** The first row's title. */ root: string | undefined; empty: string | null }): JSX.Element | null {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions, w = m.events;
-  const clock = useClock();
+  const clock = useClock(), answered = useAnswered();
   const events = eventsOf(detail, root);
   if (events.length === 0) return empty === null ? null : <><h4>{m.history}</h4><p>{empty}</p></>;
   const name = (seat: string) => (seat === PERSON ? m.you : seatName(seat));
   const line = (e: CardEvent): string => {
     if (e.kind === 'moved') return w.moved(e.title, name(e.from), name(e.to), e.reason);
+    if (e.kind === 'attached') return e.as === 'new' ? w.attachedNew : w.attached(e.title);
     const me = e.by === PERSON, who = name(e.by);
     if (e.kind !== 'handoff') {
-      return e.kind === 'ask' ? w.asks(who, e.text) : e.kind === 'answer' ? w.answered(e.text) : w.said(me ? `${who.charAt(0).toUpperCase()}${who.slice(1)}` : who, e.text);
+      return e.kind === 'ask' ? w.asks(who, e.text) : e.kind === 'answer' ? answered(e) : w.said(me ? `${who.charAt(0).toUpperCase()}${who.slice(1)}` : who, e.text);
     }
     if (e.title === undefined) return me ? w.youMade(name(e.to ?? '')) : w.made(who, name(e.to ?? ''));
     if (e.to === e.by) return w.created(who, e.title);
@@ -162,6 +169,7 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
         <div key={events.length - i} className="orb-event">
           <time dateTime={e.at}>{clock(e.at)}</time>
           <span title={e.kind === 'moved' ? `${e.from} → ${e.to}` : e.kind === 'handoff' && e.to ? `${e.by} → ${e.to}` : e.by}>{line(e)}
+            {e.kind === 'answer' && e.action && <code className="orb-action">{e.action}</code>}
             {/* With no tasks to say it, the row's own state. */}
             {!detail.tasks && e.kind === 'handoff' && e.state && <span className="orb-mut"> · {e.state}</span>}
           </span>
@@ -221,7 +229,7 @@ function Deliverables({ detail }: { detail: CardDetail }): JSX.Element {
 function Request({ request }: { request: NonNullable<CardDetail['request']> }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const clock = useClock();
+  const clock = useClock(), answered = useAnswered();
   return (
     <>
       <h4>{m.firstRequest}</h4>
@@ -231,8 +239,10 @@ function Request({ request }: { request: NonNullable<CardDetail['request']> }): 
       {request.answers.map((a, i) => (
         <section key={i}>
           <h4>{m.yourAnswer(clock(a.at))}</h4>
-          <p className="orb-mut">{a.question}</p>
-          <p>{m.events.answered(a.text)}</p>
+          {/* Once or refused, the action itself says what was asked. */}
+          {!(a.permission && a.action) && <p className="orb-mut">{a.question}</p>}
+          <p>{answered(a)}</p>
+          {a.action && <code className="orb-action">{a.action}</code>}
         </section>
       ))}
     </>

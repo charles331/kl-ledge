@@ -1,4 +1,4 @@
-import type { BoardCard, BoardColumn, BoardKind, CardTask, HumanAsk, OpenRigCardDetail, OpenRigState, Pending, Session } from '@ledge/protocol';
+import { exactAction, type BoardCard, type BoardColumn, type BoardKind, type CardTask, type HumanAsk, type OpenRigCardDetail, type OpenRigState, type Pending, type Session } from '@ledge/protocol';
 
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
  *  choice. */
@@ -91,28 +91,11 @@ export function isPermissionAsk(ask: HumanAsk, older: Pick<BoardCard, 'kind'> | 
   return ask.questions.some(q => q.id === PERMISSION_QUESTION)
     || (older?.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))) && exactAction(ask) !== null);
 }
-/** A permission an agent asked through OpenRig's runner (ACP), as the agent described it: no exact action is known, no terminal shows it, and
- *  only its ask on the queue takes the answer. The first line says it, before any text of the agent's (runner-permissions.js 0.8.1). */
-export function runnerRequest(ask: Pick<HumanAsk, 'body' | 'summary'>): string | null {
-  if (!/^[^\n]*'s agent asks permission for one tool call\b/.test(ask.body)) return null;
-  return /^- \*\*Tool call:\*\* ([\s\S]+?), as the agent described it\.$/m.exec(ask.body)?.[1] ?? ask.summary;
-}
 /** What a permission offers here: allow once, then refuse, and nothing else (the owner's decision): not one that is for good, nor any other. */
 export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' }> {
   const kept = options.filter(o => !isAlways(o)).map(o => ({ id: o.id, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }));
   return (['allow', 'refuse'] as const).flatMap(as => { const one = kept.find(o => o.as === as); return one ? [{ id: one.id, as }] : []; });
 }
-/** The tool whose text is a shell command: any other is named beside what it would do. */
-export const SHELL = 'Bash';
-/** The exact action OpenRig quotes in the body of a harness's permission prompt (runner-permissions.js 0.8.1), with its tool. `whole` only
- *  when nothing of it was cut, by OpenRig or on its way here, nor masked: what the person cannot read is not theirs to allow. */
-export function exactAction(ask: Pick<HumanAsk, 'body' | 'bodyTruncated'>): { text: string; tool?: string | undefined; whole: boolean; masked: boolean } | null {
-  const m = /\*\*The exact action:\*\*\s*\n(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\1(?:\n|$)/.exec(ask.body);
-  if (!m) return null;
-  const after = ask.body.slice(m.index + m[0].length), masked = m[2]!.includes('[REDACTED]') || after.includes('shown as [REDACTED]');
-  return { text: m[2]!, tool: /^- \*\*Tool:\*\* (.+?)(?:, described by .*)?$/m.exec(ask.body.slice(0, m.index))?.[1], masked, whole: !masked && !ask.bodyTruncated && !/, cut at \d+ characters\b/.test(after) };
-}
-
 /** What the session of a seat holds that its « Autoriser une fois » and « Refuser » can answer: a permission shown by its terminal, that
  *  Ledge drives and sees now, and knows whole (`whole`, absent from an older daemon): a command, or a change with its lines. Anything else,
  *  a plan, a form or a harness's own dialog is read and answered in the session. */
@@ -139,14 +122,15 @@ export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; a
 export const newId = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 /** The person's own address on OpenRig's rows. */
 export const PERSON = 'ledge@external';
-/** One line of a card's « Historique »: a note, a question to the person, their answer, a row given to a seat, or a row moved to another
- *  seat since. `title` is missing when the detail does not name the row, `to` when it does not say who first took it. */
-export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string }
+/** One line of a card's « Historique »: a note, a question to the person, their answer (with the action when it settled a permission), a
+ *  row given to a seat, a row moved to another seat since, or a task the person attached to the mission. `title` is missing when the detail does not name the row, `to` when it does not say who first took it. */
+export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string; permission?: 'allowed' | 'refused' | undefined; action?: string | undefined }
+  | { at: string; by: string; kind: 'attached'; title: string; as: 'existing' | 'new' }
   | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string }
   | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string; reason?: string | undefined };
 /** What happened on a card, newest first, from its thread and its rows. A daemon that does not title the rows has the titles of all but
  *  the first in the thread; the first one's is then the card's own (`root`), when the person's request or a single task started it. */
-export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history'>, root?: string): CardEvent[] {
+export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history' | 'attached'>, root?: string): CardEvent[] {
   const titled = d.thread.filter(e => e.kind === 'handoff');
   const given = d.history.flatMap((h, i): CardEvent[] => {
     const j = titled.findIndex(e => e.at === h.at && e.by === h.from && (h.title === undefined || e.text === h.title));
@@ -157,9 +141,10 @@ export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history'>, root?
     return [{ at: h.at, by: h.from, to: h.moves ? h.first : h.to, state: h.state, kind: 'handoff', title }, ...(h.moves ?? []).map((x): CardEvent => ({ ...x, kind: 'moved', title }))];
   });
   const rest = titled.map((e): CardEvent => ({ at: e.at, by: e.by, kind: 'handoff', title: e.text }));
-  const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ at: e.at, by: e.by, kind: e.kind, text: e.text }]));
+  const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ ...e, kind: e.kind }]));
+  const attached = (d.attached ?? []).map((a): CardEvent => ({ ...a, by: PERSON, kind: 'attached' }));
   // Within one instant a row is given before anything is said on it.
-  return [...given, ...rest, ...said].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
+  return [...given, ...rest, ...said, ...attached].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
 }
 /** What of a card its detail depends on: not the updates seen, nor what its seat is doing at this moment. */
 const gist = ({ updates: _, holder, ...c }: BoardCard): string => JSON.stringify({ ...c, holder: holder?.seat });

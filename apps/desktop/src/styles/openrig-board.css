@@ -157,6 +157,7 @@
 .orb-doing b { font-weight: 550; }
 .orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }
 .orb-event > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-action { display: block; margin-top: 2px; color: var(--b-ink2); font: 11px/1.55 'Geist Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .orb-event > span { min-width: 0; padding-left: 10px; border-left: 2px solid var(--b-line2); white-space: pre-wrap; }
 .orb-tasks { margin: 14px 0; padding: 10px 0; border-top: 1px solid var(--b-line); }
 .orb .orb-tasks button { border: 0; background: none; color: var(--b-ink); font: inherit; text-align: left; cursor: pointer; }

@@ -815,6 +815,15 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await isIn(RUNNING, 'En cours', 0);
     await expect(need).toHaveCount(0);
     await expect(p.locator('.orb-doing')).toHaveCount(2);
+    // What was allowed stays said, with its command: in « Historique », and in « Demande » among the person's answers.
+    const event = (text: string) => p.locator('.orb-event').filter({ hasText: text });
+    const answer = (n: number) => p.getByRole('tabpanel').locator('section').filter({ has: page.getByRole('heading', { name: /^Ta réponse · \d\d:\d\d$/ }) }).nth(n);
+    await p.getByRole('tab', { name: 'Demande' }).click();
+    await expect(answer(0)).toHaveText(new RegExp(`Tu autorises cette commande une fois\\.${WALK.run.replaceAll('.', '\\.')}$`));
+    await at(p, 'autorisee-demande');
+    await p.getByRole('tab', { name: 'Activité' }).click();
+    await expect(event('Tu autorises cette commande une fois.')).toContainText(WALK.run);
+    await at(p, 'autorisee-historique');
 
     // The other agent asks for more than was wanted: refused, and nothing says that it was done.
     daemon.upsert(seat('dev-build', WALK.push));
@@ -846,6 +855,8 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await expect(board(page).getByText(`Tâche rattachée à « ${WALK.title} ».`)).toBeVisible();
     await mine.getByRole('button', { name: /^Détails/ }).click();
     await expect(p.locator('.orb-doing')).toHaveCount(3);
+    await expect(event('Tu refuses la commande.')).toContainText(WALK.push);
+    await expect(p.locator('.orb-event').first()).toContainText('Tu rattaches « Écrire la page d’aide de l’export » à cette mission.');
     await p.getByRole('button', { name: 'Voir toutes les tâches (4)' }).click();
     await at(p, 'trois-taches');
 
@@ -870,6 +881,8 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await expect(p.getByRole('button', { name: 'Relancer' })).toBeVisible();
     await p.getByRole('tab', { name: 'Demande' }).click();
     await expect(p.getByRole('tabpanel')).toContainText(WALK.request);
+    await expect(answer(1)).toContainText(`Tu refuses la commande.${WALK.push}`);
+    await at(p, 'livree-demande');
     await p.getByRole('button', { name: 'Fermer' }).click();
     await mine.scrollIntoViewIfNeeded();
     await at(main, 'livree');
