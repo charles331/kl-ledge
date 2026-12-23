@@ -151,8 +151,9 @@ describe('createOpenRig', () => {
     expect((await rig.state()).version).toBe('0.8.4');
   });
   it('the last rigs come back although the start said no, when OpenRig runs all the same (Studio is late)', async () => {
-    for (const runs of [true, false]) {
-      const { run, calls } = fakeRig({ status: { code: 0, stdout: JSON.stringify(runs ? STATUS : STOPPED) }, 'start --last': { code: 0 } });
+    const SILENT = { ...STATUS, daemon: { ...STATUS.daemon, reachable: false } };
+    for (const [status, runs] of [[STATUS, true], [STOPPED, false], [SILENT, false]] as const) {
+      const { run, calls } = fakeRig({ status: { code: 0, stdout: JSON.stringify(status) }, 'start --last': { code: 0 } });
       const rig = createOpenRig({ run, daemon: { start: async () => ({ code: 1, stdout: '', stderr: 'Studio is late' }), stop: async () => ({ code: 0, stdout: '', stderr: '' }) } });
       expect(await rig.act({ kind: 'daemon.start', restore: 'last' })).toMatchObject(runs ? { ok: true } : { ok: false, error: 'Studio is late' });
       expect(calls.includes('start --last')).toBe(runs);

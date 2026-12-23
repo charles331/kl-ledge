@@ -544,7 +544,10 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (args[0] === 'start') {
       const up = await daemon.start([]);
       // `rig daemon start` exits 1 when only Studio is late: the rigs come back all the same if OpenRig runs.
-      if (up.code !== 0 && obj(obj(parse((await run(['status', '--json'], STATUS_MS)).stdout)).daemon).state !== 'running') return up;
+      if (up.code !== 0) {
+        const there = obj(obj(parse((await run(['status', '--json'], STATUS_MS)).stdout)).daemon);
+        if (there.state !== 'running' || there.reachable === false) return up;
+      }
     }
     return run(args, timeoutMs);
   }
