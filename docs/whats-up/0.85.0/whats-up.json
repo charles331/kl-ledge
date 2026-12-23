@@ -11,6 +11,17 @@
         "title": "Your teams on one map",
         "text": "OpenRig › Topology shows who leads whom and the tasks in flight. An agent stalled on its task? Click it and wake it. “You” gathers what the teams ask of you."
       }
+    },
+    {
+      "id": "openrig-specs",
+      "title": "Tes specs, de la lecture au lancement",
+      "text": "OpenRig › Spécifications range tes specs par origine et montre qui compose chaque équipe. Lance une équipe en choisissant ses modèles, ou aligne celle qui s’est écartée de sa spec.",
+      "video": "openrig-specs.mp4",
+      "poster": "openrig-specs-poster.png",
+      "en": {
+        "title": "Your specs, from reading to launch",
+        "text": "OpenRig › Specs sorts your specs by origin and shows who makes up each team. Launch a team with the models you choose, or realign one that drifted from its spec."
+      }
     }
   ]
 }
