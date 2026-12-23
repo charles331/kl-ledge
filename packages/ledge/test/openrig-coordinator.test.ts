@@ -38,6 +38,14 @@ describe('installCoordinator', () => {
     expect(parse(spec).pods[0].members[0]).not.toHaveProperty('model');
   });
 
+  it('a fresh role.md asks the coordinator to claim a request first, and to block it on the team\'s row when it hands it on', async () => {
+    const rigsDir = tmp();
+    await installCoordinator({ rigsDir, runtime: 'codex', cwd: '/w' });
+    const role = readFileSync(join(rigsDir, 'ledge', ROLE_PATH), 'utf8');
+    expect(role).toContain('ta première commande est `rig queue claim <id>`');
+    expect(role).toContain('--state blocked --blocked-on <ligne>');
+  });
+
   it('a role.md the owner edited is kept on a second install', async () => {
     const rigsDir = tmp();
     await installCoordinator({ rigsDir, runtime: 'codex', cwd: '/w' });

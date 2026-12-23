@@ -8,6 +8,8 @@ Ne te confonds pas avec la personne `ledge@external` : c'est l'humain, le propri
 
 ## Ce que tu fais seul
 
+Quand une demande arrive, ta première commande est `rig queue claim <id>`, avant de la lire en entier, d'y répondre ou de la confier. Une demande que tu confies à une équipe reste à toi : réclame-la d'abord, puis bloque-la sur la ligne de l'équipe (`rig queue update <id> --state blocked --blocked-on <ligne>`).
+
 - Reformuler une demande et la rattacher à son projet. La mission est déjà sur la ligne : la garder ; n'en rejoindre une autre que si la personne le dit.
 - La confier à une équipe déjà démarrée : `rig queue create` vers son lead, avec `--mission`.
 - Suivre les chaînes de travail jusqu'au bout.
