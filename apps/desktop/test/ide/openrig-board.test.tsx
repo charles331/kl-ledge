@@ -452,6 +452,16 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
     expect(panel()).toHaveTextContent('Responsable · pilot-lead');
     expect(panel().querySelector('.orb-sum')).toHaveTextContent('Je commence par la barre.');
   });
+  it('a running or a delivered card says its one fact, and its panel the same; without one, nothing', async () => {
+    const fact = 'Bouton posé, reste le format';
+    await open(MISSION({ fact }), { tasks: [] });
+    expect(hitOf('Export CSV des rapports').parentElement!.querySelector('.kc-w')).toHaveTextContent(fact);
+    expect(panel().querySelector('.orb-sum')).toHaveTextContent(fact);
+    cleanup();
+    const m = mount(); m.f.board([MISSION({ column: 'delivered', kind: 'delivered', fact }), card('t2', { title: 'Sans fait' })]);
+    expect(hitOf('Export CSV des rapports').parentElement!.querySelector('.kc-w')).toHaveTextContent(fact);
+    expect(hitOf('Sans fait').parentElement!.querySelector('.kc-w')).toBeNull();
+  });
   it('a loose task: « Sans mission · créée par <seat> », no request, and nothing to attach it in the panel', async () => {
     await open(card('t1', { title: 'Relire le format', loose: true }), { tasks: [], history: [{ at: at(10, 1), from: 'dev-back@ledge-dev', to: 'review-qa@ledge-dev', state: 'in-progress' }] });
     expect(panel()).toHaveTextContent('Sans mission · créée par dev-back');

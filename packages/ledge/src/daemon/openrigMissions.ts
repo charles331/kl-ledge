@@ -344,7 +344,8 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   const keep = (r: Json) => { const id = str(r.qitemId); if (id) rowCache.set(id, r); };
   /** A row's journal, or null when it could not be read. */
   const journal = async (r: Json): Promise<Json[] | null> => {
-    const id = str(r.qitemId)!, updated = str(r.tsUpdated) ?? '';
+    // A note alone does not move the row's update time, only its last meaningful change.
+    const id = str(r.qitemId)!, updated = `${str(r.tsUpdated) ?? ''} ${JSON.stringify(obj(obj(r.waiting).lastMeaningfulChange).id) ?? ''}`.trim();
     const known = journals.get(id);
     if (known && known.updated === updated && (!o.fresh || reread.has(id))) return known.steps;
     const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);

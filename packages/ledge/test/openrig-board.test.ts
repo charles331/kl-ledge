@@ -1788,6 +1788,45 @@ describe('#217 board: a mission\'s detail', () => {
   });
 });
 
+describe('#217 board: the one fact of a card that runs or was delivered', () => {
+  const M1 = ['mission:M1'], held = { claimedAt: t('19:01'), tsUpdated: t('19:30') }, running = stateWith({ [BACK]: 'running', [LEAD]: 'running', [QA]: 'running' });
+  const req = row('req', PERSON, LEAD, 'in-progress', '19:00', { tags: ['ledge-request', ...M1], summary: 'Exporter', ...held, tsUpdated: t('19:02') });
+  const part = (id: string, seat: string, extra: Record<string, unknown> = {}) => row(id, LEAD, seat, 'in-progress', '19:10', { tags: M1, ...held, ...extra });
+  const factOf = async (o: Parameters<typeof boardOf>[0], id = 'req') => { const c = card((await boardOf({ state: running, ...o }).board.read()).cards, id)!; return [c.column, c.fact]; };
+
+  it('the last note of the mission\'s work, on one line, whichever of its tasks it is on', async () => {
+    const steps = { w: [step('in-progress', '19:11', BACK, 'claimed'), step('in-progress', '19:20', BACK, 'Bouton posé,\n\nreste le format')], v: [step('in-progress', '19:15', QA, 'Premier passage')] };
+    expect(await factOf({ rows: [req, part('w', BACK), part('v', QA, { tsUpdated: t('19:40') })], steps })).toEqual(['running', 'Bouton posé, reste le format']);
+  });
+  it('else the deciding task\'s title when it is not the card\'s; else nothing', async () => {
+    const steps = { w: [step('in-progress', '19:11', BACK, 'claimed'), step('in-progress', '19:12', LEAD, 'Pense aux dates')] };
+    expect(await factOf({ rows: [req, part('w', BACK)], steps })).toEqual(['running', 'titre w']);
+    expect(await factOf({ rows: [req] })).toEqual(['running', undefined]);
+    expect(await factOf({ rows: [req, part('w', BACK, { summary: 'Exporter' })], steps })).toEqual(['running', undefined]);
+  });
+  it('a delivered card has its own, in « Livré » and in the archive; one that waits, refused or canceled has none', async () => {
+    const ended = { state: 'done', closureReason: 'no-follow-on', tsUpdated: t('19:30') };
+    const rows = [{ ...req, ...ended }], steps = { req: [step('done', '19:30', LEAD, 'PR #21 ouverte, CI verte')] };
+    expect(await factOf({ rows, steps })).toEqual(['delivered', 'PR #21 ouverte, CI verte']);
+    const old = await boardOf({ rows, steps, now: () => NOW + 3 * DELIVERED_MS }).board.archive();
+    expect(card(old.cards, 'req')).toMatchObject({ column: 'delivered', fact: 'PR #21 ouverte, CI verte' });
+    expect(await factOf({ rows: [{ ...req, ...ended, state: 'canceled', closureReason: 'canceled' }], steps })).toEqual(['delivered', undefined]);
+    expect(await factOf({ rows: [{ ...req, state: 'pending', claimedAt: null }], steps })).toEqual(['waiting', undefined]);
+  });
+  it('a note that does not move its row\'s update time is still the fact at the next read', async () => {
+    const steps: Record<string, unknown[]> = { req: [step('in-progress', '19:10', LEAD, 'Je lis')] };
+    const rows = [{ ...req, waiting: { lastMeaningfulChange: { id: 1, at: t('19:10') } } }];
+    const { board } = boardOf({ rows, steps, state: running });
+    expect(card((await board.read()).cards, 'req')!.fact).toBe('Je lis');
+    steps.req!.push(step('in-progress', '19:20', LEAD, 'J\'écris'));
+    rows[0]!.waiting = { lastMeaningfulChange: { id: 2, at: t('19:20') } };
+    expect(card((await board.read()).cards, 'req')!.fact).toBe('J\'écris');
+  });
+  it('a note is cut to a line of the message', async () => {
+    expect((await factOf({ rows: [req], steps: { req: [step('in-progress', '19:10', LEAD, 'x'.repeat(900))] } }))[1]).toHaveLength(300);
+  });
+});
+
 describe('#217 board: what the person settled outside the queue\'s own questions', () => {
   const M1 = ['mission:M1'], HOST = 'human@host', closed = { state: 'done', closureReason: 'no-follow-on' };
   const held = (hhmm: string, extra: Record<string, unknown> = {}) => ({ claimedAt: t(hhmm), tsUpdated: t(hhmm), ...extra });

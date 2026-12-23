@@ -710,6 +710,8 @@ export const BoardCardSchema = z.object({
   /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
   /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
    *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined),
+  /** #217: the one fact of a running or a delivered card, in the queue's own words: the last note of its work, else the title of the task
+   *  that decides its column, when that is not the card's. The other cards say theirs with `waitsOn`. */ fact: z.string().max(300).optional().catch(undefined),
   /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional(),
   /** #196: the auto-mode refusal the holder's last turn stopped on. Alone it makes the card a `permission` in `mine`, whose `waitsOn`
    *  says `<tool> : <action>` (what an older reader shows); with the seat's own ask, the ask leads and this is the drawer's. */

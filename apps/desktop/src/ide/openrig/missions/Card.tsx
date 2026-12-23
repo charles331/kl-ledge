@@ -37,15 +37,15 @@ export function useKindLabel(): (c: BoardCard) => string {
   return c => (c.sent ? m.sentLabels[c.sent.what] : m.kinds[c.kind]);
 }
 
-/** The one fact a card says about what it waits on, or why it ended; null when it has none. Its panel says the same. */
+/** The one fact a card says about what it waits on, what was last said of its work, or why it ended; null when it has none. Its panel says the same. */
 export function useFact(): (c: BoardCard) => ReactNode {
   const { t, lang } = useI18n();
   const m = t.ide.openrigPage.missions;
   const nobody = `${m.nobody.charAt(0).toUpperCase()}${m.nobody.slice(1)}`;
   return card => {
     const w = card.waitsOn, who = card.holder ? seatName(card.holder.seat) : null;
-    if (card.column === 'delivered') return card.kind === 'delivered' ? null : w?.text;
-    if (card.column === 'running') return null;
+    if (card.column === 'delivered') return card.kind === 'delivered' ? card.fact : w?.text;
+    if (card.column === 'running') return card.fact;
     if (card.sent) return m.resuming(seatName(card.sent.seat));
     if (card.kind === 'stalled') return who ? m.silentLine(who) : nobody;
     if (card.kind === 'unclaimed') return who ? m.notStarted(who) : nobody;
@@ -64,9 +64,8 @@ export interface CardAttach {
 }
 
 /**
- * One card of the board (docs/mockups/ledge-missions-answer.html): its state and age with the coloured edge, its title, one fact about
- * what it waits on, who holds it and what they do, « Détails › » on hover, and the badge of updates not seen. The card is a container: a
- * button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
+ * One card of the board (docs/mockups/ledge-missions-answer.html): its state and age with the coloured edge, its title, one fact,
+ * who holds it and what they do, « Détails › » on hover, and the badge of updates not seen. The card is a container: a button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
  * `openSeat` opens the holder's session, when Ledge knows it. `attach` absent: this machine cannot attach a task.
  */
 export function Card({ card, selected, onOpen, openSeat, attach }: {

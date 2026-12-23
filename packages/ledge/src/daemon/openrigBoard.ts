@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, CARD_REPORTS_MAX, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
+import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, CARD_LINE_MAX, CARD_REPORTS_MAX, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
@@ -11,7 +11,7 @@ import { attachedTo, permissionsOf } from './openrigSettled.js';
 import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
-  CHAIN_MAX, CHANGED_MS, delegates, ENDS, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
+  CHAIN_MAX, CHANGED_MS, delegates, ENDS, holderNotes, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
   type QueueReader
 } from './openrigMissions.js';
 import { isDrop, REROUTED, rerouteIn } from './openrigWords.js';
@@ -207,6 +207,22 @@ function stampOf(g: MissionCard, peek: QueueReader['peek'], asks: ReadonlyMap<st
   };
   const chains = g.members.map(m => [m.card.id, m.card.column, m.card.kind, m.card.since, m.open ? [...m.ids].sort().flatMap(rowOf) : []] as const).sort((a, b) => a[0].localeCompare(b[0]));
   return createHash('sha1').update(JSON.stringify([chains, g.card.asks.map(id => asks.get(id)?.updatedAt), ...(news.length ? [news.map(idOf).sort()] : [])])).digest('base64url').slice(0, 12);
+}
+
+/** The one fact of a running or a delivered card (`BoardCard.fact`). A row handed on is not asked, as its read took no journal of it; an
+ *  ended one that left the reads is read once, so the fact stays the same from one read to the next. */
+async function factOf(g: MissionCard, q: QueueReader): Promise<Pick<BoardCard, 'fact'>> {
+  const { column, kind, title, row } = g.card;
+  if (column !== 'running' && kind !== 'delivered') return {};
+  let last: { at: string; text: string } | undefined;
+  for (const id of g.ids) {
+    const r = await q.row(id);
+    if (!r || toPerson(r) || str(r.state) === 'handed-off' || str(r.handedOffTo)) continue;
+    const note = holderNotes(r, await q.journal(r) ?? []).at(-1);
+    if (note && (!last || note.at > last.at)) last = note;
+  }
+  const task = row ? q.peek(row) : undefined, text = last ? oneLine(last.text) : task ? titleOf(task) : '';
+  return text && text !== title ? { fact: text.length > CARD_LINE_MAX ? `${text.slice(0, CARD_LINE_MAX - 1)}…` : text } : {};
 }
 
 /** Whose chain it is: the person's own request with a mission, one the person, the coordinator or Max started, or another seat's. A
@@ -452,12 +468,12 @@ export function createBoard(deps: BoardDeps): BoardService {
       // found still open leaves, and the page is cut again.
       await nameMissions(q, members);
     } while (members.some(m => liveMissions.has(m.card.mission ?? '')));
-    const page = groupByMission(members, requests, taskTitles).map(g => {
+    const page = await Promise.all(groupByMission(members, requests, taskTitles).map(async g => {
       archived.set(g.card.id, { ...rootsOf(g), ...(g.card.row ? { row: g.card.row } : {}) });
-      if (g.card.column === 'delivered') return g.card;
+      if (g.card.column === 'delivered') return { ...g.card, ...await factOf(g, q) };
       // A mission read in part waits on the board, never « Livré »; here it is past, so it is shown as it ended, marked partial.
       return { ...g.card, column: 'delivered' as const, kind: g.members.find(m => m.row === g.card.row)?.card.kind ?? 'delivered' };
-    });
+    }));
     const last = page.at(-1);
     const more = start + page.length < all.length;
     const missions = page.flatMap(c => (c.mission ? [{ id: c.mission, title: c.title }] : []));
@@ -717,7 +733,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       count(e.qitemId, e.receivedAt);
       e.items?.forEach(i => count(i.qitemId, e.receivedAt));
     }
-    for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); }
+    for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); Object.assign(g.card, await factOf(g, q)); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
     liveMissions = new Set(everyGroup.flatMap(g => (g.card.mission && isOpen(g) ? [g.card.mission] : [])));

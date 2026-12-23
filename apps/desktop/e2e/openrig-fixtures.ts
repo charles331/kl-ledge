@@ -65,12 +65,12 @@ const card = (id: string, o: Partial<BoardCard>): BoardCard => ({ id, column: 'r
 export const BOARD_CARDS: BoardCard[] = [
   card('ask-team', { column: 'mine', kind: 'team_choice', title: 'Export CSV des rapports', since: ago(1), asks: ['ask-team'], holder: { seat: 'coord-agent@ledge' },
     waitsOn: { kind: 'question', text: 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', qitemId: 'ask-team' } }),
-  card('h3', { mission: 'hold-lot-1', title: 'Watcher de dossier', since: ago(12), holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' }, updates: 2 }),
+  card('h3', { mission: 'hold-lot-1', title: 'Watcher de dossier', since: ago(12), holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' }, updates: 2, fact: 'Le watcher voit les nouveaux fichiers ; reste à les compter dans le journal de la session quand le dossier en reçoit plusieurs d’un coup' }),
   card('h2', { mission: 'hold-lot-1', column: 'waiting', kind: 'blocked', title: 'Tests d’intégration Mica', since: ago(40), holder: { seat: 'qa@hold-dev', activity: 'idle' },
     waitsOn: { kind: 'row', text: 'Miniatures au premier scan', qitemId: 'h1' } }),
   card('h1', { mission: 'hold-lot-1', lead: 'orch-lead@hold-dev', row: 'qitem-20261222-merge', column: 'mine', kind: 'question', title: 'Miniatures au premier scan', since: ago(3), asks: ['ask-merge'], holder: { seat: 'review@hold-dev' },
     waitsOn: { kind: 'question', text: 'Fusionner la PR #12 maintenant ?', qitemId: 'ask-merge' } }),
-  card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: ago(60 * 20), holder: { seat: 'orch-lead@hold-dev' } }),
+  card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: ago(60 * 20), holder: { seat: 'orch-lead@hold-dev' }, fact: 'Spec relue, prête pour le plan' }),
   card('l3', { mission: 'ledge-258', lead: 'orch-lead@ledge-dev', column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', since: ago(4), asks: ['ask-perm'], holder: { seat: 'codex@ledge-dev' },
     waitsOn: { kind: 'question', text: 'Autoriser : git push origin fix/voice-label ?', qitemId: 'ask-perm' } }),
   card('l2', { mission: 'ledge-258', title: 'Bloc de code qui dépasse à 1280 px', since: ago(4), holder: { seat: 'dev@ledge-dev', activity: 'running', step: 'dev.build' } }),
@@ -81,7 +81,7 @@ export const BOARD_CARDS: BoardCard[] = [
   // #217: a task no mission holds, and one whose agent has not resumed since the person answered.
   card('t1', { loose: true, title: 'Relire le format du fichier CSV', since: ago(2), holder: { seat: 'qa@ledge-dev', activity: 'running' } }),
   card('s1', { mission: 'csv-dates', column: 'waiting', kind: 'blocked', title: 'Nom du fichier exporté', since: ago(1), holder: { seat: 'design@ledge-dev', activity: 'idle' }, sent: { at: ago(1), seat: 'design@ledge-dev', what: 'answered' } }),
-  card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: ago(60 * 22), holder: { seat: 'review@ledge-dev' } }),
+  card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: ago(60 * 22), holder: { seat: 'review@ledge-dev' }, fact: 'PR #10 fusionnée après relecture' }),
   card('l8', { mission: 'ledge-258', column: 'delivered', kind: 'canceled', title: 'Ancien thème clair', since: ago(60 * 23), holder: { seat: 'dev@ledge-dev' }, waitsOn: { kind: 'row', text: 'remplacé par le DS', qitemId: 'l8' } })
 ];
 const q = (id: string, seat: string, rig: string, role: string, summary: string, question: string, options: Array<[string, string, boolean?]>): HumanAsk => ({
@@ -254,9 +254,9 @@ export function walk(step: WalkStep, id: string): { board: ReturnType<typeof BOA
   ];
   const top = over ? COORD : held ?? sent?.seat ?? (step === 'sent' ? COORD : from('attached') ? DOCS : BUILD);
   const mine = card(id, { mission: WALK.mission, title: WALK.title, lead: COORD, stamp: step, holder: { seat: top, ...(over ? {} : { activity: held ? 'needs_input' : sent || step === 'sent' ? 'idle' : 'running' }) },
-    ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: at.asked, row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1 }
+    ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: at.asked, row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1, fact: 'PR #21 ouverte, CI verte.' }
       : held ? { column: 'mine', kind: 'permission', since: blocked, asks: asks.map(a => a.id), row: held === QA ? 'qitem-csv-tests' : 'qitem-csv-file', waitsOn: { kind: 'question', text: question, qitemId: asks[0]!.id } }
-      : sent ? { column: 'waiting', kind: 'blocked', since: sent.at, sent, row: sent.seat === QA ? 'qitem-csv-tests' : 'qitem-csv-file' } : { since: from('attached') ? at.help : at.taken, row: from('attached') ? 'qitem-csv-help' : 'qitem-csv-file' }) });
+      : sent ? { column: 'waiting', kind: 'blocked', since: sent.at, sent, row: sent.seat === QA ? 'qitem-csv-tests' : 'qitem-csv-file' } : { since: from('attached') ? at.help : at.taken, row: from('attached') ? 'qitem-csv-help' : 'qitem-csv-file', fact: from('attached') ? HELP : FILE }) });
   const loose = from('second') && !from('attached') ? [card('qitem-csv-help', { loose: true, title: HELP, since: at.help, row: 'qitem-csv-help', holder: { seat: DOCS, activity: 'running' } })] : [];
   const base = BOARD(), board = { ...base, missions: over ? base.missions : [...base.missions, { id: WALK.mission, title: WALK.title }], cards: [mine, ...loose, ...BOARD_CARDS.filter(c => c.column !== 'mine' && !c.loose)] };
   return {

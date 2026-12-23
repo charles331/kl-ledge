@@ -771,6 +771,7 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     // Two agents at once, one card: « En cours », both named in the panel, which stays open from here on.
     now('parallel');
     await isIn(RUNNING, 'En cours', 0);
+    await expect(mine.locator('.kc-w')).toHaveText('Écrire le fichier CSV');
     await mine.getByRole('button', { name: /^Détails/ }).click();
     await expect(p.locator('.orb-doing')).toHaveText([/^qa.*Tester l’export dans Chrome$/, /^dev-build.*Écrire le fichier CSV$/]);
     await expect(p.getByRole('button', { name: 'Voir toutes les tâches (3)' })).toBeVisible();
@@ -869,6 +870,7 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     // Everything is done: « Livré », and the result, sent to the person in a row of its own, is read whole in « Livrables ».
     now('delivered');
     await isIn(DELIVERED, 'Livré', 0);
+    await expect(mine.locator('.kc-w')).toHaveText('PR #21 ouverte, CI verte.');
     await expect(p.locator('.orb-doing')).toHaveCount(0);
     await expect(p.getByRole('region', { name: 'Terminées' }).locator('.orb-work')).toHaveCount(4);
     await at(p, 'livree-activite');
