@@ -3,6 +3,7 @@ import type { Fleet, MachineState } from '@ledge/fleet';
 import { SEMVER, type UpdateFailure } from '@ledge/protocol';
 import { compareVersions } from '@ledge/ui/semver';
 import type { UpdateSnapshot } from './store';
+import { isActive } from '../ide/openrig/infra/updateModel';
 import { onWindows } from '../native/agents';
 
 export type DaemonOffer = 'none' | 'offer' | 'manual';
@@ -36,7 +37,8 @@ const NONE: readonly DaemonStep[] = [];
 /** Every machine's daemon update and its journal (#48, spec §11): `update.daemon` goes to that machine (`fleet.sendTo`), the WSL's
  *  as a remote's. `start` sends `target` (the version the daemons follow). On its own, a daemon that is connected (open, ready),
  *  installed by npm under systemd and behind `auto` (the version Desktop runs, null outside the app) is sent `auto` once per
- *  version and per run of the app: a refusal is not retried by itself, « Update » still is. A daemon newer than Desktop is left
+ *  version and per run of the app: a refusal is not retried by itself, « Update » still is, but for `busy`, which an update of
+ *  OpenRig answers (#164): that one is sent again once OpenRig's is over. A daemon newer than Desktop is left
  *  as it is. An update is done when its machine is back, open, with at least the version sent; a silent one fails after `stallMs`. */
 export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage'>, machines: readonly MachineState[], target: string | null, auto: string | null, stallMs = DAEMON_STALL_MS): DaemonUpdates {
   const [journals, setJournals] = useState<ReadonlyMap<string, readonly DaemonStep[]>>(new Map());
@@ -44,6 +46,10 @@ export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage
   const sent = useRef(new Map<string, string>());
   const stalls = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const tried = useRef(new Set<string>());
+  // The machines whose update of its own was refused because another one ran there: OpenRig's end sends it again.
+  const byItself = useRef(new Set<string>()), waiting = useRef(new Set<string>());
+  const wanted = useRef({ machines, auto });
+  wanted.current = { machines, auto };
   const [updating, setUpdating] = useState<ReadonlySet<string>>(new Set());
   const sync = useCallback(() => setUpdating(new Set(sent.current.keys())), []);
   const add = useCallback((machine: string, s: DaemonStep) => {
@@ -56,21 +62,30 @@ export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage
   }, [sync]);
   useEffect(() => () => { for (const t of stalls.current.values()) clearTimeout(t); }, []);
 
-  useEffect(() => fleet.onMachineMessage((machine, m) => {
-    if (!sent.current.has(machine)) return;
-    if (m.type === 'update.progress') add(machine, { kind: m.step });
-    // `setup`: npm installed the version and its setup failed, said with the reason an older Desktop shows (SetupFailedSchema).
-    if (m.type === 'update.failed') add(machine, { kind: 'failed', reason: m.setup ? 'setup-failed' : m.reason, ...(m.detail ? { detail: m.detail } : {}), ...(m.command ? { command: m.command } : {}) });
-  }), [fleet, add]);
-
   const send = useCallback((machine: string, version: string, automatic: boolean) => {
     if (sent.current.has(machine)) return;
+    // « Update » pressed for the version that waits does not end the wait: refused the same way, it still goes out by itself.
+    const waited = waiting.current.delete(machine) && version === wanted.current.auto;
     if (!fleet.sendTo(machine, { type: 'update.daemon', version })) { add(machine, { kind: 'failed', reason: 'offline' }); return; }
+    if (automatic || waited) byItself.current.add(machine); else byItself.current.delete(machine);
     sent.current.set(machine, version);
     stalls.current.set(machine, setTimeout(() => { if (sent.current.has(machine)) add(machine, { kind: 'failed', reason: 'timeout' }); }, stallMs));
     sync();
     setJournals(j => new Map(j).set(machine, [...(j.get(machine) ?? NONE), { kind: 'sent', version, ...(automatic ? { auto: true as const } : {}) }]));
   }, [fleet, add, sync, stallMs]);
+
+  useEffect(() => fleet.onMachineMessage((machine, m) => {
+    if ((m.type === 'openrig.updateChanged' || m.type === 'openrig.updateState') && m.view && !isActive(m.view.run) && waiting.current.has(machine)) {
+      const { machines: all, auto: version } = wanted.current;
+      if (version && daemonOffer(all.find(x => x.id === machine), version) === 'offer') send(machine, version, true);
+      return;
+    }
+    if (!sent.current.has(machine)) return;
+    if (m.type === 'update.failed' && !m.setup && m.reason === 'busy' && byItself.current.has(machine)) waiting.current.add(machine);
+    if (m.type === 'update.progress') add(machine, { kind: m.step });
+    // `setup`: npm installed the version and its setup failed, said with the reason an older Desktop shows (SetupFailedSchema).
+    if (m.type === 'update.failed') add(machine, { kind: 'failed', reason: m.setup ? 'setup-failed' : m.reason, ...(m.detail ? { detail: m.detail } : {}), ...(m.command ? { command: m.command } : {}) });
+  }), [fleet, add, send]);
 
   // Back, open and ready with the version sent (or newer): done. Then, on its own, each connected daemon behind Desktop.
   const connected = machines.filter(m => m.status === 'open' && m.ready);
@@ -80,6 +95,8 @@ export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage
       const v = sent.current.get(m.id); const now = m.daemon?.version;
       if (v && now && SEMVER.test(now) && compareVersions(now, v) >= 0) add(m.id, { kind: 'done', version: now });
     }
+    // Gone while it waited: OpenRig's end can have been missed, so its return tries again.
+    for (const id of waiting.current) if (!connected.some(m => m.id === id)) { waiting.current.delete(id); tried.current.delete(`${id}@${auto}`); }
     if (!auto) return;
     for (const m of connected) {
       if (daemonOffer(m, auto) !== 'offer' || sent.current.has(m.id) || tried.current.has(`${m.id}@${auto}`)) continue;

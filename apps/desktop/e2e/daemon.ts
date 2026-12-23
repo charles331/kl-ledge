@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool, OpenRigLaunched, OpenRigSpecDuplicated, OpenRigSpecRemoved, OpenRigSpecSearched, OpenRigSpecValidated, RigLaunch, SpecDetail, SpecEntry, SpecList, OpenRigMap, SeatAnswer, SeatAsk } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool, OpenRigLaunched, OpenRigSpecDuplicated, OpenRigSpecRemoved, OpenRigSpecSearched, OpenRigSpecValidated, RigLaunch, SpecDetail, SpecEntry, SpecList, OpenRigMap, OpenRigUpdateAsk, OpenRigUpdateView, SeatAnswer, SeatAsk } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -41,10 +41,19 @@ export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'o
 /** #164: what `openrig.infra` and `openrig.log` answer, read at each ask so that a test may change it; absent, nothing answers.
  *  Give `daemon.openrigInfra` too, or the fleet answers « outdated ». */
 export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string };
+  /** OpenRig's update and backups (`openrig.update`, #164 lot 2): the view every ask answers with. Give `daemon.openrigUpdate` too, or nothing is asked. */ update?: OpenRigUpdateView;
+  /** How an ask that acts ends (its `result` or `error`; `update` may be changed first, and is what comes with it). Absent: `refused`, and « Me signaler » is saved. */
+  updateAct?: (ask: OpenRigUpdateAsk) => { result?: string; error?: string; folder?: string };
   /** What `openrig.map` answers (give `daemon.openrigMap`), and `openrig.seatAsk` by the gesture (give `daemon.openrigSeats`); undefined, nothing answers. */
   map?: { map: OpenRigMap } | { error: string }; seat?: (ask: SeatAsk, seat: string) => SeatAnswer | undefined }
 function answerInfra(ws: WebSocketRoute, msg: ClientMessage, extras: FakeInfra): void {
   if (msg.type === 'openrig.infra' && extras.infra) ws.send(JSON.stringify({ type: 'openrig.infraState', requestId: msg.requestId, ...extras.infra }));
+  if (msg.type === 'openrig.update' && extras.update) {
+    const { ask, requestId } = msg;
+    if (ask.kind === 'notify' && !extras.updateAct) extras.update = { ...extras.update, notify: ask.on };
+    const end = ask.kind === 'read' || ask.kind === 'check' ? {} : extras.updateAct?.(ask) ?? { result: ask.kind === 'notify' ? 'saved' : 'refused' };
+    ws.send(JSON.stringify({ type: 'openrig.updateState', requestId, view: extras.update, ...end }));
+  }
   if (msg.type === 'openrig.log' && extras.openrigLog) ws.send(JSON.stringify({ type: 'openrig.logText', requestId: msg.requestId, ...extras.openrigLog }));
   if (msg.type === 'openrig.map' && extras.map) ws.send(JSON.stringify({ type: 'openrig.mapState', requestId: msg.requestId, ...extras.map }));
   if (msg.type === 'openrig.seatAsk') { const answer = extras.seat?.(msg.ask, msg.seat); if (answer) ws.send(JSON.stringify({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer })); }

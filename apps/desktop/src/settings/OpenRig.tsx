@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 're
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { setOpenRigSpecSearch, useOpenRigSpecs } from '@ledge/fleet/openrigSpecs';
 import { useI18n } from '../i18n/lang';
+import { useUpdateRead } from '../ide/openrig/infra/input';
+import { useUpdateActs } from '../ide/openrig/infra/updates';
 import { prefsMachines, useDaemonPrefs } from '../ide/openrig/prefs';
 import { PermSegment } from '../ide/PermSegment';
 import { useRigsMachine } from '../workspace/prefs';
@@ -59,6 +61,27 @@ function RepoSpecs({ client, machine }: { client: DaemonClient; machine: string 
   );
 }
 
+/** Whether the machine tells of a new OpenRig (#164): its daemon's own setting, so nothing shows as changed before it is saved. */
+function NotifyRow({ client, machine, shown }: { client: DaemonClient; machine: string; shown: MachineState | undefined }): JSX.Element | null {
+  const { t } = useI18n();
+  const u = t.ide.openrigPage.infra.updates.setting;
+  const { read, update } = useUpdateRead({ client, machine, shown, refresh: nothing, reload: nothing });
+  const acts = useUpdateActs(machine, read);
+  const hint = useId();
+  if (!update) return null;
+  return (
+    <Row label={u.row}>
+      <div className="set-checks" role="group" aria-label={u.row} aria-describedby={hint}>
+        <Check label={u.notify} on={update.view?.notify ?? false} disabled={!update.view || update.error === 'offline' || acts.busy !== null || acts.unsure} onChange={on => void acts.act({ kind: 'notify', on })} />
+        <span className="set-hint" id={hint}>{u.hint}</span>
+        {acts.said && acts.said.code !== 'unsure' && <span className="set-hint" role="alert">{u.failed}</span>}
+      </div>
+    </Row>
+  );
+}
+/** Settings shows no state of OpenRig's: there is none to read again here. */
+const nothing = (): void => {};
+
 /** Settings › OpenRig (docs/mockups/ledge-openrig-screens-complete.html `#set-page`): Ledge's preferences for OpenRig's daemon, per
  *  machine (R9), each written at once, and where its Ledge finds the specs. The machine chosen is the sidebar's. */
 export function OpenRigSettings({ client, machines }: { client: DaemonClient; machines: readonly MachineState[] }): JSX.Element {
@@ -89,6 +112,7 @@ export function OpenRigSettings({ client, machines }: { client: DaemonClient; ma
             <Check label={p.askBusy} on={prefs.askAlways} onChange={askAlways => save({ askAlways })} />
           </div>
         </Row>
+        <NotifyRow client={client} machine={machine} shown={machines.find(m => m.id === machine)} />
         {machines.find(m => m.id === machine)?.daemon?.openrigSpecs === true && <RepoSpecs key={machine} client={client} machine={machine} />}
       </Card>
     </div>

@@ -55,6 +55,18 @@ export function tokensOf(n: number, lang: string, c: Copy['usage']): string {
   return c.millions((n / 1_000_000).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 }
 
+/** « 38 Mo », « 5,4 Mo ». */
+export function sizeOf(bytes: number, locale: string, u: Pick<Copy['updates'], 'sizes'>): string {
+  const [n, unit] = bytes >= 999.5e6 ? [bytes / 1e9, u.sizes.gb] : bytes >= 99.5e3 ? [bytes / 1e6, u.sizes.mb] : [bytes / 1e3, u.sizes.kb];
+  return `${n.toLocaleString(locale, { maximumFractionDigits: n < 9.95 ? 1 : 0 })} ${unit}`;
+}
+
+/** How long a step took: « 6 s », « 1 min 12 ». */
+export function lastedOf(ms: number, u: Pick<Copy['updates'], 'seconds' | 'minutes'>): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? u.seconds(s) : u.minutes(Math.floor(s / 60), String(s % 60).padStart(2, '0'));
+}
+
 const UNIT = 'openrig-daemon.service', LEDGE = 'ledge-daemon.service';
 
 /** The drawing of the Supervision card: what runs OpenRig, its seats' tmux, and Ledge, each with the unit that holds it. Only what was

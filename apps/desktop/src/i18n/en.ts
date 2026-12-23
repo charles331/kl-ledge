@@ -1956,6 +1956,113 @@ export const en: Messages = {
           title: 'Coordinator', ready: 'ready', stopped: 'stopped', agent: 'Agent', address: 'Address', model: 'Model', kernel: 'Kernel', replaced: 'stopped, replaced', kernelRuns: 'running', none: 'Neither a coordinator nor a kernel on this machine.',
           open: 'Open its thread', restart: 'Restart…', start: 'Start', back: 'Back to the kernel…'
         },
+        updates: {
+          title: 'Updates and backups', newTitle: 'OpenRig update',
+          available: (v) => `${v} available`, current: 'up to date', unchecked: 'not checked', running: 'under way', attention: 'to settle',
+          version: 'OpenRig', checked: 'Checked', backup: 'Backup', room: 'Space used', beforeStop: 'before the stop', never: 'never', none: 'none',
+          backups: (n) => (n === 0 ? 'no backup' : pluralEn(n, '1 backup', `${n} backups`)),
+          sizes: { kb: 'kB', mb: 'MB', gb: 'GB' }, seconds: (s) => `${s} s`, minutes: (m, s) => `${m} min ${s}`,
+          offer: (from) => `You have ${from}. Ledge backs up the database, installs and restarts, once you agree.`,
+          noAnswer: 'The npm registry did not answer: the version is not checked.',
+          check: 'Check', checking: 'Checking…', open: 'Backups…', update: 'Update…', news: 'What’s new', detail: 'See the detail', steps: 'See the steps', journal: 'See the log',
+          said: {
+            refused: 'Ledge did nothing: OpenRig’s state has changed since.', no_space: 'Ledge did nothing: the disk is full.',
+            failed: 'Ledge could not do it.', unsure: 'Ledge did not get the answer: it may be done. It reads the state again before offering it again.', timeout: 'Ledge did not get the answer in time.'
+          },
+          offline: (machine) => `${machine} is offline: what shows is the last read.`,
+          refused: {
+            not_npm: 'Ledge cannot update this OpenRig: npm did not install it. Run this command yourself:',
+            not_writable: 'Ledge cannot update OpenRig: npm’s folder is write-protected. Run this command yourself:',
+            unit_outdated: 'OpenRig’s service comes from an older Ledge: it could start OpenRig in the middle of the update. Run this command, then check again:',
+            other_install: 'The OpenRig that runs is not the one of the rig command. Stop it, then check again.',
+            no_database: 'Ledge cannot find OpenRig’s database, and updates nothing without backing it up.',
+            no_space: 'An update needs 500 MB free. Free some space, then check again.',
+            not_installed: 'OpenRig is not installed.'
+          },
+          refusedOther: 'Ledge cannot update this OpenRig for now.',
+          confirm: {
+            title: (machine) => `Update OpenRig on ${machine}?`,
+            text: (from, to) => `From ${from} to ${to}. OpenRig is stopped for about a minute.`,
+            stopped: (from, to) => `From ${from} to ${to}. OpenRig is already stopped; the update starts it.`,
+            seats: (n, working) => `${pluralEn(n, 'The seat keeps running', `The ${n} seats keep running`)} in tmux; ${working === 0 ? 'none is' : pluralEn(working, '1 is', `${working} are`)} working right now.`,
+            cut: 'Nothing passes from one seat to another during the stop.',
+            base: 'The new version may convert the database: the backup is the way back.',
+            go: 'Update', cancel: 'Cancel', gone: 'This version is no longer offered.'
+          },
+          step: {
+            prepare: { wait: (v) => `Download and try ${v}`, run: (v) => `Downloading and trying ${v}…`, done: (v) => `${v} downloaded and tried`, fail: (v) => `Download and trial of ${v}` },
+            stop: { wait: () => 'Stop OpenRig', run: () => 'Stopping OpenRig…', done: () => 'OpenRig stopped', fail: () => 'Stop of OpenRig' },
+            backup: { wait: () => 'Back up the database', run: () => 'Backing up the database…', done: () => 'Database backed up', fail: () => 'Backup of the database' },
+            install: { wait: () => 'Install ', run: (v) => `Installing ${v}…`, done: (v) => `${v} installed`, fail: (v) => `Install of ${v}` },
+            start: { wait: () => 'Restart and check', run: () => 'Restarting and checking…', done: (v) => `OpenRig ${v} restarted`, fail: () => 'Start' }
+          },
+          marks: { w: 'to do', r: 'under way', d: 'done', k: 'failed' },
+          restarted: (v) => `OpenRig ${v} started again`,
+          silent: 'no answer after 4 min', noReply: 'no answer', died: (time) => `stopped after ${time}`, npmNetwork: 'npm: network unreachable', npmSpace: 'npm: the disk is full',
+          goesOn: 'Under way…', unknownPhase: 'This machine’s Ledge is newer: its step is not known here.',
+          follow: 'You can close this window: the card on the Infrastructure screen keeps following.', background: 'Continue in the background',
+          failedTitle: 'The update did not go through', lastFailed: (to) => `The update to ${to} did not go through.`, retry: 'Try again',
+          unchanged: (from) => `Nothing changed: OpenRig runs ${from} and your database is intact.`,
+          unchangedOff: (from) => `Nothing changed: OpenRig is stopped, on ${from}, and your database is intact.`,
+          unchangedSilent: (from) => `Nothing changed: OpenRig is on ${from}, but does not answer. Your database is intact.`,
+          byHand: (v) => `Another version of OpenRig was installed meanwhile: ${v}. Ledge leaves it alone.`, byHandUnknown: 'Another version of OpenRig was installed meanwhile. Ledge leaves it alone.',
+          unreadEnded: 'Ledge could not read where the last update stood.',
+          now: { running: 'OpenRig runs: there is nothing to do.', stopped: 'OpenRig is stopped: start it from the daemon’s card.', silent: 'OpenRig does not answer: read the log.' },
+          why: {
+            no_database: 'Ledge did not find OpenRig’s database: it stopped nothing.',
+            started_meanwhile: 'A seat or a terminal started OpenRig during the update. Wait until nothing starts it any more, then try again.',
+            interrupted: 'Ledge stopped during the update.', failed: 'Ledge could not go through with it.'
+          },
+          whyBackup: {
+            no_space: 'There is not enough space on the disk for the backup. Free some space, then try again.',
+            not_whole: 'The copy of the database was not whole: Ledge threw it away. Try again.',
+            changing: 'A file of OpenRig changed during each copy. Try again in a moment.',
+            no_database: 'Ledge did not find OpenRig’s database.'
+          },
+          whyBackupOther: 'The backup could not be made.',
+          notStopped: (pid) => `OpenRig did not stop${pid}: Ledge installed nothing. Stop it, then try again.`,
+          startTitle: (to) => `OpenRig ${to} does not start`, unfinishedTitle: 'The update is not finished',
+          back: (from, at) => `The database may have been converted. Going back to ${from} restores the database backed up${at}. What OpenRig wrote since would be lost; the current database is kept aside.`,
+          seatsGoOn: 'The seats keep running in tmux.', comeBack: (from) => `Go back to ${from}…`, retryStart: 'Try the start again',
+          answers: (to) => `OpenRig ${to} answers now: Ledge is finishing the update.`,
+          stillThere: (pid) => `OpenRig did not stop${pid}. Stop it, then do it again.`,
+          notReturned: 'The return could not be made', notPutBack: (from) => `Ledge could not put ${from} back in place`,
+          causes: { no_space: ': the disk is full. Free some space, then do it again.', not_writable: ': a folder is write-protected. Make it writable, then do it again.', not_found: ': the backup is no longer there. Put it back in its place, then do it again.' },
+          causeOther: '.',
+          halfTitle: (from) => `The return to ${from} is not finished`, half: (from) => `OpenRig stays stopped until the return to ${from} is finished.`, halfUp: (from) => `Ledge does not start OpenRig again until the return to ${from} is finished.`, finishReturn: 'Finish the return',
+          stopping: 'Ledge is still stopping the new version; the choices will show afterwards.',
+          ask: {
+            title: (from) => `Go back to OpenRig ${from}?`,
+            text: (at) => `The database backed up${at} is restored, with Studio and the plugins. What OpenRig wrote since is kept aside, in “Backups”, but no longer used.`,
+            skills: (to) => `The skills ${to} installed for your agents stay in their new version.`, go: (from) => `Go back to ${from}`
+          },
+          returningTitle: (from) => `Return to OpenRig ${from}`, returning: (from) => `Putting back ${from} and the saved database…`,
+          returnedTitle: (from) => `OpenRig is back on ${from}`, onBackup: (v, at) => `OpenRig runs ${v}, with the database backed up${at}.`, onBackupOff: (v, at) => `OpenRig is stopped, on ${v}, with the database backed up${at}.`,
+          onBackupSilent: (v, at) => `OpenRig is on ${v}, with the database backed up${at}, but does not answer.`, dataBack: (at) => `The database backed up${at} was restored.`,
+          sinceKept: (day) => `What OpenRig had written since is kept in “Backups”${day ? `, dated ${day}` : ''}.`,
+          byHandKept: 'To repair by hand, in OpenRig’s backups folder:', keptBackup: 'the database from before: ', keptAside: 'what the return set aside: ',
+          doneTitle: (to) => `OpenRig ${to} is installed`, done: 'The backup made before stays in “Backups”.',
+          rigsNotBack: (v) => `OpenRig ${v} is running. Some teams may not be back yet: check them in Topology.`,
+          stuckTitle: 'OpenRig is stopped', silentTitle: 'OpenRig does not answer', stuck: (from) => `${from} does not answer either. Ledge tries nothing more: read the log, then start OpenRig from the daemon’s card.`,
+          repair: 'This command reinstalls OpenRig; start it afterwards:',
+          npmRunning: 'npm is still at work on OpenRig: Ledge leaves it alone. It looks again every 30 seconds and goes on by itself when npm is done; it does not start OpenRig before.',
+          unreadTitle: 'Unreadable update',
+          unread: {
+            no_package: 'Ledge could not read where the update stood, and OpenRig is no longer installed whole. Reinstall it; Ledge goes on by itself once it is there.',
+            no_database: 'Ledge could not read where the update stood, and OpenRig’s database is no longer in its place. Put it back by hand from a backup; Ledge goes on by itself once it is there.',
+            whole: 'Ledge could not read where the update stood. OpenRig is whole.',
+            retrying: 'Ledge cannot read where the update stands. It tries again by itself, and touches nothing meanwhile.'
+          },
+          list: {
+            title: 'Database backups', at: (day, time) => `${day}, ${time}`,
+            before: (v) => `before ${v}`, made: (v) => `made on ${v}`, asked: 'made by Ledge', hand: 'made by hand', aside: 'set aside by a return',
+            folder: 'Open the folder', folderTip: 'A terminal opens in the folder.', noFolder: 'This backup is no longer there.', notOpened: (path) => `The terminal did not open. The folder: ${path}`,
+            remove: 'Delete…', removeAsk: 'Delete this backup? It cannot be recovered.', removeGo: 'Delete', cancel: 'Cancel', kept: 'Kept: an unfinished update needs it.',
+            note: 'Ledge never deletes a backup by itself. A copy made while OpenRig runs is still consistent.', former: (size) => `The former OpenRig version, kept for going back, takes ${size}.`,
+            now: 'Back up now', making: 'Backing up…', done: 'Backup made.', empty: 'No backup yet.'
+          },
+          setting: { row: 'OpenRig updates', notify: 'Tell me about a new version', hint: 'Ledge installs nothing without your agreement.', failed: 'Not saved.' }
+        },
         gateway: { title: 'Gateway', ready: 'connected', waiting: 'waiting', person: 'Person', isDefault: 'ledge · default', last: 'Last event', beforeStop: 'before the stop', none: 'none' },
         tmux: { title: 'tmux', sessions: (n) => pluralEn(n, '1 session', `${n} sessions`), none: 'no session', degraded: 'degraded', openrig: 'OpenRig', reachable: 'reachable', degradedText: 'OpenRig has trouble reaching its terminals', ledge: 'Ledge', apart: ', separate' },
         machines: { title: 'Machines', reachable: (n, all) => `${n} of ${all} reachable`, shown: 'shown', offline: 'offline', outdated: 'connected · Ledge to update', add: 'Add a machine…' },

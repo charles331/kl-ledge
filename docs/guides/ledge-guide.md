@@ -304,9 +304,17 @@ Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant 
 - « Daemon » : version, adresse, durée, réactivité, Node, « Redémarrer… » et « Arrêter… » ; la confirmation dit ce qui s'interrompt. OpenRig arrêté : « Démarrer OpenRig » ou « Démarrer sans les rigs » ;
 - « Coordinateur » : l'agent, son modèle, « Ouvrir son fil », « Relancer… », « Revenir au kernel… » ;
 - « Passerelle » : si les demandes d'OpenRig arrivent dans Ledge ; sinon « Connecter Ledge à OpenRig » ;
-- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches lâchées, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège).
+- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches lâchées, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège) ;
+- « Mises à jour et sauvegardes », dernière quand tout va bien : la version installée, la dernière vérification (« Vérifier » la refait), la dernière sauvegarde et la place prise. Quand une version est disponible, la carte devient « Mise à jour d'OpenRig » et passe devant, avec « Mettre à jour… » et « Nouveautés ». Elle n'est pas là si le daemon tourne sous Windows natif ou si le Ledge de la machine est trop ancien.
 
-En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig et les commandes `rig` lancées depuis Ledge ; « Copier le rapport » montre puis copie un résumé pour demander de l'aide, sans jeton, sans contenu de message, sans chemin personnel. Une machine hors ligne garde sa dernière lecture ; un Ledge trop ancien sur la machine ne montre que le daemon, le coordinateur et les machines.
+**Mettre OpenRig à jour.** Ledge n'installe rien sans accord. « Mettre à jour… » dit ce qui va se passer, puis Ledge télécharge et essaie la nouvelle version, arrête OpenRig, sauvegarde sa base, installe et redémarre. Les sièges continuent dans tmux ; rien ne passe de l'un à l'autre pendant l'arrêt. La fenêtre se ferme sans rien interrompre : la carte suit. Tant que la mise à jour tient OpenRig, on ne peut ni le démarrer ni l'arrêter ailleurs dans Ledge, ni arrêter, relancer ou changer un siège.
+- Un échec avant le démarrage remet l'ancienne version : « Voir le détail » dit pourquoi, « Réessayer » recommence, « Voir le journal » montre ce que npm a écrit.
+- Si la nouvelle version ne démarre pas, Ledge demande : « Réessayer le démarrage » ou « Revenir à … », qui remet aussi la base sauvegardée. Ce qu'OpenRig a écrit depuis est gardé dans « Sauvegardes » mais n'est plus utilisé ; les skills installés par la nouvelle version restent. Ce choix n'existe plus une fois que la nouvelle version a répondu.
+- Quand Ledge ne peut pas mettre à jour (OpenRig installé sans npm, dossier protégé, service d'un ancien Ledge…), la carte dit pourquoi et donne, s'il y en a une, la commande à lancer.
+
+**Les sauvegardes.** « Sauvegardes… » les liste avec leur date, leur taille et leur origine. « Sauvegarder maintenant » marche aussi quand OpenRig tourne. « Supprimer… » demande confirmation ; Ledge n'en supprime jamais seul, et garde celle dont une mise à jour non terminée a besoin. « Ouvrir le dossier », pour ce PC seulement, ouvre un terminal dans le dossier.
+
+En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig et les commandes lancées par Ledge (`rig`, et npm pendant une mise à jour) ; « Copier le rapport » montre puis copie un résumé pour demander de l'aide, sans jeton, sans contenu de message, sans chemin personnel. Une machine hors ligne garde sa dernière lecture ; un Ledge trop ancien sur la machine ne montre que le daemon, le coordinateur et les machines.
 
 « Spécifications » liste les specs à gauche : « Dans tes dépôts » (les `openrig/*.yaml` des dossiers de projets), « À toi » (`~/.openrig/specs`), « De Ledge », « Livrées avec OpenRig », et « Agents », un par rôle. Un point vert : une équipe tourne avec. Une spec illisible reste dans la liste, avec la ligne de l'erreur. Pour celle qui est ouverte :
 - « Composition » : ses membres par groupe, avec leur modèle et leur accès, et les écarts avec l'équipe qui tourne. « Aligner… » applique les écarts cochés à cette équipe, jamais au fichier : modèle, accès, siège absent à ajouter, siège en trop à retirer. Quand Ledge ne sait pas de quel fichier vient l'équipe, il le fait confirmer d'abord ;
@@ -316,7 +324,7 @@ En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig 
 
 « + Nouvelle », tant qu'OpenRig tourne, part d'une spec existante ou d'une petite équipe, ou envoie la description de l'équipe au coordinateur s'il reçoit les demandes. « Dupliquer… » copie la spec avec ses rôles, ou un agent avec ses fichiers, dans le dossier de l'utilisateur. « Ouvrir dans … », pour les specs des dépôts et celles de l'utilisateur seulement, ouvre son dossier dans l'éditeur choisi : Ledge n'a pas d'éditeur de specs. « Lancer… », sauf pour les specs de Ledge et du kernel, lance l'équipe, ouvre celle qui tourne déjà, reprend celle qui est arrêtée, ou en lance une copie sous un autre nom. « ⋯ » puis « Retirer… », pour les specs de l'utilisateur seulement : OpenRig supprime le fichier, Ledge en garde le texte dans `rig.yaml.removed`. Le `role.md` du coordinateur est le seul fichier modifiable ici (« Modifier » dans la page du rôle) ; quitter la page avec des modifications demande d'abord quoi en faire. Une machine dont le Ledge est trop ancien ne montre que ses rôles.
 
-Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, voir ses missions et ses équipes, écrire à un siège, changer son modèle, le relancer ou l'arrêter, voir, comparer, copier ou lancer une spec, lire un rôle, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
+Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, le mettre à jour, sauvegarder sa base, lire son journal, voir ses missions et ses équipes, écrire à un siège, changer son modèle, le relancer ou l'arrêter, voir, comparer, copier ou lancer une spec, lire un rôle, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
 
 #### Atelier (`atelier`)
 
@@ -378,7 +386,7 @@ La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alia
 
 ##### OpenRig (`openrig`)
 
-Les préférences de Ledge pour OpenRig, par machine (le menu en tête choisit la machine, la même que celle de la vue Rigs) : au démarrage, « Relancer les rigs qui tournaient » ou « Démarrer sans le kernel » ; les permissions proposées au lancement d'un rig ; avant un arrêt, un snapshot du rig et la confirmation même si aucun siège ne travaille ; « Specs des dépôts », pour que Ledge cherche ou non les `openrig/*.yaml` dans les dossiers des projets de cette machine. Ouvert aussi par « Réglages OpenRig » dans le menu OpenRig. Les machines dont le daemon tourne sous Windows natif (sans WSL) n'y sont pas, et sans autre machine ni la page ni « Réglages OpenRig » ne s'affichent. Y renvoyer l'utilisateur pour changer ce que font le démarrage et l'arrêt d'OpenRig, ou où Ledge cherche les specs.
+Les préférences de Ledge pour OpenRig, par machine (le menu en tête choisit la machine, la même que celle de la vue Rigs) : au démarrage, « Relancer les rigs qui tournaient » ou « Démarrer sans le kernel » ; les permissions proposées au lancement d'un rig ; avant un arrêt, un snapshot du rig et la confirmation même si aucun siège ne travaille ; « Me signaler une nouvelle version » d'OpenRig (décoché, la carte d'Infrastructure le dit encore, sans passer devant ni mettre de point dans le menu) ; « Specs des dépôts », pour que Ledge cherche ou non les `openrig/*.yaml` dans les dossiers des projets de cette machine. Ouvert aussi par « Réglages OpenRig » dans le menu OpenRig. Les machines dont le daemon tourne sous Windows natif (sans WSL) n'y sont pas, et sans autre machine ni la page ni « Réglages OpenRig » ne s'affichent. Y renvoyer l'utilisateur pour changer ce que font le démarrage et l'arrêt d'OpenRig, ou où Ledge cherche les specs.
 
 ##### Accès mobile (`mobile`)
 
@@ -568,6 +576,7 @@ Ces écrans ne sont pas des adresses : l'application les montre d'elle-même, se
 | suivre une MR ou une PR, la faire corriger, la fusionner | vue et onglet MR et PR |
 | démarrer, arrêter, lancer ou régler un rig OpenRig | vue Rigs, vue Rig, page OpenRig (Topologie), Lancer un rig |
 | voir, copier, vérifier ou lancer une spec, lire un rôle | page OpenRig › « Spécifications » |
+| mettre OpenRig à jour, sauvegarder sa base ou revenir en arrière | page OpenRig › Infrastructure, « Mises à jour et sauvegardes » |
 | ajouter un serveur | Réglages › Machines |
 | lier un téléphone | Réglages › Accès mobile |
 | changer l'agent proposé au lancement | Réglages › Général › Agent par défaut |
