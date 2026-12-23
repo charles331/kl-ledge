@@ -39,7 +39,7 @@ export const fr = {
     // Validated by the user, 20:52Z.
     uncertain: 'Envoi incertain : la réponse est peut-être partie. Réessayer ne l’enverra pas deux fois.',
     settlesAll: 'Cette réponse règle toute la demande, y compris les questions sans réponse.',
-    stopped: 'OpenRig est arrêté', already: 'Déjà réglée ailleurs'
+    already: 'Déjà réglée ailleurs'
   },
   side: {
     // docs/mockups/ledge-sidebar-names.html, card 2 (v2): a session's nickname as a field in place of the old « Renommer… » box.

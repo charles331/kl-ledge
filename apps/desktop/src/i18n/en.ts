@@ -19,7 +19,7 @@ export const en: Messages = {
     notSent: (why) => `Not sent: ${why}`,
     uncertain: 'Uncertain: the answer may have been sent. Retrying won’t send it twice.',
     settlesAll: 'This answer settles the whole request, including unanswered questions.',
-    stopped: 'OpenRig is stopped', already: 'Already settled elsewhere'
+    already: 'Already settled elsewhere'
   },
   side: {
     rename: {
