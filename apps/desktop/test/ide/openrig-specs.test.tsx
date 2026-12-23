@@ -191,7 +191,7 @@ describe('composition', () => {
     const back = screen.getByRole('region', { name: 'Dev back' });
     expect(back).toHaveTextContent('Dev backCCRôledev.backModèleopus-5-5tourne sur sonnet-5-5AccèsAuto');
     expect(back).toHaveClass('warn');
-    expect(screen.getByRole('region', { name: 'Relecteur' })).toHaveTextContent('RelecteurCXRôlereview.codexModèlegpt-5.6AccèsVerrouillétourne en Standard');
+    expect(screen.getByRole('region', { name: 'Relecteur' })).toHaveTextContent('RelecteurCXRôlereview.codexModèlegpt-5.6AccèsVerrouilléaccès réel : Standard');
     expect(screen.getByRole('region', { name: 'lead' })).not.toHaveClass('warn');
   });
   it('already set: « à sa prochaine reprise », not a gap', async () => {

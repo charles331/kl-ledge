@@ -1928,7 +1928,7 @@ export const fr = {
           model: (who: string) => `${who} a un autre modèle`, access: (who: string) => `${who} a un autre accès`, wider: (who: string) => `${who} a un accès plus large`,
           missing: (who: string) => `${who} est absent`, extra: (seat: string) => `${seat} est en trop`
         },
-        runsOn: (model: string) => `tourne sur ${model}`, runsIn: (access: string) => `tourne en ${access}`, notRunning: 'absent de l’équipe qui tourne',
+        runsOn: (model: string) => `tourne sur ${model}`, runsIn: (access: string) => `accès réel : ${access}`, notRunning: 'absent de l’équipe qui tourne',
         nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
         otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.', someAccess: 'Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.',
         noSeats: 'Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.', someSeats: 'Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.',
