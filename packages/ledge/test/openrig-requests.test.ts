@@ -158,6 +158,34 @@ describe('#217 attaching a task to a mission', () => {
   });
 });
 
+describe('#217 the gestures while OpenRig is updated (#164)', () => {
+  /** What the update makes of OpenRig: at work while it downloads, stopped from the backup to the start. */
+  const during = (state: 'running' | 'stopped') => gestures([row('lead', PERSON, LEAD, 'in-progress', '09:00')], { state: async () => ({ ...WITH_COORD, daemon: state === 'running' ? WITH_COORD.daemon : { state } }) });
+  const all = (svc: ReturnType<typeof gestures>['svc']): Array<[string, () => Promise<{ ok: boolean; error?: string }>]> => {
+    const at = { requestId: 'q', qitemId: 'lead' }, gesture = { type: 'openrig.unblock' as const, ...at }, note = { type: 'openrig.note' as const, ...at, text: 'hé' };
+    return [
+      ['request', () => svc.request({ type: 'openrig.request', requestId: 'q', id: 'abcd1234-x', text: 'Exporter', target: { kind: 'coordinator' }, mission: null, urgency: 'routine', askBeforeTeam: false })],
+      ['wake', () => svc.unblock({ ...gesture, gesture: 'wake' })], ['reassign', () => svc.unblock({ ...gesture, gesture: 'reassign', to: BACK })],
+      ['resume', () => svc.unblock({ ...gesture, gesture: 'resume' })], ['cancel', () => svc.unblock({ ...gesture, gesture: 'cancel' })],
+      ['comment', () => svc.note({ ...note, mode: 'comment' })], ['say now', () => svc.note({ ...note, mode: 'say_now' })], ['relaunch', () => svc.note({ ...note, mode: 'relaunch' })],
+      ['attach', () => svc.attach({ type: 'openrig.attach', ...at, mission: 'M1' })]
+    ];
+  };
+
+  it('are refused as with any stopped OpenRig, and nothing leaves: a `rig` command must not meet a database being copied', async () => {
+    const g = during('stopped');
+    for (const [name, go] of all(g.svc)) expect(await go(), name).toEqual({ ok: false, error: 'openrig_stopped' });
+    expect([g.calls, g.posts]).toEqual([[], []]);
+  });
+
+  it('go through while OpenRig still works, and none of them starts or stops it', async () => {
+    const g = during('running');
+    for (const [name, go] of all(g.svc)) await expect(go(), name).resolves.not.toMatchObject({ error: 'busy' });
+    expect(new Set(g.calls.map(a => a[0]))).toEqual(new Set(['queue', 'send']));
+    expect(g.posts.length).toBeGreaterThan(0);
+  });
+});
+
 describe('#217 a gesture on one task of a mission', () => {
   const rows = [row('lead', PERSON, LEAD, 'blocked', '09:00'), row('ops', LEAD, BACK, 'in-progress', '10:00'), row('else', LEAD, BACK, 'in-progress', '10:00')];
   const cards: Partial<RequestsDeps> = {
