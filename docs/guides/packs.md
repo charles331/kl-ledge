@@ -21,6 +21,8 @@ Un pack change l'apparence de Ledge avec des couleurs et des images. C'est un do
 
 PNG, WebP ou JPEG, posées à côté de `pack.json`. 2 Mo et 4096 pixels de côté au plus par image, 12 Mo pour tout le pack. Un nom d'image n'a ni espace ni accent. Les tailles ci-dessous sont des conseils.
 
+Derrière du texte (`surfaces`), Ledge limite la clarté des images pour que tout reste lisible. Des images sombres pour le thème sombre, claires pour le clair, gardent tout leur détail.
+
 | Dans `pack.json` | Ce que c'est | Taille conseillée |
 |---|---|---|
 | `icons.claude`, `.codex`, `.cursor`, `.omp`, `.agy` | Le logo de l'outil dans les listes et les onglets. Une forme simple : il est affiché très petit | 128 × 128 |
@@ -29,7 +31,7 @@ PNG, WebP ou JPEG, posées à côté de `pack.json`. 2 Mo et 4096 pixels de côt
 | `surfaces.thread` | Derrière une conversation | 1600 × 1000 |
 | `surfaces.terminal` | Derrière un terminal | 1600 × 1000 |
 | `atelier.floor` | Le sol de l'Atelier | 3200 × 2134 |
-| `atelier.clouds` | Passe au-dessus du sol. Fond transparent, et les quatre bords doivent se raccorder | 1600 × 1200 |
+| `atelier.clouds` | Passe au-dessus du sol. Fond transparent, ombre dessinée dans l'image, et les quatre bords doivent se raccorder | 1600 × 1200 |
 | `atelier.zone` | La place d'un projet. Elle s'étire : les coins gardent leur forme | 1280 × 860 |
 | `atelier.table` | La table d'un projet. Elle s'étire : les deux bouts gardent leur forme | 1140 × 380 |
 | `atelier.plaque` | Le panneau avec le nom du projet. Il s'étire, sauf ses deux bouts | 1008 × 128 |
