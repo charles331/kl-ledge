@@ -4,6 +4,17 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.86.1 - 2026-12-23
+
+### Améliorations
+
+- **Ledge, le coordinateur, prend ta demande dès qu'elle arrive.** Il la réclame avant tout le reste, puis, s'il la confie à une équipe, la met en attente sur le travail de cette équipe.
+- **OpenRig › Missions : le nombre de nouveautés d'une carte compte aussi les nouvelles qu'OpenRig n'a pas fait passer par le relais.** Avant, il restait à 0 pour une nouvelle qui n'avait pas été publiée.
+
+### Corrections
+
+- L'hôte des volets de terminal se ferme quand il n'a plus de volet, que le daemon soit connecté ou non.
+
 ## 0.86.0 - 2026-12-23
 
 ### Nouveautés
