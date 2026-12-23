@@ -63,7 +63,7 @@ import { createInfra, type InfraService } from './openrigInfra.js';
 import { createSeats, type SeatsService } from './openrigSeats.js';
 import { createMap, type MapService } from './openrigMap.js';
 import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
-import { createRequests, type RequestsService } from './openrigRequests.js';
+import { createRequests, rowOfUnblock, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
 import { isArchiveAfter, readArchiveAfter, writeArchiveAfter } from './boardArchive.js';
@@ -2022,7 +2022,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.request': { const r = await requests.request(msg); pushBoard(); return reply({ type: 'openrig.requested', requestId: msg.requestId, ...r }); }
       case 'openrig.unblock': {
         // The row the gesture acts on, taken now: the board may be read again before the gesture ends.
-        const row = msg.row ?? board.lastRow(msg.qitemId) ?? msg.qitemId;
+        const row = rowOfUnblock(msg, id => board.lastRow(id));
         const r = await requests.unblock(msg);
         if (r.ok && (msg.gesture === 'wake' || msg.gesture === 'resume')) board.sent(row, msg.gesture === 'wake' ? 'woken' : 'lifted');
         pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r });

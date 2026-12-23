@@ -176,6 +176,21 @@ describe('#217 a gesture on one task of a mission', () => {
     expect(dropped()).toEqual(['lead', 'ops']);
   });
 
+  it('with the row and the seat the person saw, both must hold: the row on that card, and still that seat\'s', async () => {
+    const g = gestures(rows, cards);
+    const ask = (row: string, seat: string, gesture: 'wake' | 'resume' | 'cancel' = 'wake') => g.svc.unblock({ ...unblock, gesture, row, seat });
+    for (const gesture of ['wake', 'resume', 'cancel'] as const) {
+      // `else` is that seat's, but on another card; `lead` is on the card, but another seat's.
+      expect(await ask('else', BACK, gesture)).toEqual({ ok: false, error: 'not_found' });
+      expect(await ask('lead', BACK, gesture)).toEqual({ ok: false, error: 'row_moved' });
+    }
+    expect([g.calls, g.posts]).toEqual([[], []]);
+    expect(await ask('lead', LEAD)).toEqual({ ok: true });
+    expect(g.calls).toEqual([['send', '--', LEAD, 'Ledge : la ligne lead attend ton travail.']]);
+    expect(await ask('lead', LEAD, 'cancel')).toEqual({ ok: true });
+    expect(g.posts.map(p => (p.body as { qitemId: string }).qitemId)).toEqual(['lead']);
+  });
+
   it('never acts on a row of another card', async () => {
     const g = gestures(rows, cards);
     for (const gesture of ['wake', 'resume', 'cancel'] as const)

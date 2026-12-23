@@ -105,6 +105,11 @@ export const SEAT = /^[A-Za-z0-9][^@\s]*@[^@\s]+$/;
 const seatRunning = (st: OpenRigState, seat: string): boolean =>
   st.rigs.some(r => r.nodes.some(n => n.session === seat && !n.stopped && n.lifecycleState !== 'stopped' && n.sessionStatus !== 'stopped'));
 
+/** The row a gesture acts on: the one it names; else, with the seat the person saw, that very row, even when its id is also a card's;
+ *  else the row that has the card's work now. */
+export const rowOfUnblock = (m: Pick<OpenRigUnblock, 'qitemId' | 'row' | 'seat'>, lastRow?: (cardId: string) => string | undefined): string =>
+  m.row ?? (m.seat !== undefined ? undefined : lastRow?.(m.qitemId)) ?? m.qitemId;
+
 export function createRequests(deps: RequestsDeps): RequestsService {
   /** OpenRig's API, or why nothing can go. */
   const reach = async (): Promise<{ st: OpenRigState; url: string } | { error: string }> => {
@@ -198,7 +203,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const to = m.to?.trim() ?? '';
     if (m.gesture === 'reassign' && !to) return { ok: false, error: 'to_required' };
     if (m.gesture === 'reassign' && !SEAT.test(to)) return { ok: false, error: 'invalid' };
-    const row = m.row ?? (m.seat !== undefined ? undefined : deps.lastRow?.(m.qitemId)) ?? m.qitemId;
+    const row = rowOfUnblock(m, deps.lastRow);
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     if (anothers(m)) return { ok: false, error: 'not_found' };
     const at = await reach();

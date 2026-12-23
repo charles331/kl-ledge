@@ -553,7 +553,7 @@ describe('#217 what the person sent is told to the board once it succeeded', () 
   it('a wake and a lifted wait, on the row they acted on; not a refusal nor another gesture', async () => {
     let ok = true;
     const requests = { async unblock() { return ok ? { ok } : { ok, error: 'refused' }; } } as unknown as ReturnType<typeof createRequests>;
-    const { c, sent } = await serve({ requests });
+    const { c, sent, board } = await serve({ requests });
     const send = async (m: Record<string, unknown>) => {
       const n = of(c.got, 'openrig.unblocked').length;
       c.send({ type: 'openrig.unblock', requestId: `u${n}`, qitemId: 'card', ...m });
@@ -563,6 +563,11 @@ describe('#217 what the person sent is told to the board once it succeeded', () 
     expect(await send({ gesture: 'wake' })).toEqual([['card', 'woken']]);
     expect(await send({ gesture: 'resume', row: 'task-1' })).toEqual([['task-1', 'lifted']]);
     expect(await send({ gesture: 'cancel', reason: 'plus utile' })).toEqual([]);
+    // Topologie names the row itself, with its seat: the card of the same id may have its work on another row.
+    board.lastRow = id => (id === 'card' ? 'task-2' : undefined);
+    expect(await send({ gesture: 'wake' })).toEqual([['task-2', 'woken']]);
+    expect(await send({ gesture: 'wake', seat: BACK })).toEqual([['card', 'woken']]);
+    expect(await send({ gesture: 'wake', seat: BACK, row: 'task-1' })).toEqual([['task-1', 'woken']]);
     ok = false;
     expect(await send({ gesture: 'wake' })).toEqual([]);
   });
