@@ -1184,8 +1184,20 @@ describe('#217 board: a mission over time', () => {
     expect(await live(old, at(27, '10:00'), {}, { said: ['r2'] }).read()).toMatchObject({ cards: [{ id: 'r1', column: 'delivered' }], events: [] });
     // Holding a seat's task that never had a card.
     const seat = [made('x', COORD, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 }), made('y', LEAD, BACK, 'done', at(27, '08:10'), at(27, '08:50'), { tags: M1 })];
-    expect((await live(seat, at(27, '10:00'), {}, { said: ['x'] }).read()).events).toEqual([]);
-    expect((await live(seat, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual(['delivered']);
+    const asked = [made('x', PERSON, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 }), seat[1]!];
+    expect((await live(asked, at(27, '10:00'), {}, { said: ['x'] }).read()).events).toEqual([]);
+    expect((await live(asked, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual(['delivered']);
+    expect((await live(seat, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual([]);
+  });
+
+  it('a mission only its team\'s tag makes tells nothing, « Livré » nor « Sans activité »; with a request of the person it does', async () => {
+    const team = (): Row[] => [made('ended', LEAD, BACK, 'done', at(27, '08:00'), at(27, '09:00'), { tags: ['mission:T1'] }),
+      made('quiet', LEAD, 'dev-front-2@ledge-dev', 'in-progress', at(27, '08:00'), at(27, '08:01'), { tags: ['mission:T2'] })];
+    const alone = await live(team(), at(27, '10:00'), {}, { said: [] }).read();
+    expect(alone.cards.map(c => [c.id, c.kind])).toEqual([['mission:T2', 'stalled'], ['mission:T1', 'delivered']]);
+    expect(alone.events).toEqual([]);
+    const requests = [made('r1', PERSON, LEAD, 'done', at(27, '07:00'), at(27, '07:30'), { tags: ['mission:T1'] }), made('r2', PERSON, LEAD, 'done', at(27, '07:00'), at(27, '07:30'), { tags: ['mission:T2'] })];
+    expect((await live([...team(), ...requests], at(27, '10:00'), {}, { said: [] }).read()).events).toEqual(['stalled', 'delivered']);
   });
 
   it('an open row to the person the asks do not list: the mission waits on that row, named (N4)', async () => {

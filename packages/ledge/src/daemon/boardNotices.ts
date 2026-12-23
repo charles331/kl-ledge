@@ -25,6 +25,10 @@ export type BoardEvent =
   | { kind: 'delivered'; card: BoardCard }
   | { kind: 'evening'; day: string; cards: { id: string; title: string; updates: number }[] };
 
+/** Whether a card may be told: a task without a mission, or a mission that only a team's tag makes, is the seats' own work, not the
+ *  person's (#217). It is shown on the board, never told. A mission has its first request's id, or `mission:<id>` when the person made none. */
+export const told = (c: BoardCard): boolean => !c.loose && !c.id.startsWith('mission:');
+
 /** What was said, by card: the `stalledSince` said for each, the delivered cards said, and the last evening summarised. */
 interface Said { v: 1; stalled: Record<string, string>; delivered: string[]; evening?: string }
 
@@ -106,8 +110,7 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
     const delivered = new Set(s.delivered.filter(id => over.has(id)));
     for (const [id, from] of ended ?? []) if (over.has(id) && from.length && from.every(f => s.delivered.includes(f))) delivered.add(id);
     for (const c of cards) {
-      // A task without a mission (#217) is a seat's own work, not the person's: it is shown on the board, never told.
-      if (c.loose) continue;
+      if (!told(c)) continue;
       // A new episode only when its start is later than the one already said. After a restart the board no longer knows when the
       // holder was last seen working (kept in memory), so the same episode can come back with an earlier start: it is the same.
       const kept = stalled[c.id];

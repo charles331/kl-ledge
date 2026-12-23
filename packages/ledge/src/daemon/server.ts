@@ -66,7 +66,7 @@ import { createSeats, type SeatsService } from './openrigSeats.js';
 import { createMap, type MapService } from './openrigMap.js';
 import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
 import { createRequests, rowOfUnblock, type RequestsService } from './openrigRequests.js';
-import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
+import { boardPushPayload, createBoardWatch, told, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
 import { isArchiveAfter, readArchiveAfter, writeArchiveAfter } from './boardArchive.js';
 import { externalNameOf, itemsFor, parseBoardCards, peerNameOf, seatOf, type GateStatus, type MessageAck, type OpenRigBoardChanged, type OpenRigState } from '@ledge/protocol';
@@ -516,7 +516,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       const cards = parseBoardCards(r.cards);
       if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
       for (const e of await boardWatch.read(cards, board.merged(), board.ended())) notifyBoard?.(e);
-      const evening = await boardWatch.evening(await gate.journal(), q => board.newsCardOf(q), new Map(cards.map(c => [c.id, c.title])));
+      const titles = new Map(cards.filter(told).map(c => [c.id, c.title]));
+      const evening = await boardWatch.evening(await gate.journal(), q => { const id = board.newsCardOf(q); return id !== undefined && titles.has(id) ? id : undefined; }, titles);
       if (evening) notifyBoard?.(evening);
     } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }
   };

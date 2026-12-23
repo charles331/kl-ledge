@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { PushPayloadSchema, type BoardCard, type HumanAsk, type Task } from '@ledge/protocol';
 import { createAskWatch, createNoticeFeed, noticesOf } from '../src/daemon/notices.js';
-import { boardPushPayload, createBoardWatch, EVENING_HOUR } from '../src/daemon/boardNotices.js';
+import { boardPushPayload, createBoardWatch, EVENING_HOUR, told } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 
 const T = (m: number): string => new Date(Date.UTC(2026, 10, 13, 10, m)).toISOString();
@@ -129,6 +129,15 @@ describe('createBoardWatch', () => {
     expect((await w.read([stalled('req', T(1))], new Map([['req', ['a']]]))).map(x => [x.kind, x.kind === 'stalled' && x.card.id])).toEqual([['stalled', 'req']]);
   });
 
+  it('nor is a mission without a request of the person, which only a team\'s tag makes (#217)', async () => {
+    const w = createBoardWatch(disk().deps), own = { mission: 'M' };
+    await w.read([card('a')]);
+    expect(await w.read([{ ...stalled('mission:M', T(1)), ...own }, { ...delivered('mission:N'), mission: 'N' }])).toEqual([]);
+    // The person then asks for something in it: from there on it is theirs.
+    expect((await w.read([{ ...delivered('req'), ...own }], new Map([['req', ['mission:M']]]))).map(x => x.kind)).toEqual(['delivered']);
+    expect([card('a'), { ...card('b'), loose: true as const }, { ...card('mission:M'), ...own }].map(told)).toEqual([true, false, false]);
+  });
+
   it('a delivered card back at work is forgotten, so its next delivery is told (#217)', async () => {
     const w = createBoardWatch(disk().deps);
     await w.read([card('a')]);
@@ -138,11 +147,11 @@ describe('createBoardWatch', () => {
   });
 
   it('chains told one by one, then shown as one mission: not told again; one of them new, the mission is told (#217)', async () => {
-    const told = () => createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":["x","z"]}', save: async () => {} });
-    const w = told();
-    expect(await w.read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'z']]]))).toEqual([]);
-    expect(await w.read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'z']]]))).toEqual([]);
-    expect(await told().read([delivered('mission:M')], undefined, new Map([['mission:M', ['x', 'w']]]))).toHaveLength(1);
+    const before = () => createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":["x","z"]}', save: async () => {} });
+    const w = before();
+    expect(await w.read([delivered('req')], undefined, new Map([['req', ['x', 'z']]]))).toEqual([]);
+    expect(await w.read([delivered('req')], undefined, new Map([['req', ['x', 'z']]]))).toEqual([]);
+    expect(await before().read([delivered('req')], undefined, new Map([['req', ['x', 'w']]]))).toHaveLength(1);
   });
 
   it('a card turning « lâchée » is said once for its stalledSince, again only for a new one', async () => {
