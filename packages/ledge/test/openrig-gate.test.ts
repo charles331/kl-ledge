@@ -15,6 +15,7 @@ type Call = { kind: 'rig'; args: string[] } | { kind: 'http'; method: string; pa
 
 function setup(over: {
   state?: OpenRigState;
+  /** The person's delivery class as `human show` reads it; null: none in the record. */ deliveryClass?: string | null;
   rig?: (args: string[]) => { code: number | null; stdout: string; stderr: string } | undefined;
   http?: (method: string, path: string, body: unknown, bearer: string | undefined) => { status: number; json: unknown } | undefined;
   act?: (a: OpenRigAction) => ActResult;
@@ -30,7 +31,8 @@ function setup(over: {
     calls.push({ kind: 'rig', args });
     const r = over.rig?.(args);
     if (r) return r;
-    if (args.join(' ') === `gateway human show ${RELAY_HANDLE} --json`) return { code: 0, stdout: JSON.stringify({ ok: true, record: { entityId: 'ledge', displayName: 'Ledge', connectorBindings: bindings, prefs: { deliveryClass: { value: 'B' }, away: { value: false } } } }), stderr: '' };
+    if (args.join(' ') === `gateway human show ${RELAY_HANDLE} --json`) return { code: 0, stdout: JSON.stringify({ ok: true, record: { entityId: 'ledge', displayName: 'Ledge', connectorBindings: bindings, prefs: { ...(over.deliveryClass === null ? {} : { deliveryClass: { value: over.deliveryClass ?? 'B' } }), away: { value: false } } } }), stderr: '' };
+    if (args.join(' ') === `gateway human set ${RELAY_HANDLE} delivery-class B`) return { code: 0, stdout: '{"ok":true}', stderr: '' };
     if (args[0] === 'gateway' && args[1] === 'human' && args[2] === 'set') {
       const [kind, connectorRef, , path, role, handle] = args[5]!.split(':');
       bindings[Number(args[4]!.slice('binding.'.length))] = { kind: kind!, connectorRef: connectorRef!, secretsRef: `file:${path}`, role: role!, handle: handle!.slice('handle='.length) };
@@ -256,9 +258,9 @@ linuxOnlySuite('hidden-in-native')('gate outbox', () => {
 linuxOnlySuite('hidden-in-native')('gate status', () => {
   it('not_set_up before connect, ready after, with isDefault and appAnswers', async () => {
     const s = setup();
-    expect(await s.gate.status()).toEqual({ state: 'not_set_up', isDefault: false, appAnswers: false });
+    expect(await s.gate.status()).toEqual({ state: 'not_set_up', isDefault: false, appAnswers: false, person: { id: 'ledge', deliveryClass: 'B', default: false } });
     await s.gate.setup('connect');
-    expect(await s.gate.status()).toEqual({ state: 'ready', isDefault: true, appAnswers: true });
+    expect(await s.gate.status()).toEqual({ state: 'ready', isDefault: true, appAnswers: true, person: { id: 'ledge', deliveryClass: 'B', default: true } });
   });
 
   it('not_set_up when relay.env is there but ledge has no relay binding on it', async () => {
@@ -283,6 +285,23 @@ linuxOnlySuite('hidden-in-native')('gate status', () => {
     const silent = setup({ http: (m, p) => m === 'GET' && p.startsWith('/api/gateway/relay/outbox') ? { status: 0, json: undefined } : undefined });
     await silent.gate.setup('connect');
     expect((await silent.gate.status()).state).toBe('unreachable');
+  });
+
+  it('person: the delivery class as OpenRig has it (8B), absent when unknown or unreadable', async () => {
+    for (const cls of ['B', 'C', 'D'] as const) {
+      const s = setup({ deliveryClass: cls });
+      await s.gate.setup('connect');
+      expect((await s.gate.status()).person).toEqual({ id: 'ledge', deliveryClass: cls, default: true });
+    }
+    for (const cls of [null, 'Z']) {
+      const s = setup({ deliveryClass: cls });
+      await s.gate.setup('connect');
+      expect((await s.gate.status()).person).toBeUndefined();
+    }
+    const gone = setup({ rig: a => (a[2] === 'show' ? { code: 1, stdout: '', stderr: 'unknown person' } : undefined) });
+    expect((await gone.gate.status()).person).toBeUndefined();
+    const absent = setup({ rig: a => (a[2] === 'show' ? { code: null, stdout: '', stderr: '' } : undefined) });
+    expect((await absent.gate.status()).person).toBeUndefined();
   });
 
   it('openrig_too_old below 0.8.1', async () => {
@@ -425,5 +444,34 @@ linuxOnlySuite('hidden-in-native')('gate custody fixes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ledge-gate-'));
     expect(await realGateFs.read(join(dir, 'absent'))).toBeNull();
     await expect(realGateFs.read(dir)).rejects.toMatchObject({ code: 'EISDIR' });
+  });
+});
+
+linuxOnlySuite('hidden-in-native')('gate person class (8B)', () => {
+  it('runs rig gateway human set ledge delivery-class B for the default person', async () => {
+    const s = setup({ deliveryClass: 'D' });
+    await s.gate.setup('connect');
+    s.calls.length = 0;
+    expect(await s.gate.setPersonClass('ledge', 'B')).toEqual({ ok: true });
+    expect(s.calls.filter(c => c.kind === 'rig').map(c => (c as { args: string[] }).args)).toEqual([['gateway', 'default'], ['gateway', 'human', 'set', 'ledge', 'delivery-class', 'B']]);
+  });
+
+  it('refuses another target, another person, or ledge while it is not the default, without running set', async () => {
+    const s = setup();
+    expect(await s.gate.setPersonClass('ledge', 'B')).toEqual({ ok: false, error: 'not_default_person' });
+    await s.gate.setup('connect');
+    expect(await s.gate.setPersonClass('ledge', 'C')).toEqual({ ok: false, error: 'invalid' });
+    expect(await s.gate.setPersonClass('ledge', 'A')).toEqual({ ok: false, error: 'invalid' });
+    expect(await s.gate.setPersonClass('alex', 'B')).toEqual({ ok: false, error: 'not_default_person' });
+    expect(s.calls.some(c => c.kind === 'rig' && c.args.includes('delivery-class'))).toBe(false);
+  });
+
+  it('passes what rig said on a refusal, and not_installed when rig did not run', async () => {
+    const refused = setup({ rig: a => (a.includes('delivery-class') ? { code: 1, stdout: JSON.stringify({ ok: false, error: 'registry is read-only' }), stderr: '' } : undefined) });
+    await refused.gate.setup('connect');
+    expect(await refused.gate.setPersonClass('ledge', 'B')).toEqual({ ok: false, error: 'refused', message: 'registry is read-only' });
+    const absent = setup({ rig: a => (a.includes('delivery-class') ? { code: null, stdout: '', stderr: '' } : undefined) });
+    await absent.gate.setup('connect');
+    expect(await absent.gate.setPersonClass('ledge', 'B')).toEqual({ ok: false, error: 'not_installed' });
   });
 });

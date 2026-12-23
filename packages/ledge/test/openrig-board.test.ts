@@ -133,9 +133,9 @@ describe('#162 board: À toi', () => {
 
 describe('#162 board: En attente', () => {
   it('blocked on a row someone else made: a real wait, the card names it', async () => {
-    const rows = [row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10') }), row('q-x', QA, BACK, 'in-progress', '18:05', { summary: 'PR 4, back' })];
+    const rows = [row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10') }), row('q-x', QA, BACK, 'pending', '18:05', { summary: 'PR 4, back' })];
     const r = await boardOf({ rows, steps: { b1: [step('pending', '18:00', PERSON, 'created'), step('blocked', '18:10', LEAD, 'Attend la PR 4')] } }).board.read();
-    expect(card(r.cards, 'b1')).toMatchObject({ column: 'waiting', kind: 'blocked', since: t('18:10'), waitsOn: { kind: 'row', qitemId: 'q-x', text: 'PR 4, back' } });
+    expect(card(r.cards, 'b1')).toMatchObject({ column: 'waiting', kind: 'blocked', since: t('18:10'), holder: { seat: LEAD }, waitsOn: { kind: 'row', qitemId: 'q-x', text: 'PR 4, back', holder: BACK, state: 'pending' } });
     // The row it waits on is review-qa's to the back, in no mission: a task « sans mission » of its own (#217).
     expect(card(r.cards, 'q-x')).toMatchObject({ loose: true });
     expect(card(r.cards, 'b1')!.loose).toBeUndefined();
@@ -154,6 +154,28 @@ describe('#162 board: En attente', () => {
     // Neither: no holder, no state.
     expect(await read([blocked()])).toEqual({ kind: 'row', text: 'q-x', qitemId: 'q-x' });
     expect(await read([blocked({ waiting: { blocker: { ref: 'q-other', owner: DESIGN, state: 'in-progress' } } })])).toEqual({ kind: 'row', text: 'q-x', qitemId: 'q-x' });
+  });
+
+  it('5B: blocked on another seat\'s row that moves: « En cours », held by that row\'s holder, saying that row; a task\'s place stays its own', async () => {
+    const steps = { b1: [step('pending', '18:00', PERSON, 'created'), step('blocked', '18:10', LEAD, 'Attend la PR 4')] };
+    const blocked = (extra: Partial<Row> = {}) => row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10'), ...extra });
+    const moving = row('q-x', QA, BACK, 'in-progress', '18:05', { summary: 'PR 4, back', claimedAt: t('18:06') });
+    const { board } = boardOf({ rows: [blocked(), moving], steps, state: stateWith({ [BACK]: 'running' }) });
+    const r = await board.read();
+    expect(card(r.cards, 'b1')).toMatchObject({ column: 'running', kind: 'working', since: t('18:10'), holder: { seat: BACK, activity: 'running' }, fact: 'PR 4, back',
+      waitsOn: { kind: 'row', qitemId: 'q-x', holder: BACK, state: 'in-progress' } });
+    // Known from OpenRig's word on it alone, the row unread: the same.
+    const told = blocked({ waiting: { blocker: { ref: 'q-x', owner: BACK, state: 'in-progress' } } });
+    expect(card((await boardOf({ rows: [told], steps }).board.read()).cards, 'b1')).toMatchObject({ column: 'running', kind: 'working', holder: { seat: BACK } });
+    // Not moving, or held by nobody known: a wait still.
+    for (const state of ['pending', 'blocked']) {
+      const other = row('q-x', QA, BACK, state, '18:05', { summary: 'PR 4, back' });
+      expect(card((await boardOf({ rows: [blocked(), other], steps }).board.read()).cards, 'b1')).toMatchObject({ column: 'waiting', kind: 'blocked', holder: { seat: LEAD } });
+    }
+    expect(card((await boardOf({ rows: [blocked()], steps }).board.read()).cards, 'b1')).toMatchObject({ column: 'waiting', kind: 'blocked' });
+    // The card's own task says where its row is: blocked.
+    const detail = await board.detail('b1');
+    expect(detail.tasks?.find(x => x.id === 'b1')).toMatchObject({ state: 'waiting', kind: 'blocked' });
   });
 
   it('blocked on external:<x> with a wake: an expected wait, its wake said', async () => {
@@ -2260,10 +2282,11 @@ describe('#217 board: the result of a request, sent to the person', () => {
   it('news with the mission\'s tag, or that answers one of its rows, is a report, newest first, and one line of the thread each', async () => {
     const d = await detail([req(), row('sub', BACK, QA, 'done', '17:10', { tags, closureReason: 'no-follow-on' }),
       news('n1', '17:50', { tags, replyTo: 'req' }), news('n2', '18:10', { replyTo: 'sub', sourceSession: QA, state: 'done' }), news('n3', '17:40', { tags })]);
+    // Never opened: all unseen.
     expect(d.reports).toEqual([
-      { id: 'n2', at: t('18:10'), by: QA, title: 'Résultat n2', text: '# Résultat\n\nTexte n2' },
-      { id: 'n1', at: t('17:50'), by: BACK, title: 'Résultat n1', text: '# Résultat\n\nTexte n1' },
-      { id: 'n3', at: t('17:40'), by: BACK, title: 'Résultat n3', text: '# Résultat\n\nTexte n3' }]);
+      { id: 'n2', at: t('18:10'), by: QA, title: 'Résultat n2', text: '# Résultat\n\nTexte n2', unseen: true },
+      { id: 'n1', at: t('17:50'), by: BACK, title: 'Résultat n1', text: '# Résultat\n\nTexte n1', unseen: true },
+      { id: 'n3', at: t('17:40'), by: BACK, title: 'Résultat n3', text: '# Résultat\n\nTexte n3', unseen: true }]);
     expect(d.thread.filter(e => e.text.startsWith('Résultat'))).toEqual([
       { at: t('17:40'), by: BACK, text: 'Résultat n3', kind: 'note' }, { at: t('17:50'), by: BACK, text: 'Résultat n1', kind: 'note' }, { at: t('18:10'), by: QA, text: 'Résultat n2', kind: 'note' }]);
     // The person was given no work.
@@ -2627,5 +2650,36 @@ describe('#196 deniedOf: the refusal a seat\'s last turn stopped on, from its Le
     expect(d?.text).toBe(`cmd ${EARLIER_MAX + 2}`);
     expect(d?.earlier).toHaveLength(EARLIER_MAX);
     expect(d?.earlier?.[0]?.text).toBe('cmd 2');
+  });
+});
+
+describe('Suivi des demandes 1A/2A: news on the card, read or not, and « Vu »', () => {
+  const news = (id: string, at: string, extra: Partial<Row> = {}) => row(id, BACK, PERSON, 'pending', at, { humanIntent: 'update', summary: `Nouvelle ${id}`, body: `Texte ${id}`, replyTo: 'req', ...extra });
+  const open = row('req', PERSON, COORD, 'in-progress', '17:00', { claimedAt: t('17:01') });
+
+  it('the card names its latest news not seen since the card was opened, and none once all are seen', async () => {
+    const rows = [open, news('n1', '19:40'), news('n2', '19:50')];
+    const at = async (seen?: string) => card((await boardOf({ rows, seen: id => (id === 'req' ? seen : undefined) }).board.read()).cards, 'req')!;
+    expect((await at()).news).toEqual({ id: 'n2', by: BACK, title: 'Nouvelle n2', at: t('19:50') });
+    expect((await at(t('19:45'))).news?.id).toBe('n2');
+    expect((await at(t('19:55'))).news).toBeUndefined();
+  });
+
+  it('the panel marks unseen the news since the opening before this one; « Vu » steps are grouped by gesture; newsOf lists the card\'s news', async () => {
+    const seenNote = 'mission-control:approve (seen in Ledge)';
+    const rows = [open, news('n1', '19:00', { state: 'done', closureReason: 'no-follow-on' }), news('n2', '19:01', { state: 'done' }), news('n3', '19:50'), row('x', BACK, PERSON, 'pending', '19:30', { humanIntent: 'update' })];
+    const steps = {
+      n1: [step('pending', '19:00', BACK, 'created'), step('done', '19:20', 'human@host', seenNote, { closureReason: 'no-follow-on' })],
+      n2: [step('pending', '19:01', BACK, 'created'), step('done', '19:20', 'human@host', seenNote)]
+    };
+    const { board } = boardOf({ rows, steps });
+    await board.read();
+    const d = await board.detail('req', { seenBefore: t('19:10') });
+    expect(d.reports?.map(r => [r.id, r.unseen ?? false])).toEqual([['n3', true], ['n2', false], ['n1', false]]);
+    expect(d.seen).toEqual([{ at: t('19:20'), ids: ['n1', 'n2'] }]);
+    expect([...board.newsOf('req')!].sort()).toEqual(['n1', 'n2', 'n3']);
+    expect(board.newsOf('other')).toBeUndefined();
+    // Never opened: every piece of news is unseen.
+    expect((await board.detail('req', { seenBefore: null })).reports?.every(r => r.unseen)).toBe(true);
   });
 });

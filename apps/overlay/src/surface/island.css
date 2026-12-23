@@ -18,6 +18,7 @@
 /* A request waiting for the person: the card takes the coral's tint. A question, a plan or a diff: an amber rim. */
 .di-island[data-phase="open"][data-kind="permission"] { --di-surface: color-mix(in srgb, var(--at-coral) 11%, var(--at-card)); --di-rim: color-mix(in srgb, var(--at-coral) 50%, transparent); }
 .di-island[data-phase="open"]:is([data-kind="question"], [data-kind="plan"], [data-kind="diff"], [data-ledge="ask"]) { --di-rim: color-mix(in srgb, var(--warning) 45%, var(--at-line2)); }
+.di-island[data-phase="open"][data-ledge="done"] { --di-rim: color-mix(in srgb, var(--success) 45%, var(--at-line2)); }
 .di-island[data-phase="open"][data-ledge="bad"] { --di-rim: color-mix(in srgb, var(--danger-text) 45%, var(--at-line2)); }
 /* Reduced motion: no trip and no bounce, a fade in and out. */
 .di-island[data-reduced] { transition: opacity .18s ease, background-color .2s ease, box-shadow .2s ease; }
@@ -41,7 +42,7 @@
 .di-id { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .di-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .di-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; line-height: 1; font-weight: 600; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 17%, transparent); }
-.di-badge[data-kind="finished"] { --tone: var(--success); }
+.di-badge:is([data-kind="finished"], [data-kind="result"]) { --tone: var(--success); }
 .di-badge[data-kind="error"] { --tone: var(--danger-text); }
 .di-badge[data-kind="permission"] { --tone: var(--at-coral); }
 .di-badge:is([data-kind="question"], [data-kind="plan"], [data-kind="diff"], [data-kind="rig"], [data-kind="decision"], [data-kind="routine"]) { --tone: var(--warning); }

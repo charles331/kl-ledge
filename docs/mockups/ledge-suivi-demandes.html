@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledge · Suivi des demandes</title>
+<meta name="claude:search" content="Mockup of Ledge Desktop's Missions board and of the island: how the person follows a request sent to the coordinator. News and the team's result coming back (read, unread), a request the coordinator has not taken, a request whose work goes on in a team. Two options per point, FR/EN, dark and light. Every agent and request is made up.">
+<style>
+/* Atelier « Établi » tokens. Dark: base #221f1b, coral #f27a63. Light: base #fbf7f1, coral #d6543d. */
+:root {
+  --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+  --at-pane: oklch(from var(--at-base) l min(c, .04) h);
+  --at-side: oklch(from var(--at-pane) calc(l - .018) c h);
+  --at-well: oklch(from var(--at-pane) calc(l - .04) c h);
+  --at-bench: oklch(from var(--at-pane) calc(l - .068) calc(c * .9) h);
+  --at-card: oklch(from var(--at-pane) calc(l + .04) c h);
+  --at-raise: oklch(from var(--at-pane) calc(l + .075) c h);
+  --at-ink: oklch(from var(--at-pane) .95 calc(c * .9 + .004) h);
+  --at-ink2: oklch(from var(--at-pane) .69 calc(c + .004) h);
+  --at-line: oklch(from var(--at-ink) l c h / .09);
+  --at-line2: oklch(from var(--at-ink) l c h / .17);
+  --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --destructive: #f87171; --danger-text: #f87171;
+  --muted-foreground: var(--at-ink2);
+  --page: #0d0c0b; --note: #2a2620;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --at-base: #fbf7f1; --at-coral: #d6543d; --at-coral-ink: #fff;
+  --at-pane: #fbf7f1; --at-side: #f3eee6; --at-well: #ece6dc; --at-bench: #e6dfd4; --at-card: #ffffff; --at-raise: #ebe4da;
+  --at-ink: #2b251f; --at-ink2: #6e6458; --at-line: #2b251f17; --at-line2: #2b251f2e;
+  --success: #0a7a55; --warning: #9a5b00; --info: #2563c9; --destructive: #c2352b; --danger-text: #c2352b;
+  --page: #e9e3d9; --note: #fff6df;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--at-ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 80px; }
+button { font: inherit; color: inherit; }
+.mono { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11.5px; }
+header.pg { max-width: 1340px; margin: 0 auto 8px; display: flex; align-items: flex-start; gap: 16px; }
+header.pg h1 { font-size: 21px; line-height: 27px; margin: 0 0 6px; }
+header.pg p { margin: 0; color: var(--at-ink2); max-width: 900px; }
+.tg { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.tg a { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--at-line2); color: var(--at-ink2); text-decoration: none; font-size: 12px; }
+.tg a.on { background: var(--at-raise); color: var(--at-ink); }
+
+article.card { max-width: 1340px; margin: 26px auto 0; background: var(--at-bench); border: 1px solid var(--at-line); border-radius: 16px; padding: 20px 22px 22px; }
+article.card > h2 { margin: 0 0 4px; font-size: 16px; line-height: 22px; display: flex; align-items: baseline; gap: 10px; }
+article.card > h2 .n { font: 600 11px 'Geist Mono', monospace; color: var(--at-ink2); }
+article.card > h2 .rec { font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--at-coral); border: 1px solid color-mix(in srgb, var(--at-coral) 50%, transparent); border-radius: 999px; padding: 1px 7px; }
+article.card > p.cap { margin: 0 0 14px; color: var(--at-ink2); max-width: 1000px; }
+article.card > p.cap b { color: var(--at-ink); font-weight: 550; }
+.why { align-self: start; margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--note); border: 1px solid var(--at-line); max-width: 1000px; line-height: 1.55; }
+.why b { font-weight: 600; }
+.why ul { margin: 4px 0 0; padding-left: 18px; }
+.prob { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.prob div { padding: 10px 12px; border-radius: 10px; background: var(--at-pane); border: 1px solid var(--at-line); line-height: 1.5; }
+.prob b { display: block; margin-bottom: 3px; font-weight: 600; }
+.prob .k { font: 600 10.5px 'Geist Mono', monospace; color: var(--warning); }
+
+/* The window frame around a board and its drawer. */
+.shot { position: relative; display: grid; grid-template-columns: 1fr 470px; gap: 10px; padding: 12px; background: var(--at-pane); border: 1px solid var(--at-line); border-radius: 12px; }
+.shot.solo { grid-template-columns: 1fr; }
+.shot.two { grid-template-columns: 1fr 1fr; background: none; border: 0; padding: 0; gap: 16px; }
+.opt-h { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 600; }
+.opt-h .tag { font: 600 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--at-line2); color: var(--at-ink2); }
+.opt-h .tag.rec { color: var(--at-coral); border-color: color-mix(in srgb, var(--at-coral) 50%, transparent); }
+.opt-p { margin: 0 0 10px; color: var(--at-ink2); line-height: 1.5; }
+.col-box { display: flex; flex-direction: column; min-width: 0; }
+.col-box > .frame { flex: 1; padding: 12px; background: var(--at-pane); border: 1px solid var(--at-line); border-radius: 12px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ===== openrig-board.css (kl/main), copied with the tokens above ===== */
+.orb {
+  --b-pane: var(--at-pane); --b-side: var(--at-side); --b-well: var(--at-well);
+  --b-card: var(--at-card); --b-raise: var(--at-raise); --b-ink: var(--at-ink); --b-ink2: var(--at-ink2);
+  --b-line: var(--at-line); --b-line2: var(--at-line2); --b-coral: var(--at-coral); --b-coral-ink: var(--at-coral-ink);
+  position: relative; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--b-ink); min-width: 0;
+}
+.orb-mut { color: var(--b-ink2); }
+.orb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: nowrap; }
+.orb-coord { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 13px; background: var(--b-pane); border: 1px solid var(--b-line); font-size: 12px; }
+.orb-coord b { font-weight: 500; }
+.orb-fill { flex: 1; }
+.orb .orb-chip { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--b-line2); background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; }
+.orb .orb-btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--b-coral); background: var(--b-coral); color: var(--b-coral-ink); font: 500 12px 'Geist', sans-serif; }
+.orb-grid { display: grid; grid-template: auto 1fr / repeat(4, minmax(170px, 1fr)); column-gap: 8px; }
+.orb-grid.c3 { grid-template-columns: repeat(3, minmax(170px, 1fr)); }
+.orb-heads, .orb-cells { display: contents; }
+.orb-bh { --tone: var(--b-ink2); background: var(--b-side); padding: 11px 12px 9px; font-weight: 600; font-size: 12.5px; display: flex; gap: 8px; align-items: center;
+  border: 1px solid var(--b-line); border-bottom: 0; border-radius: 12px 12px 0 0; }
+.orb-bh::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.orb-bh.c-mine { --tone: var(--b-coral); } .orb-bh.c-running { --tone: var(--success); }
+.orb-n { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); margin-left: auto; }
+.orb-cell { padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; min-width: 0; background: var(--b-side); border: 1px solid var(--b-line); border-top: 0; border-radius: 0 0 12px 12px; }
+.orb .kc { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; padding: 10px 11px 11px 12px; text-align: left; color: var(--b-ink); overflow-wrap: anywhere;
+  background: var(--b-card); border: 1px solid var(--b-line); border-left: 4px solid var(--b-line2); border-radius: 10px; }
+.orb .kc.sel { box-shadow: 0 0 0 1.5px var(--b-ink2); }
+.orb .kc.blocked { border-left-color: var(--warning); }
+.orb .kc.held, .orb .kc.unclaimed { border-left-color: var(--b-ink2); }
+.orb .kc.stalled { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
+.orb .kc.working { border-left-color: var(--success); }
+.orb .kc.col-mine { border-color: color-mix(in srgb, var(--b-coral) 55%, var(--b-line)); border-left-color: var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, var(--b-card)); }
+.orb .kc.col-delivered { border-left-color: transparent; background: none; padding: 7px 10px; gap: 7px; }
+.kc-sl { display: flex; align-items: baseline; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+.kc-state { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kc-state > span:first-child { white-space: nowrap; }
+.kc-sl time { margin-left: auto; font-weight: 400; color: var(--b-ink2); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.kc.col-mine .kc-sl { color: var(--b-coral); } .kc:is(.blocked, .stalled) .kc-sl { color: var(--warning); } .kc.working .kc-sl { color: var(--success); }
+.kc:is(.held, .unclaimed, .col-delivered) .kc-sl { color: var(--b-ink2); }
+.kc-upd { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
+.kc-t { font-size: 13.5px; font-weight: 600; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kc.col-delivered .kc-t { font-weight: 500; }
+.kc-w { font-size: 12.5px; line-height: 17px; color: var(--b-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kc:is(.working, .blocked, .held, .stalled, .unclaimed, .col-delivered) .kc-w { color: var(--b-ink2); }
+.kc-w b { font-weight: 600; color: var(--b-ink); }
+.kc-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--b-ink2); margin-top: 2px; min-width: 0; }
+.kc-who b, .orb-what b { color: var(--b-ink); font-weight: 500; }
+.kc-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-av { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--b-raise); color: var(--b-ink); }
+.kc-act { flex: none; width: 7px; height: 7px; display: inline-block; }
+.act-w { border-radius: 50%; background: var(--success); }
+.act-i { border-radius: 50%; border: 1.5px solid var(--b-ink2); }
+.act-n { border-radius: 2px; background: var(--b-coral); }
+.orb-drawer { position: relative; background: var(--b-pane); border: 1px solid var(--b-line2); border-radius: 12px; box-shadow: -20px 0 50px rgb(0 0 0 / .25); display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.orb .orb-x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; border: 0; background: var(--b-raise); width: 26px; height: 26px; border-radius: 7px; }
+.orb-task-h { padding: 18px; border-bottom: 1px solid var(--b-line); }
+.orb-sum { margin: 12px 0 0; line-height: 19px; }
+.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 4px; align-items: center; padding-right: 36px; }
+.orb-task-h h3 { margin: 6px 0 6px; font-size: 17px; line-height: 23px; font-weight: 600; padding-right: 30px; }
+.orb-live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--b-ink2); min-width: 0; }
+.orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
+.orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
+.orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
+.orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
+.orb-page { padding: 14px 20px 18px; line-height: 1.55; overflow-wrap: anywhere; }
+.orb-page p { margin: 0; }
+.orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); display: flex; align-items: center; gap: 8px; }
+.orb-page > h4:first-child { margin-top: 0; }
+.orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
+.orb-doing b { font-weight: 550; }
+.orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }
+.orb-event > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-event > span { min-width: 0; padding-left: 10px; border-left: 2px solid var(--b-line2); }
+.orb-need { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; border-left: 3px solid var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, transparent); }
+.orb-need.stall { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.orb-need > b { font-weight: 600; }
+.orb-note { display: block; margin-top: 5px; font-size: 12px; line-height: 17px; color: var(--b-ink2); }
+.orb-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.orb .orb-do button { padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: 8px; background: none; font: 12.5px/18px 'Geist', sans-serif; }
+.orb .orb-do button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
+.orb-write { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--b-line); background: var(--b-side); margin-top: auto; }
+.orb-write span.in { flex: 1; padding: 6px 9px; border: 1px solid var(--b-line2); border-radius: 8px; background: var(--b-card); color: var(--b-ink2); }
+.orb-write button { padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: 8px; background: none; font-size: 12.5px; }
+.orb-tasks-all { padding: 10px 0 0; margin-top: 12px; border-top: 1px solid var(--b-line); color: var(--b-ink); }
+.orb-tasks-all::before { content: ''; display: inline-block; margin-right: 6px; border: 4.5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+
+/* ===== New in this mockup (proposed) ===== */
+/* A word of news on a card: the coordinator's name, then its words. */
+.kc-w.news::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--info); margin-right: 6px; vertical-align: 1px; }
+.kc-w.news.seen::before { background: none; border: 1.5px solid var(--b-ink2); width: 6px; height: 6px; }
+.kc-team { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); }
+.kc-plus { font: 500 10.5px 'Geist Mono', monospace; color: var(--b-ink2); padding: 0 5px; border: 1px solid var(--b-line2); border-radius: 999px; }
+.kc.late { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
+.kc.late .kc-sl { color: var(--warning); }
+.kc.given { border-left-color: var(--b-ink2); }
+.kc.given .kc-sl { color: var(--b-ink2); }
+.kc-w .ok { color: var(--success); font-weight: 600; }
+/* « Nouvelles » on top of the panel's Activity, and its unread mark. */
+.nw { display: grid; grid-template-columns: 12px 42px 1fr; gap: 0 8px; padding: 7px 0; line-height: 18px; align-items: baseline; }
+.nw > i { width: 7px; height: 7px; border-radius: 50%; background: var(--info); align-self: center; }
+.nw.seen > i { background: none; border: 1.5px solid var(--b-ink2); width: 6px; height: 6px; }
+.nw > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.nw b { font-weight: 600; }
+.nw.seen { color: var(--b-ink2); }
+.nw.seen b { color: var(--b-ink); font-weight: 500; }
+.n-count { font: 600 10px/16px 'Geist Mono', monospace; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); text-align: center; letter-spacing: 0; text-transform: none; }
+.n-hint { margin-left: auto; font: 400 11px 'Geist', sans-serif; letter-spacing: 0; text-transform: none; color: var(--b-ink2); }
+.res { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; border-left: 3px solid var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); }
+.res > b { font-weight: 600; }
+.res a { color: inherit; text-underline-offset: 3px; }
+.team { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11.5px; color: var(--b-ink2); flex-wrap: wrap; }
+.team b { color: var(--b-ink); font-weight: 500; }
+.team .chipseat { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--b-side); border: 1px solid var(--b-line); color: var(--b-ink); }
+.hl { outline: 2px dashed color-mix(in srgb, var(--at-coral) 70%, transparent); outline-offset: 3px; border-radius: 6px; }
+
+/* ===== The island (apps/overlay island.css), simplified ===== */
+.islands { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+.isl-wrap { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.isl-wrap > small { color: var(--at-ink2); font-size: 11.5px; }
+.desk { width: 470px; padding: 0 0 18px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--at-bench) 60%, #3a4a5a), var(--at-bench)); display: flex; justify-content: center; }
+:root[data-theme="light"] .desk { background: linear-gradient(180deg, #c9d6e2, #efe9e0); }
+.di { margin-top: 8px; width: 420px; background: var(--at-card); color: var(--at-ink); border-radius: 18px; box-shadow: 0 0 0 1px var(--di-rim, var(--at-line2)), 0 14px 34px -12px rgba(0,0,0,.6); padding: 13px 14px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 20px; }
+.di.info { --di-rim: color-mix(in srgb, var(--info) 45%, var(--at-line2)); }
+.di.done { --di-rim: color-mix(in srgb, var(--success) 45%, var(--at-line2)); }
+.di.pill { width: 210px; padding: 7px 12px; border-radius: 18px; flex-direction: row; align-items: center; gap: 9px; font-size: 12.5px; }
+.di-head { display: flex; align-items: flex-start; gap: 10px; }
+.di-logo { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--at-raise); box-shadow: inset 0 0 0 1px var(--at-line); color: var(--at-coral); font-weight: 700; font-size: 13px; }
+.di.pill .di-logo { width: 22px; height: 22px; border-radius: 7px; font-size: 11px; }
+.di-id { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.di-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.di-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 17%, transparent); }
+.di-badge.info { --tone: var(--info); } .di-badge.done { --tone: var(--success); } .di-badge.ask { --tone: var(--warning); }
+.di-sentence { font-weight: 500; }
+.di-sentence b { font-weight: 600; }
+.di-meta { font: 12px/16px 'Geist Mono', ui-monospace, monospace; color: var(--at-ink2); }
+.di-actions { display: flex; align-items: center; gap: 8px; }
+.di-actions .b { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--at-line2); background: none; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.di-actions .b.p { background: var(--at-coral); border-color: transparent; color: var(--at-coral-ink); }
+.kbd { font: 500 10.5px 'Geist Mono', monospace; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.di-foot { margin-left: auto; font-size: 12px; color: var(--at-ink2); }
+.di-count { margin-left: auto; font: 600 10px/16px 'Geist Mono', monospace; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--at-pane); text-align: center; }
+.none { width: 470px; padding: 22px 18px; border: 1px dashed var(--at-line2); border-radius: 12px; color: var(--at-ink2); text-align: center; line-height: 1.5; }
+
+table.tx { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+table.tx th, table.tx td { text-align: left; vertical-align: top; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--at-line2); }
+table.tx th { font-weight: 500; color: var(--at-ink2); }
+table.tx td:first-child { color: var(--at-ink2); white-space: nowrap; }
+.q { padding: 12px 14px; border-radius: 10px; background: var(--at-pane); border: 1px solid var(--at-line); margin-top: 10px; line-height: 1.55; }
+.q > b { font-weight: 600; }
+.q ul { margin: 6px 0 0; padding-left: 18px; }
+.q .r { color: var(--at-coral); font-weight: 600; }
+</style>
+<body>
+<div id="app"></div>
+<script>
+const qs = new URLSearchParams(location.search);
+const lang = qs.get('lang') === 'en' ? 'en' : 'fr';
+const theme = qs.get('theme') === 'light' ? 'light' : 'dark';
+document.documentElement.dataset.theme = theme;
+document.documentElement.lang = lang;
+const tr = (fr, en) => (lang === 'fr' ? fr : en);
+const q = s => (lang === 'fr' ? `« ${s} »` : `“${s}”`);
+document.head.insertAdjacentHTML('beforeend', `<style>
+  .tagx { font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--at-line2); color: var(--at-ink2); }
+  .tagx.new { color: var(--at-coral); border-color: color-mix(in srgb, var(--at-coral) 50%, transparent); }
+  .rep { margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--b-side); border: 1px solid var(--b-line); line-height: 1.5; }
+  .rep h5 { margin: 6px 0 2px; font-size: 13px; }
+  .rep ul { margin: 2px 0 0; padding-left: 18px; }
+  .nw-body { grid-column: 3; margin-top: 4px; padding: 7px 10px; border-radius: 8px; background: var(--b-side); border: 1px solid var(--b-line); color: var(--b-ink); }
+  .nw-body ul { margin: 2px 0 0; padding-left: 18px; }
+  .seenline { font-size: 11.5px; color: var(--b-ink2); margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; }
+  .nb { margin: 0; color: var(--at-ink2); font-size: 12px; line-height: 1.5; }
+</style>`);
+
+/* ---------- Made-up requests ---------- */
+const R = {
+  follow: tr('Mieux suivre mes demandes dans Ledge', 'Follow my requests better in Ledge'),
+  export: tr('Exporter l’historique d’une session en Markdown', 'Export a session’s history as Markdown'),
+  island: tr('L’île ne s’ouvre plus sur le deuxième écran', 'The island no longer opens on the second screen'),
+  help: tr('Mettre à jour la page d’aide des routines', 'Update the routines help page'),
+  perm: tr('Nettoyer les branches fusionnées', 'Clean up merged branches'),
+};
+const NEWS1 = tr('Confiée à ledge-dev, la maquette arrive demain matin', 'Given to ledge-dev, the mockup comes tomorrow morning');
+const NEWS2 = tr('Bien reçue, je regarde qui peut la prendre', 'Received, I am looking at who can take it');
+const BODY1 = tr(
+  'J’ai confié ta demande à ledge-dev.<ul><li>design-ux dessine l’export (bouton, fichier produit) ;</li><li>la maquette arrive demain matin, pour ton accord.</li></ul>',
+  'I gave your request to ledge-dev.<ul><li>design-ux draws the export (button, file produced);</li><li>the mockup comes tomorrow morning, for your go.</li></ul>');
+
+/* ---------- Pieces ---------- */
+const card = c => `
+  <div class="kc ${c.cls || ''}${c.sel ? ' sel' : ''}${c.hl ? ' hl' : ''}">
+    <span class="kc-sl"><span class="kc-state"><span>${c.label}</span>${c.upd ? `<span class="kc-upd">${c.upd}</span>` : ''}</span><time>${c.age}</time></span>
+    <span class="kc-t">${c.title}</span>
+    ${c.fact ? `<span class="kc-w ${c.factCls || ''}">${c.fact}</span>` : ''}
+    ${c.who ? `<span class="kc-who"><span class="kc-av">${c.who.charAt(0).toUpperCase()}</span><span class="kc-act act-${c.act || 'i'}"></span><span class="kc-what"><b>${c.who}</b>${c.rig ? ` <span class="kc-team${c.rigHl ? ' hl' : ''}">${c.rig}</span>` : ''}${c.doing ? ` · ${c.doing}` : ''}</span></span>` : ''}
+  </div>`;
+const COLS = { mine: tr('À toi', 'Yours'), waiting: tr('En attente', 'Waiting'), running: tr('En cours', 'Running'), delivered: tr('Livré', 'Delivered') };
+const board = (cols, opts = {}) => {
+  const keys = opts.keys || ['mine', 'waiting', 'running', 'delivered'];
+  return `<div class="orb">
+    <div class="orb-bar">
+      <span class="orb-coord"><span class="kc-av">L</span><span class="kc-act act-w"></span><b>Ledge</b><span class="orb-mut">${tr('coordinateur', 'coordinator')} · ${tr('répartit 3 demandes', 'handles 3 requests')}</span></span>
+      <span class="orb-fill"></span>
+      <button class="orb-chip">${tr('Écrire à Ledge', 'Write to Ledge')}</button>
+      <button class="orb-btn">${tr('+ Nouvelle demande', '+ New request')}</button>
+    </div>
+    <div class="orb-grid${keys.length === 3 ? ' c3' : ''}">
+      <div class="orb-heads">${keys.map(k => `<div class="orb-bh c-${k}">${COLS[k]}<span class="orb-n">${(cols[k] || []).length}</span></div>`).join('')}</div>
+      <div class="orb-cells">${keys.map(k => `<div class="orb-cell c-${k}">${(cols[k] || []).map(card).join('')}</div>`).join('')}</div>
+    </div>
+  </div>`;
+};
+const TABS = (on = 0) => [[tr('Activité', 'Activity'), on === 0], [tr('Livrables', 'Deliverables'), on === 1], [tr('Demande', 'Request'), on === 2]];
+const drawer = d => `<aside class="orb orb-drawer">
+    <button class="orb-x">✕</button>
+    <div class="orb-task-h">
+      <div class="orb-crumb">Missions<span>›</span>${d.crumb}</div>
+      <h3>${d.title}</h3>
+      ${d.live || ''}
+      ${d.sum ? `<p class="orb-sum">${d.sum}</p>` : ''}
+      ${d.need || ''}
+    </div>
+    <div class="orb-dtabs">${(d.tabs || TABS()).map(([t, on]) => `<button class="${on ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div class="orb-page">${d.page}</div>
+    <div class="orb-write"><span class="in">${tr('Écrire à l’agent…', 'Write to the agent…')}</span><button>${tr('Envoyer', 'Send')}</button></div>
+  </aside>`;
+const lead = who => `<div class="orb-live">${tr('Responsable', 'Lead')} · ${who}</div>`;
+const ev = (t, s) => `<div class="orb-event"><time>${t}</time><span>${s}</span></div>`;
+const nw = (t, who, s, seen, body) => `<div class="nw${seen ? ' seen' : ''}"><i></i><time>${t}</time><span><b>${who}</b> · ${s}</span>${body ? `<div class="nw-body">${body}</div>` : ''}</div>`;
+const doing = (seat, what) => `<div class="orb-doing"><i class="kc-act act-w"></i><div><b>${seat}</b><br>${what}</div></div>`;
+const island = i => `<div class="isl-wrap"><div class="desk">
+  <div class="di ${i.tone || ''}">
+    <div class="di-head"><span class="di-logo">L</span><div class="di-id">
+      <div class="di-line"><span class="di-badge ${i.tone || ''}">${i.badge}</span><span class="di-sentence">${i.sentence}</span></div>
+      <div class="di-meta">${i.meta}</div></div></div>
+    <div class="di-actions">${i.actions}</div>
+  </div></div>${i.cap ? `<small>${i.cap}</small>` : ''}</div>`;
+const btn = (t, p, k) => `<span class="b${p ? ' p' : ''}">${t}${k ? `<span class="kbd">${k}</span>` : ''}</span>`;
+const later = `<span class="di-foot">${tr('Plus tard', 'Later')}</span>`;
+const optH = (tag, rec, title) => `<div class="opt-h"><span class="tag${rec ? ' rec' : ''}">${tag}${rec ? ` · ${tr('recommandée', 'recommended')}` : ''}</span>${title}</div>`;
+const today = t => `<div class="opt-h"><span class="tagx">${tr('aujourd’hui', 'today')}</span>${t}</div>`;
+const isNew = t => `<div class="opt-h"><span class="tagx new">${tr('change', 'changes')}</span>${t}</div>`;
+
+const delivered = { cls: 'delivered col-delivered', label: tr('Livré', 'Delivered'), age: '2 h', title: R.help, fact: tr('Page d’aide à jour, captures refaites.', 'Help page updated, screenshots redone.') };
+const perm = { cls: 'permission col-mine', label: tr('Autorisation', 'Permission'), age: '1 min', title: R.perm, fact: 'git branch -d feat/old-notch', who: 'dev-back', act: 'n', doing: tr('t’attend', 'waits on you') };
+const exportRun = { cls: 'working', label: tr('En cours', 'Running'), age: '12 min', title: R.export, who: 'design-ux', act: 'w', doing: tr('travaille', 'working') };
+
+const sections = [];
+
+/* s1. Today */
+sections.push(`<article class="card" id="s1">
+  <h2><span class="n">1</span>${tr('Aujourd’hui sur kl/main (v0.86.0)', 'Today on kl/main (v0.86.0)')}</h2>
+  <p class="cap">${tr(
+    'D’après les états des lieux de dev-back et dev-front. Une bonne part existe déjà : <b>ne change que ce qui est marqué « change »</b> dans les cartes suivantes. La personne a vu un Ledge 0.85.0, d’avant #217.',
+    'From dev-back’s and dev-front’s inventories. Much already exists: <b>only what is marked “changes”</b> in the next cards changes. The person saw a Ledge 0.85.0, before #217.')}</p>
+  <div class="shot">
+    ${board({
+      mine: [perm],
+      waiting: [{ cls: 'unclaimed', label: tr('À prendre', 'To take'), age: '7 min', title: R.island, fact: tr('Ledge n’a pas encore commencé.', 'Ledge has not started yet.'), who: 'Ledge', act: 'i', doing: tr('en attente', 'waiting'), hl: true }],
+      running: [{ ...exportRun, sel: true, hl: true, fact: tr('Export Markdown d’une session', 'Markdown export of a session') }],
+      delivered: [delivered],
+    })}
+    ${drawer({
+      crumb: tr('En cours', 'Running'), title: R.export, live: lead('pilot-lead'), tabs: TABS(1),
+      page: `<h4>${tr('Compte rendu', 'Report')}</h4>
+        <div class="orb-live"><b>Ledge</b><time>10:42</time></div><div class="rep hl">${BODY1}</div>
+        <div class="orb-live" style="margin-top:12px"><b>Ledge</b><time>10:31</time></div><div class="rep">${NEWS2}.</div>`
+    })}
+  </div>
+  <div class="prob">
+    <div><span class="k">POINT 1</span><b>${tr('Une nouvelle jamais publiée n’a aucun signe', 'A never-posted piece of news has no sign')}</b>${tr(
+      'Les nouvelles de Ledge arrivent bien dans Livrables › Compte rendu (ci-contre) et dans l’historique, par leur résumé. Mais la pastille « n nouveautés » ne compte que ce que la passerelle publie : avec l’abonnement « urgent-only », elle reste à 0. Rien ne dit qu’il y a du neuf, et le texte est rangé sous « Livrables ». L’île exclut les nouvelles (décision #162).',
+      'Ledge’s news does reach Deliverables › Report (opposite) and the history, by its summary. But the “n updates” badge counts only what the gateway posts: with the “urgent-only” subscription it stays at 0. Nothing says there is news, and the text sits under “Deliverables”. The island leaves news out (decision #162).')}</div>
+    <div><span class="k">POINT 2</span><b>${tr('« À prendre » sans durée', '“To take” with no duration')}</b>${tr(
+      'C’est ce qu’a vu la personne : la demande restait non réclamée, donc « À prendre ». La carte ne dit pas depuis quand. Le rôle du coordinateur est corrigé (réclamer d’abord, branche de dev-back) ; OpenRig ne relance qu’après 60 min, vers l’orchestrateur.',
+      'This is what the person saw: the request stayed unclaimed, so “To take”. The card does not say since when. The coordinator’s role is fixed (claim first, dev-back’s branch); OpenRig only nudges after 60 min, to the orchestrator.')}</div>
+    <div><span class="k">POINT 3</span><b>${tr('Déjà « En cours » pour une délégation', 'Already “Running” for a delegation')}</b>${tr(
+      'Une demande confiée à une équipe passe déjà dans « En cours », tenue par le siège qui travaille (ci-contre : design-ux), avec le responsable dans le panneau. Manquent : le nom de l’équipe sur la carte, et le cas d’une attente sur la ligne d’un autre siège, qui reste « Bloquée » même quand cette ligne avance.',
+      'A request given to a team already goes to “Running”, held by the seat at work (opposite: design-ux), with the lead in the panel. Missing: the team’s name on the card, and a wait on another seat’s row, which stays “Blocked” even when that row moves.')}</div>
+  </div>
+</article>`);
+
+/* s2. Point 1 in Missions */
+sections.push(`<article class="card" id="s2">
+  <h2><span class="n">2</span>${tr('Point 1 · Voir les nouvelles dans Missions', 'Point 1 · Seeing news in Missions')}</h2>
+  <p class="cap">${tr(
+    'Dans les deux options, <b>le compteur compte aussi les nouvelles jamais publiées</b> (correctif du daemon, sans dessin) : la pastille bleue s’allume. Il n’y a pas de « lu » par nouvelle dans OpenRig : « non lu » veut dire « arrivé depuis la dernière ouverture de la carte », comme la pastille d’aujourd’hui.',
+    'In both options, <b>the counter also counts never-posted news</b> (daemon fix, nothing to draw): the blue badge lights up. OpenRig has no per-news “read”: “unread” means “came since the card was last opened”, as today’s badge.')}</p>
+  <div class="shot two">
+    <div class="col-box">
+      ${optH('A', true, tr('« Nouvelles » en tête d’Activité', '“News” on top of Activity'))}
+      <p class="opt-p">${tr(
+        'La carte dit la dernière nouvelle tant qu’elle n’est pas lue (point bleu). Le panneau s’ouvre sur « Nouvelles » : chacune avec son texte entier, la plus récente dépliée. « Compte rendu » quitte Livrables, qui garde PR, vérifications et branches. Une demande livrée met son dernier compte rendu en tête du panneau, en vert.',
+        'The card says the latest news while unread (blue dot). The panel opens on “News”: each with its whole text, the latest unfolded. “Report” leaves Deliverables, which keeps PRs, checks and branches. A delivered request puts its last report on top of the panel, in green.')}</p>
+      <div class="frame">
+        <div class="pair">
+          <div class="orb">${card({ ...exportRun, upd: 2, factCls: 'news', fact: `<b>Ledge</b> : ${NEWS1}` })}${card({ ...delivered, fact: `<span class="ok">${tr('Résultat', 'Result')}</span> · ${tr('Page d’aide à jour, captures refaites.', 'Help page updated, screenshots redone.')}` })}</div>
+          ${drawer({
+            crumb: tr('En cours', 'Running'), title: R.export, live: lead('pilot-lead'),
+            page: `<h4>${tr('Nouvelles', 'News')}<span class="n-count">2</span><span class="n-hint">${tr('depuis ta dernière visite', 'since your last visit')}</span></h4>
+              ${nw('10:42', 'Ledge', NEWS1, false, BODY1)}
+              ${nw('10:31', 'Ledge', NEWS2)}
+              <h4>${tr('En ce moment', 'Right now')}</h4>
+              ${doing('design-ux', tr('Export Markdown d’une session', 'Markdown export of a session'))}
+              <h4>${tr('Historique', 'History')}</h4>
+              ${ev('10:30', tr('Ledge confie « Export Markdown d’une session » à pilot-lead.', 'Ledge gives “Markdown export of a session” to pilot-lead.'))}`
+          })}
+        </div>
+      </div>
+    </div>
+    <div class="col-box">
+      ${optH('B', false, tr('Rien d’autre que la pastille', 'Only the badge'))}
+      <p class="opt-p">${tr(
+        'Le tableau reste celui de la carte 1, avec la pastille qui s’allume enfin. Les nouvelles restent dans Livrables › Compte rendu et, par leur résumé, dans l’historique.',
+        'The board stays as in card 1, with the badge that finally lights up. News stays in Deliverables › Report and, by its summary, in the history.')}</p>
+      <div class="frame">
+        <div class="orb" style="max-width:300px">${card({ ...exportRun, upd: 2, fact: tr('Export Markdown d’une session', 'Markdown export of a session') })}</div>
+        <div class="why" style="margin:0">${tr(
+          '<b>Pourquoi A.</b> La personne demande à voir ce qui revient. Avec B, la pastille dit « 2 » sans dire quoi, et le texte est sous un onglet nommé « Livrables », où une nouvelle (« je regarde qui peut la prendre ») n’est pas à sa place. A met le texte là où s’ouvre le panneau, sans rien inventer : ce sont les mêmes lignes.',
+          '<b>Why A.</b> The person asks to see what comes back. With B, the badge says “2” without saying what, and the text sits under a tab named “Deliverables”, where a piece of news (“I am looking at who can take it”) does not belong. A puts the text where the panel opens, inventing nothing: the same rows.')}</div>
+      </div>
+    </div>
+  </div>
+  <div class="why">${tr(
+    '<b>« Vu » dans OpenRig (question 2).</b> Une nouvelle reste ouverte dans OpenRig tant que personne ne la ferme, et OpenRig redonne une alerte de livraison sur une nouvelle jamais publiée. Le geste « Vu » existe (le téléphone l’a) et ferme la ligne. Proposition : <b>ouvrir le panneau envoie « Vu »</b> pour les nouvelles qu’il montre ; l’historique le dit (« 10:50 Tu as vu 2 nouvelles. »). Autre choix : ne rien fermer, le coordinateur s’en charge.',
+    '<b>“Seen” in OpenRig (question 2).</b> A piece of news stays open in OpenRig until someone closes it, and OpenRig raises a delivery alert again on never-posted news. The “Seen” gesture exists (the phone has it) and closes the row. Proposal: <b>opening the panel sends “Seen”</b> for the news it shows; the history says so (“10:50 You saw 2 pieces of news.”). Other choice: close nothing, the coordinator handles it.')}</div>
+</article>`);
+
+/* s3. Island */
+sections.push(`<article class="card" id="s3">
+  <h2><span class="n">3</span>${tr('Point 1 · Sur l’île', 'Point 1 · On the island')}</h2>
+  <p class="cap">${tr(
+    'Aujourd’hui l’île exclut les nouvelles, par décision (#162 : « une nouvelle n’est pas une question »). Je ne propose pas d’y mettre chaque nouvelle. La seule ouverture proposée est le <b>résultat d’une demande</b>, ce que la personne attend vraiment.',
+    'Today the island leaves news out, by decision (#162: “news is not a question”). I do not propose to put every piece of news there. The only opening proposed is <b>a request’s result</b>, what the person is really waiting for.')}</p>
+  <div class="shot two">
+    <div class="col-box">
+      ${optH('A', true, tr('Le résultat seulement', 'The result only'))}
+      <p class="opt-p">${tr(
+        'Quand une demande passe dans « Livré », l’île le dit une fois. La carte reste jusqu’à « Voir le résultat » (ouvre Missions sur la carte) ou « Plus tard ». Rien pendant « Ne pas déranger ». Les nouvelles en cours de route restent dans Missions.',
+        'When a request goes to “Delivered”, the island says so once. The card stays until “View the result” (opens Missions on the card) or “Later”. Nothing during Do not disturb. News along the way stays in Missions.')}</p>
+      <div class="frame"><div class="islands">
+        ${island({ tone: 'done', badge: tr('Livré', 'Delivered'), sentence: `<b>ledge-dev</b> ${tr('a livré', 'delivered')} ${q(R.help)}`, meta: tr('Page d’aide à jour, captures refaites.', 'Help page updated, screenshots redone.'), actions: `${btn(tr('Voir le résultat', 'View the result'), true, 'O')}${later}` })}
+      </div></div>
+    </div>
+    <div class="col-box">
+      ${optH('B', false, tr('Rien, comme #162', 'Nothing, as #162'))}
+      <p class="opt-p">${tr('L’île reste aux questions, décisions et routines. Le résultat se voit dans Missions (carte 2).', 'The island stays with questions, decisions and routines. The result shows in Missions (card 2).')}</p>
+      <div class="frame"><div class="none">${tr('L’île ne montre rien pour une demande.', 'The island shows nothing for a request.')}</div></div>
+    </div>
+  </div>
+</article>`);
+
+/* s4. Point 2 */
+sections.push(`<article class="card" id="s4">
+  <h2><span class="n">4</span>${tr('Point 2 · Une demande restée « À prendre »', 'Point 2 · A request left “To take”')}</h2>
+  <p class="cap">${tr(
+    'Le rôle corrigé rend ce cas rare. S’il arrive, la carte dit depuis quand (la durée se calcule déjà, depuis l’entrée dans l’état). Relancer reste ton geste : Ledge ne tape rien tout seul dans le terminal du coordinateur.',
+    'The fixed role makes this rare. If it happens, the card says since when (the duration is already computed, from entering the state). Nudging stays your gesture: Ledge never types into the coordinator’s terminal by itself.')}</p>
+  <div class="shot two">
+    <div class="col-box">
+      ${optH('A', true, tr('Après 5 min : ambre et « Réveiller Ledge »', 'After 5 min: amber and “Wake Ledge”'))}
+      <p class="opt-p">${tr(
+        'Avant 5 min, rien ne change. Après, la carte passe en ambre pointillé et dit « Ledge n’a pas pris ta demande depuis 7 min. » Le panneau met en tête le geste « Réveiller » qui existe déjà pour « À prendre ».',
+        'Before 5 min, nothing changes. After, the card turns dashed amber and says “Ledge has not taken your request for 7 min.” The panel puts on top the “Wake” gesture that already exists for “To take”.')}</p>
+      <div class="frame"><div class="pair">
+        <div class="orb">${card({ cls: 'late', label: tr('À prendre', 'To take'), age: '7 min', title: R.island, fact: tr('Ledge n’a pas pris ta demande depuis 7 min.', 'Ledge has not taken your request for 7 min.'), who: 'Ledge', act: 'i', doing: tr('à l’invite', 'at the prompt') })}</div>
+        ${drawer({
+          crumb: tr('À prendre', 'To take'), title: R.island, live: lead('Ledge'),
+          need: `<div class="orb-need stall"><b>${tr('Ledge n’a pas pris ta demande depuis 7 min', 'Ledge has not taken your request for 7 min')}</b><span class="orb-note">${tr('Il la prend d’habitude en moins d’une minute.', 'It usually takes it within a minute.')}</span><div class="orb-do"><button class="p">${tr('Réveiller Ledge', 'Wake Ledge')}</button></div></div>`,
+          page: `<h4>${tr('Historique', 'History')}</h4>${ev('10:51', tr('Tu confies « L’île ne s’ouvre plus… » à Ledge.', 'You give “The island no longer opens…” to Ledge.'))}`
+        })}
+      </div></div>
+    </div>
+    <div class="col-box">
+      ${optH('B', false, tr('La durée seulement', 'The duration only'))}
+      <p class="opt-p">${tr('La carte reste grise et dit depuis quand ; le panneau ne change pas.', 'The card stays grey and says since when; the panel does not change.')}</p>
+      <div class="frame">
+        <div class="orb" style="max-width:300px">${card({ cls: 'unclaimed', label: tr('À prendre', 'To take'), age: '7 min', title: R.island, fact: tr('Ledge n’a pas pris ta demande depuis 7 min.', 'Ledge has not taken your request for 7 min.'), who: 'Ledge', act: 'i', doing: tr('à l’invite', 'at the prompt') })}</div>
+        <div class="why" style="margin:0">${tr(
+          '<b>Pourquoi A.</b> Gris, une demande oubliée ressemble à une demande arrivée à l’instant ; c’est ce qui a trompé la personne. L’ambre dit « anormal » et le bouton dit quoi faire. Le seuil de 5 min est une proposition ; OpenRig, lui, attend 60 min.',
+          '<b>Why A.</b> Grey, a forgotten request looks like one that just came; that is what misled the person. Amber says “wrong” and the button says what to do. The 5 min threshold is a proposal; OpenRig waits 60 min.')}</div>
+      </div>
+    </div>
+  </div>
+</article>`);
+
+/* s5. Point 3 */
+sections.push(`<article class="card" id="s5">
+  <h2><span class="n">5</span>${tr('Point 3 · Le travail chez une équipe', 'Point 3 · Work in a team')}</h2>
+  <p class="cap">${tr(
+    'Deux manques seulement. <b>a)</b> La carte d’une délégation dit le siège qui travaille, pas son équipe. <b>b)</b> Une demande qui attend la ligne d’un autre siège (pas une délégation) reste « Bloquée » même quand cette ligne avance ; le daemon peut fournir l’état et le titulaire de cette ligne.',
+    'Two gaps only. <b>a)</b> A delegation’s card says the seat at work, not its team. <b>b)</b> A request waiting on another seat’s row (not a delegation) stays “Blocked” even when that row moves; the daemon can give that row’s state and holder.')}</p>
+  <div class="shot two">
+    <div class="col-box">
+      ${today(tr('a) Une délégation, aujourd’hui', 'a) A delegation, today'))}
+      <div class="frame"><div class="orb" style="max-width:300px">${card({ cls: 'working', label: tr('En cours', 'Running'), age: '25 min', title: R.follow, fact: tr('Maquette du suivi des demandes', 'Request follow-up mockup'), who: 'design-ux', act: 'w', doing: tr('travaille', 'working') })}</div>
+      <p class="nb">${tr('Le panneau dit « Responsable · pilot-lead ». Le rig n’apparaît nulle part.', 'The panel says “Lead · pilot-lead”. The rig shows nowhere.')}</p></div>
+    </div>
+    <div class="col-box">
+      ${isNew(tr('a) Le nom de l’équipe après le siège', 'a) The team’s name after the seat'))}
+      <div class="frame"><div class="orb" style="max-width:300px">${card({ cls: 'working', label: tr('En cours', 'Running'), age: '25 min', title: R.follow, fact: tr('Maquette du suivi des demandes', 'Request follow-up mockup'), who: 'design-ux', rig: 'ledge-dev', rigHl: true, act: 'w', doing: tr('travaille', 'working') })}</div>
+      <p class="nb">${tr('Le rig en gris, après le nom court du siège. Le responsable reste dans le panneau : sur la carte, il prendrait la place du siège qui travaille. Pas d’option B ici.', 'The rig in grey, after the seat’s short name. The lead stays in the panel: on the card it would take the room of the seat at work. No option B here.')}</p></div>
+    </div>
+  </div>
+  <div class="shot two" style="margin-top:18px">
+    <div class="col-box">
+      ${optH('b · A', true, tr('Reste « Bloquée », dit que l’attente avance', 'Stays “Blocked”, says the wait moves'))}
+      <p class="opt-p">${tr(
+        'La carte reste dans « En attente » : ce n’est pas son travail. Mais elle dit l’état et le titulaire de la ligne attendue, avec le point vert quand elle avance.',
+        'The card stays in “Waiting”: it is not its work. But it says the awaited row’s state and holder, with the green dot when it moves.')}</p>
+      <div class="frame"><div class="pair">
+        <div class="orb">${card({ cls: 'blocked', label: tr('Bloquée', 'Blocked'), age: '40 min', title: R.export, fact: `${tr('Attend', 'Waits on')} <b>${tr('Format d’export commun', 'Shared export format')}</b>`, who: 'Ledge', act: 'i', doing: tr('en attente', 'waiting') })}
+          <p class="nb">${tr('Aujourd’hui ↑', 'Today ↑')}</p>
+          ${card({ cls: 'blocked', label: tr('Bloquée', 'Blocked'), age: '40 min', title: R.export, fact: `${tr('Attend', 'Waits on')} <b>${tr('Format d’export commun', 'Shared export format')}</b> · <span class="hl"><i class="kc-act act-w"></i> ${tr('en cours chez dev-back', 'running at dev-back')} <span class="kc-team">ledge-dev</span></span>`, who: 'Ledge', act: 'i', doing: tr('en attente', 'waiting') })}
+          <p class="nb">${tr('Proposé ↑', 'Proposed ↑')}</p></div>
+        <div class="why" style="margin:0">${tr(
+          '<b>Pourquoi A.</b> « En cours » veut dire « on travaille sur cette demande ». Ici, on travaille sur autre chose, dont elle dépend : la mettre en « En cours » mentirait sur ce qui avance. Dire que l’attente bouge, et chez qui, suffit à rassurer.',
+          '<b>Why A.</b> “Running” means “someone works on this request”. Here someone works on something else it depends on: putting it in “Running” would lie about what moves. Saying the wait moves, and where, is enough to reassure.')}</div>
+      </div></div>
+    </div>
+    <div class="col-box">
+      ${optH('b · B', false, tr('Passe dans « En cours »', 'Goes to “Running”'))}
+      <p class="opt-p">${tr('Comme une délégation : la carte passe dans « En cours », tenue par le titulaire de la ligne attendue.', 'As a delegation: the card goes to “Running”, held by the awaited row’s holder.')}</p>
+      <div class="frame"><div class="orb" style="max-width:300px">${card({ cls: 'working', label: tr('En cours', 'Running'), age: '40 min', title: R.export, fact: tr('Format d’export commun', 'Shared export format'), who: 'dev-back', rig: 'ledge-dev', act: 'w', doing: tr('travaille', 'working') })}</div></div>
+    </div>
+  </div>
+</article>`);
+
+/* s6. Texts */
+const rows = [
+  [tr('Carte, nouvelle non lue', 'Card, unread news'), '<b>Ledge</b> : {résumé}', '<b>Ledge</b>: {summary}'],
+  [tr('Carte livrée', 'Delivered card'), 'Résultat · {fait}', 'Result · {fact}'],
+  [tr('Panneau, titre', 'Panel, heading'), 'Nouvelles {n} · depuis ta dernière visite', 'News {n} · since your last visit'],
+  [tr('Historique, « Vu »', 'History, “Seen”'), 'Tu as vu {n} nouvelle(s).', 'You saw {n} piece(s) of news.'],
+  [tr('Panneau, livré', 'Panel, delivered'), 'Résultat · {équipe}', 'Result · {team}'],
+  [tr('Île, résultat', 'Island, result'), 'Livré · <b>{équipe}</b> a livré « {demande} » · Voir le résultat · Plus tard', 'Delivered · <b>{team}</b> delivered “{request}” · View the result · Later'],
+  [tr('À prendre, carte', 'To take, card'), 'Ledge n’a pas pris ta demande depuis {durée}.', 'Ledge has not taken your request for {age}.'],
+  [tr('À prendre, panneau', 'To take, panel'), 'Il la prend d’habitude en moins d’une minute. · Réveiller Ledge', 'It usually takes it within a minute. · Wake Ledge'],
+  [tr('À prendre, autre siège (demande à toi)', 'To take, other seat (your request)'), '{siège} n’a pas pris ta demande depuis {durée}. · Réveiller {siège}', '{seat} has not taken your request for {age}. · Wake {seat}'],
+  [tr('Livré, auteur du résultat', 'Delivered, result author'), 'Résultat · {siège} {rig} (ou « Ledge ») ; sans compte rendu : pas de bloc', 'Result · {seat} {rig} (or “Ledge”); no report: no block'],
+  [tr('Aucune nouvelle', 'No news'), 'pas de bloc Nouvelles', 'no News block'],
+  [tr('Carte, siège', 'Card, seat'), '{siège} {rig} · travaille', '{seat} {rig} · working'],
+  [tr('Attente sur la ligne d’un autre siège qui avance (5B)', 'Wait on another seat’s moving row (5B)'), 'carte « En cours » · {tâche attendue} · {siège} {rig} · travaille', '“Running” card · {awaited task} · {seat} {rig} · working'],
+  [tr('Réglages, classe C ou D (8B)', 'Settings, class C or D (8B)'), 'Remise des nouvelles · ● Résumé toutes les 4 h (C) / Résumé quotidien (D) · Recevoir tout de suite (B)', 'News delivery · ● Digest every 4 h (C) / Daily digest (D) · Get it at once (B)'],
+];
+sections.push(`<article class="card" id="s6">
+  <h2><span class="n">6</span>${tr('Les textes (options recommandées)', 'The texts (recommended options)')}</h2>
+  <p class="cap">${tr('Missions et l’île tutoient, comme aujourd’hui. « Ledge » est le nom affiché du coordinateur.', 'Missions and the island speak informally, as today. “Ledge” is the coordinator’s shown name.')}</p>
+  <table class="tx"><tr><th>${tr('Où', 'Where')}</th><th>FR</th><th>EN</th></tr>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+</article>`);
+
+/* s7. Questions */
+const Q = (n, title, a, b, rec) => `<div class="q"><b>${n}. ${title}</b><ul><li><span class="r">A</span> ${a}</li><li>B ${b}</li></ul>${tr('Recommandé', 'Recommended')} : <b>${rec}</b>.</div>`;
+sections.push(`<article class="card" id="s7">
+  <h2><span class="n">7</span>${tr('Questions', 'Questions')}</h2>
+  <p class="cap">${tr('Sans question, déjà décidé côté code : le compteur compte les nouvelles jamais publiées ; le rôle du coordinateur réclame d’abord.', 'No question, already settled in code: the counter counts never-posted news; the coordinator’s role claims first.')}</p>
+  ${Q(1, tr('Les nouvelles dans Missions', 'News in Missions'), tr('« Nouvelles » en tête d’Activité, texte entier, dernière nouvelle sur la carte (carte 2) ;', '“News” on top of Activity, whole text, latest news on the card (card 2);'), tr('la pastille seulement, le texte reste dans Livrables.', 'the badge only, the text stays in Deliverables.'), 'A')}
+  ${Q(2, tr('Fermer les nouvelles vues dans OpenRig', 'Closing seen news in OpenRig'), tr('ouvrir le panneau envoie « Vu » pour les nouvelles montrées ;', 'opening the panel sends “Seen” for the news shown;'), tr('Ledge ne ferme rien, le coordinateur s’en charge.', 'Ledge closes nothing, the coordinator does.'), 'A')}
+  ${Q(3, tr('L’île', 'The island'), tr('le résultat d’une demande, une fois (carte 3) ;', 'a request’s result, once (card 3);'), tr('rien, comme #162.', 'nothing, as #162.'), 'A')}
+  ${Q(4, tr('Une demande « À prendre » depuis plus de 5 min', 'A request “To take” for over 5 min'), tr('ambre et « Réveiller Ledge » (carte 4) ;', 'amber and “Wake Ledge” (card 4);'), tr('la durée seulement.', 'the duration only.'), 'A')}
+  ${Q(5, tr('Une attente sur la ligne d’un autre siège qui avance', 'A wait on another seat’s moving row'), tr('reste « Bloquée », dit « en cours chez … » (carte 5 b) ;', 'stays “Blocked”, says “running at …” (card 5 b);'), tr('passe dans « En cours ».', 'goes to “Running”.'), 'A')}
+  <p class="cap" style="margin-top:10px">${tr('Le nom du rig après le siège (carte 5 a) n’a qu’une forme : à valider avec le reste.', 'The rig’s name after the seat (card 5 a) has one form only: to validate with the rest.')}</p>
+</article>`);
+
+/* s8. Decision 8: a person in delivery class C or D */
+const classBanner = `<div class="orb-need stall" style="margin:0 0 8px"><b>${tr('OpenRig garde tes nouvelles pour un résumé quotidien', 'OpenRig keeps your news for a daily digest')}</b><span class="orb-note">${tr(
+  'Ta personne OpenRig « ledge » est en classe de remise D : les nouvelles et décisions qui ne sont pas urgentes n’arrivent dans Ledge qu’une fois par jour. En classe B, elles arrivent tout de suite.',
+  'Your OpenRig person “ledge” is in delivery class D: news and decisions that are not urgent reach Ledge only once a day. In class B, they come at once.')}</span><div class="orb-do"><button class="p">${tr('Passer en classe B', 'Switch to class B')}</button><button>${tr('Garder le résumé', 'Keep the digest')}</button></div></div>`;
+const settingsRow = (hl) => `<div class="frame" style="gap:0"><div class="orb">
+  <h4 style="margin:0 0 8px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--at-ink2)">${tr('Réglages › OpenRig › Ta personne', 'Settings › OpenRig › Your person')}</h4>
+  <div style="display:grid;grid-template-columns:180px 1fr;gap:8px 14px;align-items:baseline;font-size:12.5px">
+    <span class="orb-mut">${tr('Personne', 'Person')}</span><span>ledge · ${tr('par défaut', 'default')}</span>
+    <span class="orb-mut">${tr('Remise des nouvelles', 'News delivery')}</span><span class="${hl ? 'hl' : ''}"><b style="color:var(--warning)">● ${tr('Résumé quotidien (D)', 'Daily digest (D)')}</b> · <a href="#" style="color:inherit">${tr('Recevoir tout de suite (B)', 'Get it at once (B)')}</a></span>
+    <span class="orb-mut">${tr('Urgent', 'Urgent')}</span><span>${tr('toujours tout de suite', 'always at once')}</span>
+  </div></div></div>`;
+sections.push(`<article class="card" id="s8">
+  <h2><span class="n">8</span>${tr('Décision 8 · Ta personne OpenRig garde les nouvelles', 'Decision 8 · Your OpenRig person holds news back')}</h2>
+  <p class="cap">${tr(
+    'Si ta personne OpenRig est en classe de remise C (résumé toutes les 4 h) ou D (résumé quotidien), OpenRig ne passe à Ledge que l’urgent : le reste attend le résumé, en silence. Ledge le dit au lieu de le taire. La classe B (tout de suite) et A ne déclenchent rien.',
+    'If your OpenRig person is in delivery class C (digest every 4 h) or D (daily digest), OpenRig passes only urgent items to Ledge: the rest waits for the digest, silently. Ledge says so instead of keeping quiet. Class B (at once) and A trigger nothing.')}</p>
+  <div class="shot two">
+    <div class="col-box">
+      ${optH('A', true, tr('Sur le tableau Missions, et dans les Réglages', 'On the Missions board, and in Settings'))}
+      <p class="opt-p">${tr(
+        'Un bandeau ambre en haut du tableau, là où les nouvelles manquent. « Passer en classe B » change la classe dans OpenRig ; « Garder le résumé » masque le bandeau sur cette machine jusqu’à un changement de classe. Les Réglages montrent la classe en permanence.',
+        'An amber banner on top of the board, where news is missing. “Switch to class B” changes the class in OpenRig; “Keep the digest” hides the banner on this machine until the class changes. Settings show the class at all times.')}</p>
+      <div class="frame">
+        <div class="orb hl" style="border-radius:10px">${classBanner}</div>
+        ${board({ mine: [perm], waiting: [], running: [{ ...exportRun, fact: tr('Export Markdown d’une session', 'Markdown export of a session') }], delivered: [delivered] })}
+      </div>
+      <div style="margin-top:12px">${settingsRow(false)}</div>
+    </div>
+    <div class="col-box">
+      ${optH('B', false, tr('Dans les Réglages seulement', 'In Settings only'))}
+      <p class="opt-p">${tr(
+        'La classe se lit dans Réglages › OpenRig, en ambre quand c’est C ou D, avec le lien pour passer en B. Le tableau ne dit rien.',
+        'The class shows in Settings › OpenRig, amber when C or D, with the link to switch to B. The board says nothing.')}</p>
+      ${settingsRow(true)}
+      <div class="why" style="margin-top:12px">${tr(
+        '<b>Pourquoi A.</b> Le silence se voit sur le tableau (une demande qui n’a pas de nouvelles), pas dans les Réglages qu’on n’ouvre pas. C’est ce qui t’est arrivé en classe D. Le bandeau dit la cause là où elle se voit, une fois, et se tait si tu gardes le résumé exprès.',
+        '<b>Why A.</b> The silence shows on the board (a request with no news), not in Settings nobody opens. That is what happened to you in class D. The banner says the cause where it shows, once, and keeps quiet if you keep the digest on purpose.')}</div>
+    </div>
+  </div>
+  ${Q(8, tr('Une personne OpenRig en classe C ou D', 'An OpenRig person in class C or D'), tr('bandeau sur le tableau Missions, avec « Passer en classe B » / « Garder le résumé », et la classe dans les Réglages ;', 'banner on the Missions board, with “Switch to class B” / “Keep the digest”, and the class in Settings;'), tr('dans les Réglages seulement.', 'in Settings only.'), 'A')}
+  <p class="cap" style="margin-top:10px">${tr('À confirmer par dev-back : Ledge peut-il changer la classe dans OpenRig (aujourd’hui dans ~/.openrig/gateway/humans/ledge.yaml) ? Sinon le bouton devient « Ouvrir la page OpenRig ».', 'To confirm with dev-back: can Ledge change the class in OpenRig (today in ~/.openrig/gateway/humans/ledge.yaml)? Otherwise the button becomes “Open the OpenRig page”.')}</p>
+</article>`);
+
+const link = (t, l, label) => `<a class="${t === theme && l === lang ? 'on' : ''}" href="?theme=${t}&lang=${l}">${label}</a>`;
+document.getElementById('app').innerHTML = `
+  <header class="pg"><div>
+    <h1>${tr('Ledge · Suivi des demandes', 'Ledge · Following requests')}</h1>
+    <p>${tr(
+      'Mission ledge-suivi-demandes. Ce qui revient d’une demande envoyée au coordinateur, une demande qu’il n’a pas prise, et le travail chez une équipe, sur le tableau Missions de Desktop et sur l’île. L’existant est montré à côté ; seul ce qui est marqué change. Les demandes et textes des exemples sont inventés.',
+      'Mission ledge-suivi-demandes. What comes back from a request sent to the coordinator, a request it has not taken, and work in a team, on Desktop’s Missions board and on the island. What exists is shown alongside; only what is marked changes. The example requests and texts are made up.')}</p>
+  </div><div class="tg">${link('dark', 'fr', 'Sombre FR')}${link('light', 'fr', 'Clair FR')}${link('dark', 'en', 'Dark EN')}${link('light', 'en', 'Light EN')}</div></header>
+  <article class="card" id="s0" style="border-color:var(--success)"><h2><span class="n">✓</span>${tr('Décisions de la personne (23/12)', 'The person’s decisions (23 Dec)')}</h2><p class="cap" style="margin:0">${tr('1A, 2A, 3A, 4A ; <b>5B</b> : une attente sur la ligne d’un autre siège qui avance passe dans « En cours », tenue par le siège qui travaille (carte 5 b · B) ; nom du rig après le siège tel quel (carte 5 a) ; <b>8B</b> : la classe C ou D se signale dans Réglages › OpenRig seulement, en ambre, avec le lien pour passer en B, sans bandeau sur le tableau (carte 8 · B). Les recommandations des cartes ci-dessous sont celles d’avant la décision.', '1A, 2A, 3A, 4A; <b>5B</b>: a wait on another seat’s moving row goes to “Running”, held by the seat at work (card 5 b · B); rig name after the seat as is (card 5 a); <b>8B</b>: class C or D shows in Settings › OpenRig only, amber, with the link to switch to B, no banner on the board (card 8 · B). The recommendations in the cards below predate the decision.')}</p></article>
+  ${sections.join('')}`;
+</script>
+</body>
+</html>

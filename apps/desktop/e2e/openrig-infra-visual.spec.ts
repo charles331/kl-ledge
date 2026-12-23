@@ -300,4 +300,13 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.locator('.set-openrig')).toBeVisible();
     await shot('reglages', page); await shot('zoom-reglages', page.locator('.set-openrig'));
   });
+
+  // Suivi des demandes 8B (docs/mockups/ledge-suivi-demandes.html, card 8 · B): the person in class D, then in class B.
+  for (const cls of ['D', 'B'] as const) test(`Réglages › OpenRig › Ta personne, classe ${cls}, ${theme}`, async ({ page }, info) => {
+    await open(page, theme, { daemon: { openrigPersonClass: true }, board: BOARD({ person: { id: 'ledge', deliveryClass: cls, default: true } }) });
+    const shot = shooter(page, info, theme);
+    await menu(page).getByRole('button', { name: 'Réglages OpenRig' }).click();
+    await expect(page.getByRole('region', { name: 'Ta personne' })).toBeVisible();
+    await shot(`zoom-personne-${cls}`, page.locator('.set-openrig'));
+  });
 }

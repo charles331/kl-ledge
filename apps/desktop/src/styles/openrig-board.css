@@ -146,13 +146,40 @@
 .orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); }
 .orb-page > h4:first-child, .orb-page > section:first-child > h4 { margin-top: 0; }
 /* A narrow table scrolls in its frame rather than cutting its words. */
-.orb-report .ledge-thread-md :is(th, td) { overflow-wrap: break-word; }
-/* « Compte rendu »: the thread's Markdown, whose own headings and paragraphs are not the page's. */
-.orb-report + .orb-report { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--b-line); }
-.orb-report .ledge-thread-md { display: block; margin-top: 6px; }
-.orb-report .ledge-thread-md > :first-child { display: block; margin-top: 0; }
-.orb-report .ledge-thread-md p { margin-top: 8px; white-space: normal; }
-.orb-report .ledge-thread-md h4 { margin: 12px 0 0; font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: normal; color: inherit; }
+:is(.orb-nw-body, .orb-result) .ledge-thread-md :is(th, td) { overflow-wrap: break-word; }
+/* A piece of news and a result: the thread's Markdown, whose own headings and paragraphs are not the page's. */
+:is(.orb-nw-body, .orb-result) .ledge-thread-md { display: block; }
+:is(.orb-nw-body, .orb-result) .ledge-thread-md > :first-child { display: block; margin-top: 0; }
+:is(.orb-nw-body, .orb-result) .ledge-thread-md p { margin-top: 8px; white-space: normal; }
+:is(.orb-nw-body, .orb-result) .ledge-thread-md h4 { margin: 12px 0 0; font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: normal; color: inherit; }
+
+/* Suivi des demandes (docs/mockups/ledge-suivi-demandes.html). « Nouvelles » on top of « Activité » (card 2): a blue dot for news that came
+   since the card was last opened, a hollow one for the others; the newest unfolded. */
+.orb-news h4 { display: flex; align-items: center; gap: 8px; }
+.orb-n-count { font: 600 10px/16px 'Geist Mono', monospace; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); text-align: center; letter-spacing: 0; text-transform: none; }
+.orb-n-hint { margin-left: auto; font: 400 11px 'Geist', sans-serif; letter-spacing: 0; text-transform: none; color: var(--b-ink2); }
+.orb-nw > summary { display: grid; grid-template-columns: 12px 42px 1fr; gap: 0 8px; padding: 7px 0; line-height: 18px; align-items: baseline; cursor: pointer; list-style: none; }
+.orb-nw > summary::-webkit-details-marker { display: none; }
+.orb-nw > summary > i { width: 7px; height: 7px; border-radius: 50%; background: var(--info); align-self: center; }
+.orb-nw.seen > summary > i { background: none; border: 1.5px solid var(--b-ink2); width: 6px; height: 6px; }
+.orb-nw > summary > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-nw b { font-weight: 600; }
+.orb-nw.seen > summary { color: var(--b-ink2); }
+.orb-nw.seen > summary b { color: var(--b-ink); font-weight: 500; }
+.orb-nw-body { margin: 0 0 6px 62px; padding: 7px 10px; border-radius: 8px; background: var(--b-side); border: 1px solid var(--b-line); color: var(--b-ink); }
+/* A delivered request's result, in green on top of its panel (card 2). */
+.orb-result { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid var(--success); background: color-mix(in srgb, var(--success) 7%, transparent); }
+.orb-result-h { margin-bottom: 4px; color: var(--b-ink2); }
+.orb-result-h b { color: var(--b-ink); font-weight: 550; }
+.orb-result-ok { color: var(--success); font-weight: 600; }
+/* The latest news not seen, on a card (card 2): a blue dot before who sent it. */
+.kc-w.news::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--info); margin-right: 6px; vertical-align: 1px; }
+.kc .kc-w.news { color: var(--b-ink); }
+/* The seat's rig, after its short name (card 5 a). */
+.kc-team { font: 500 11px 'Geist Mono', monospace; color: var(--b-ink2); }
+/* The person's request nobody took for 5 min (card 4): dashed amber, as « sans activité ». */
+.orb .kc.late { border: 1px dashed var(--warning); border-left: 4px solid var(--warning); }
+.kc.late .kc-sl { color: var(--warning); }
 .orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
 .orb-doing b { font-weight: 550; }
 .orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }

@@ -12,7 +12,8 @@ import './island.css';
  *  Ledge's own (the complement's cards #ledge): a rig's question, a decision, a routine to activate or that could not run, a
  *  machine offline. Ledge's wear its mark where an agent wears its provider's logo. */
 export type AgentKind = 'finished' | 'error' | 'permission' | 'question' | 'plan' | 'diff';
-export type LedgeKind = 'rig' | 'decision' | 'routine' | 'routineFailed' | 'offline';
+/** `result`: a request delivered, said once until « Voir le résultat » or « Plus tard » (suivi des demandes 3A, card 3). */
+export type LedgeKind = 'rig' | 'decision' | 'routine' | 'routineFailed' | 'offline' | 'result';
 export type CardKind = AgentKind | LedgeKind;
 export interface Card {
   /** The item's id: a new one resets the card's choice and field. */
@@ -41,12 +42,13 @@ export interface Card {
 export const ISLAND = { top: 8, seedW: 72, seedH: 36, openW: 420, logo: 16 } as const;
 
 const isRequest = (k: CardKind) => k !== 'finished' && k !== 'error' && k !== 'offline';
-const isLedge = (k: CardKind): k is LedgeKind => k === 'rig' || k === 'decision' || k === 'routine' || k === 'routineFailed' || k === 'offline';
+const isLedge = (k: CardKind): k is LedgeKind => k === 'rig' || k === 'decision' || k === 'routine' || k === 'routineFailed' || k === 'offline' || k === 'result';
 /** The colour of each kind's sign, badge and ring: what waits on the person in amber (a permission in coral), a failure in red. */
 const TONE: Record<CardKind, string> = { finished: 'var(--success)', error: 'var(--danger-text)', permission: 'var(--primary)', question: 'var(--warning)', plan: 'var(--warning)', diff: 'var(--warning)',
-  rig: 'var(--warning)', decision: 'var(--warning)', routine: 'var(--warning)', routineFailed: 'var(--danger-text)', offline: 'var(--muted-foreground)' };
-/** The rim an open Ledge card takes: amber when it waits on the person, red for a routine that could not run. */
-const LEDGE_RIM: Record<LedgeKind, 'ask' | 'bad' | 'off'> = { rig: 'ask', decision: 'ask', routine: 'ask', routineFailed: 'bad', offline: 'off' };
+  rig: 'var(--warning)', decision: 'var(--warning)', routine: 'var(--warning)', routineFailed: 'var(--danger-text)', offline: 'var(--muted-foreground)', result: 'var(--success)' };
+/** The rim an open Ledge card takes: amber when it waits on the person, red for a routine that could not run, green for a request
+ *  delivered. */
+const LEDGE_RIM: Record<LedgeKind, 'ask' | 'bad' | 'off' | 'done'> = { rig: 'ask', decision: 'ask', routine: 'ask', routineFailed: 'bad', offline: 'off', result: 'done' };
 
 /** A sentence with one part in bold (who asks, a machine's or a routine's name). */
 function Bold({ text, bold }: { text: string; bold?: string }) {
@@ -59,7 +61,7 @@ function Bold({ text, bold }: { text: string; bold?: string }) {
 function Tone({ kind, size = 14 }: { kind: CardKind; size?: number }) {
   const c = TONE[kind];
   const common = { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: c, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
-  if (kind === 'finished') return <svg {...common}><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>;
+  if (kind === 'finished' || kind === 'result') return <svg {...common}><path d="M3.5 8.5 6.5 11.5 12.5 4.5" /></svg>;
   if (kind === 'error') return <svg {...common}><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>;
   if (kind === 'permission') return <svg {...common}><path d="M8 2.2 13 4v3.6c0 3-2.2 5.2-5 6.2-2.8-1-5-3.2-5-6.2V4z" /></svg>;
   if (kind === 'question' || kind === 'rig' || kind === 'decision') return <svg {...common}><path d="M5.8 6a2.3 2.3 0 1 1 3.2 2.1c-.7.3-1 .8-1 1.5v.4" /><circle cx="8" cy="12.6" r=".5" fill={c} /></svg>;
@@ -216,6 +218,7 @@ export function Island(p: IslandProps) {
               ? card.choices.map((o, i) => <Button key={o.id} variant={i === 0 ? 'primary' : 'outline'} size="sm" disabled={locked} onClick={() => p.onChoice?.(o.id)}>{o.label}</Button>)
               : <Button variant="primary" size="sm" onClick={p.onOpen}>{L.answerIn}<Kbd accent>O</Kbd></Button>)}
             {card.kind === 'decision' && <Button variant="primary" size="sm" onClick={p.onOpen}>{L.see}<Kbd accent>O</Kbd></Button>}
+            {card.kind === 'result' && <Button variant="primary" size="sm" onClick={p.onOpen}>{L.seeResult}<Kbd accent>O</Kbd></Button>}
             {card.kind === 'routine' && card.routine && <>
               <Button variant="primary" size="sm" disabled={routineBusy || card.routine.count === 0 || !card.routine.canApprove} onClick={() => p.onRoutine?.('approve')}>{card.routine.count > 1 ? t.routine.activateAll(card.routine.count) : t.routine.activate}</Button>
               <Button variant="outline" size="sm" disabled={routineBusy || card.routine.count === 0} onClick={() => p.onRoutine?.('refuse')}>{t.routine.refuse}</Button>

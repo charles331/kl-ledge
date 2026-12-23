@@ -20,16 +20,16 @@ const stateOf = (rigs: unknown[]) => ({
 const DAEMON = { version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigTasks: true, openrigRig: true, ping: true };
 const orp = (page: Page) => page.locator('.ide-orp');
 /** The sidebar's OpenRig menu (#194: the OpenRig window's former rail). */
-const menu = (page: Page) => page.getByRole('navigation', { name: 'Sections d’OpenRig' });
+const menu = (page: Page) => page.getByRole('navigation', { name: /^(Sections d’OpenRig|OpenRig sections)$/ });
 const board = (page: Page) => page.locator('.orb');
 const drawer = (page: Page) => page.locator('.orb-drawer');
 const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter({ has: page.locator('.kc-t', { hasText: title }) });
 
-async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string;
+async function boot(page: Page, o: { theme?: 'light' | 'dark'; lang?: 'fr' | 'en'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string;
   /** #217: fields changed on the board's cards, sessions beside the two of every test, how the gestures end, an older daemon. */
   cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; reports?: CardReport[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; delayMs?: number; asks?: HumanAsk[]; old?: boolean } = {}) {
   await seedAtelier(page);
-  await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
+  await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [o.theme ?? 'dark', o.lang ?? 'fr']);
   const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } }), ...o.sessions ?? []], {
     projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : DAEMON,
     asks: { ...(o.answered ? { answered: o.answered as never } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: o.asks ?? BOARD_ASKS },
@@ -37,7 +37,7 @@ async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, now: ARCHIVE_NOW, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+  await page.getByRole('navigation', { name: /^(Barre d’activité|Activity bar)$/ }).getByRole('button', { name: /^(Rigs OpenRig|OpenRig rigs)$/ }).click();
   await menu(page).getByRole('button', { name: /^Missions/ }).click();
   await expect(board(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -228,14 +228,14 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
       await cardOf(page, title).getByRole('button', { name: /^Détails/ }).click();
       await expect(p.getByRole('tab', { name: 'Activité' })).toHaveAttribute('aria-selected', 'true');
       // The question's own row is not work given to the person.
-      if (name === 'question-seule') await expect(p.locator('.orb-event span')).toHaveText(['coord-agent te demande : « Lancer l’équipe « starter » sur kl-ledge/hold pour ça ? »']);
+      if (name === 'question-seule') await expect(p.locator('.orb-event span')).toHaveText(['Ledge te demande : « Lancer l’équipe « starter » sur kl-ledge/hold pour ça ? »']);
       await at(name);
       await p.getByRole('button', { name: 'Fermer' }).click();
     }
   });
 }
 
-// #217: « Compte rendu », on top of « Livrables »: one, several, a long one with a table and code.
+// Suivi des demandes (docs/mockups/ledge-suivi-demandes.html, card 2): « Nouvelles », on top of « Activité »: one, several, a long one with a table and code.
 const SHORT: CardReport = { id: 'n1', at: '2026-12-22T09:12:00.000Z', by: 'dev-build@hold-dev', title: 'Miniatures prêtes', text: 'Les miniatures sont générées au premier scan. Reste à **relire** la mémoire sur un gros dossier.' };
 const LONG: CardReport = { id: 'n2', at: '2026-12-22T10:40:00.000Z', by: 'orch-lead@hold-dev', title: 'Résultat', text: [
   '# Résultat', 'Les miniatures sont créées au premier scan, puis relues depuis le cache.', '## Mesures', '| Dossier | Photos | Avant | Après | Mémoire au plus haut |', '|---|---:|---:|---:|---:|', '| Vacances | 1 200 | 41 s | 9 s | 180 Mo |', '| Archives | 10 000 | 6 min 12 s | 1 min 08 s | 412 Mo |', '',
@@ -243,25 +243,24 @@ const LONG: CardReport = { id: 'n2', at: '2026-12-22T10:40:00.000Z', by: 'orch-l
   '- la file garde `4` tâches au plus ;', '- une photo illisible est notée, jamais bloquante.', '', '> La PR attend ta relecture.', '', '<b>brut</b> et un [lien](https://example.com/pr/12).', '', ...Array.from({ length: 12 }, (_, i) => `${i + 1}. Étape ${i + 1} : contrôlée.`)].join('\n') };
 for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820]) {
   for (const [name, reports] of [['one', [SHORT]], ['several', [{ ...SHORT, id: 'n3', by: 'qa@hold-dev', text: 'Relu : rien à redire.' }, { ...SHORT, cut: true as const }]], ['long', [LONG, SHORT]]] as Array<[string, CardReport[]]>) {
-    test(`${theme}, ${width} px: « Compte rendu », ${name}`, async ({ page }) => {
+    test(`${theme}, ${width} px: « Nouvelles », ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height: width === 820 ? 900 : 1080 });
       const p = drawer(page);
       await boot(page, { theme, reports });
       await cardOf(page, 'Miniatures au premier scan').getByRole('button', { name: /^Détails/ }).click();
-      await p.getByRole('tab', { name: 'Livrables' }).click();
-      const block = p.getByRole('region', { name: 'Compte rendu' });
-      await expect(block.locator('article')).toHaveCount(reports.length);
-      await expect(p.getByRole('tabpanel').locator('section').first()).toHaveAttribute('aria-label', 'Compte rendu');
+      const block = p.getByRole('region', { name: 'Nouvelles' });
+      await expect(block.locator('details')).toHaveCount(reports.length);
+      await expect(p.getByRole('tabpanel').locator('section').first()).toHaveAttribute('aria-label', 'Nouvelles');
       // Nothing runs past the panel's side: a wide table and a long line of code scroll in their own frame.
       expect(await p.getByRole('tabpanel').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
       await expect(block.locator('b', { hasText: 'brut' })).toHaveCount(0);
-      await shot(page, p, `report-${name}-${width}-${theme}`);
+      await shot(page, p, `news-${name}-${width}-${theme}`);
       if (name !== 'long') return;
       // A word of a table's cell is never cut in two, however narrow the panel.
       const cell = block.locator('td', { hasText: 'Vacances' });
       expect((await cell.boundingBox())!.height).toBeLessThan(30);
-      await block.locator('article').first().locator('li').last().scrollIntoViewIfNeeded();
-      await shot(page, p, `report-long-end-${width}-${theme}`);
+      await block.locator('details').first().locator('li').last().scrollIntoViewIfNeeded();
+      await shot(page, p, `news-long-end-${width}-${theme}`);
     });
   }
 }
@@ -867,17 +866,18 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await expect(p.locator('.orb-doing')).toHaveCount(2);
     await expect(p.locator('.orb-event').first()).toContainText('qa confie « Tests de l’export faits » à orch-lead.');
 
-    // Everything is done: « Livré », and the result, sent to the person in a row of its own, is read whole in « Livrables ».
+    // Everything is done: « Livré », and the result, sent to the person in a row of its own, is read whole in green on top of the
+    // panel (suivi des demandes 1A); « Livrables » keeps the deliverables.
     now('delivered');
     await isIn(DELIVERED, 'Livré', 0);
-    await expect(mine.locator('.kc-w')).toHaveText('PR #21 ouverte, CI verte.');
+    await expect(mine.locator('.kc-w')).toHaveText('Résultat · PR #21 ouverte, CI verte.');
     await expect(p.locator('.orb-doing')).toHaveCount(0);
     await expect(p.getByRole('region', { name: 'Terminées' }).locator('.orb-work')).toHaveCount(4);
-    await at(p, 'livree-activite');
-    await p.getByRole('tab', { name: 'Livrables' }).click();
-    const report = p.getByRole('region', { name: 'Compte rendu' });
+    const report = p.getByRole('region', { name: 'Résultat' });
     await expect(report).toContainText('le fichier s’ouvre dans Excel');
     await expect(report.getByRole('table')).toBeVisible();
+    await at(p, 'livree-activite');
+    await p.getByRole('tab', { name: 'Livrables' }).click();
     await expect(p.getByRole('tabpanel')).toContainText('PR #21 · Ouverte, pas encore fusionnée');
     await at(p, 'livree-livrables');
     await expect(p.getByRole('button', { name: 'Relancer' })).toBeVisible();
@@ -888,5 +888,22 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await p.getByRole('button', { name: 'Fermer' }).click();
     await mine.scrollIntoViewIfNeeded();
     await at(main, 'livree');
+  });
+}
+
+// Suivi des demandes (docs/mockups/ledge-suivi-demandes.html, cards 2, 4, 5 a): the latest news on a card, the request left « À prendre »
+// over 5 min and its panel, the rig after the seat, a delivered result. Captures only, with SHOTS=<dir>.
+for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] as const) {
+  test(`suivi des demandes, ${lang}, ${theme}`, async ({ page }) => {
+    test.skip(!process.env.SHOTS, 'captures only: SHOTS=<dir>');
+    const COORD = 'coord-agent@ledge';
+    await boot(page, { theme, lang, cards: {
+      h3: { news: { id: 'n1', by: COORD, title: lang === 'fr' ? 'Confiée à hold-dev, la maquette arrive demain matin' : 'Given to hold-dev, the mockup comes tomorrow morning', at: new Date().toISOString() }, updates: 1 },
+      l7: { lead: COORD, holder: { seat: COORD, activity: 'idle' } }
+    } });
+    await shot(page, board(page), `suivi-board-${lang}-${theme}`);
+    await cardOf(page, 'Captures du site').getByRole('button', { name: /^(Détails|Details)/ }).click();
+    await expect(drawer(page).locator('.orb-need.stall')).toBeVisible();
+    await shot(page, drawer(page), `suivi-late-${lang}-${theme}`);
   });
 }

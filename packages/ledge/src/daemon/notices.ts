@@ -1,4 +1,4 @@
-import { openDecision, type HumanAsk, type OperatorNotice, type Task } from '@ledge/protocol';
+import { openDecision, type HumanAsk, type OperatorNotice, type OperatorResult, type Task } from '@ledge/protocol';
 import { cut } from '../mobile/push/triggers.js';
 
 /*
@@ -43,11 +43,17 @@ export function noticesOf(asks: readonly HumanAsk[], tasks: readonly Task[] = []
   return out;
 }
 
-/** The notices the island last got: told again only when they change, and replayed to a client that connects later. */
-export function createNoticeFeed(send: (n: OperatorNotice[]) => void): { tell(n: OperatorNotice[]): void; current(): OperatorNotice[] | undefined } {
-  let last: OperatorNotice[] | undefined;
+export interface NoticeState { notices: OperatorNotice[]; /** 3A, absent when none. */ results?: OperatorResult[] }
+/** The notices the island last got, and the delivered results beside them: told again only when they change, and replayed to a client
+ *  that connects later. */
+export function createNoticeFeed(send: (n: NoticeState) => void): { tell(n: OperatorNotice[], results?: readonly OperatorResult[]): void; current(): NoticeState | undefined } {
+  let last: NoticeState | undefined;
   return {
-    tell(n) { if (last !== undefined && JSON.stringify(n) === JSON.stringify(last)) return; last = n; send(n); },
+    tell(n, results = []) {
+      const next: NoticeState = { notices: n, ...(results.length ? { results: [...results] } : {}) };
+      if (last !== undefined && JSON.stringify(next) === JSON.stringify(last)) return;
+      last = next; send(next);
+    },
     current: () => last
   };
 }

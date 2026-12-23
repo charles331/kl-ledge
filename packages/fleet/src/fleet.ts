@@ -1,4 +1,4 @@
-import { openRigUpdateActs, joinPath, samePath, broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive } from '@ledge/protocol';
+import { openRigUpdateActs, joinPath, samePath, broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type OperatorResult, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive } from '@ledge/protocol';
 import { createDaemonClient, type DaemonClient, type DaemonStatus } from './client';
 import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, qualify, shellCommand, splitId, terminalCommand, type BroadcastResult, type MachineConfig, type MobileError, type MachineState } from './machines';
 import type { TokenSource } from './token';
@@ -110,7 +110,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   /** `session.commands` requestId -> the machine asked and the session's qualified id, so only its listing answers it (a drop or a refusal answers « offline » or « outdated »). */
   const commandLists = new Map<string, { machine: string; id: string }>();
   type RigKind = 'status' | 'act' | 'specs' | 'launch' | 'seats' | 'roles' | 'role' | 'roleFile' | 'roleDuplicate' | 'roleWrite' | 'asks' | 'answer' | 'goals' | 'goalSend' | 'goalReply' | 'missions' | 'row' | 'graph' | 'snapshots' | 'permissions' | 'queue' | 'ping'
-    | 'board' | 'card' | 'request' | 'unblock' | 'note' | 'attach' | 'gateSetup' | 'archive' | 'archiveAfter' | 'infra' | 'log' | 'specList' | 'specDetail' | 'specValidate' | 'specSearch' | 'specDuplicate' | 'specRemove' | 'seat' | 'seatRead' | 'map' | 'update' | 'updateAct';
+    | 'board' | 'card' | 'newsSeen' | 'resultSeen' | 'personClass' | 'request' | 'unblock' | 'note' | 'attach' | 'gateSetup' | 'archive' | 'archiveAfter' | 'infra' | 'log' | 'specList' | 'specDetail' | 'specValidate' | 'specSearch' | 'specDuplicate' | 'specRemove' | 'seat' | 'seatRead' | 'map' | 'update' | 'updateAct';
   type RigAsk = { machine: string; kind: RigKind; cardId?: string; roleId?: string; path?: string; qitemId?: string; goalId?: string; replyId?: string; qitem?: string; rig?: string };
   const rigFailure = (a: RigAsk, requestId: string, machineId: string, error: 'offline' | 'outdated'): ServerMessage =>
     a.kind === 'ping' ? { type: 'pong', requestId, machineId, error }
@@ -136,6 +136,9 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'row' ? { type: 'openrig.rowState', requestId, machineId, qitem: a.qitem ?? '', error }
     : a.kind === 'board' ? { type: 'openrig.boardChanged', requestId, machineId, openrig: 'unreachable', gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [], error }
     : a.kind === 'card' ? { type: 'openrig.cardDetail', requestId, machineId, id: a.cardId ?? '', thread: [], proofs: [], history: [], error }
+    : a.kind === 'newsSeen' ? { type: 'openrig.newsSeenDone', requestId, machineId, card: a.cardId ?? '', ok: false, seen: [], already: [], refused: [], failed: [], error }
+    : a.kind === 'resultSeen' ? { type: 'openrig.resultSeenDone', requestId, machineId, ok: false, error }
+    : a.kind === 'personClass' ? { type: 'openrig.personClassSet', requestId, machineId, ok: false, error }
     : a.kind === 'request' ? { type: 'openrig.requested', requestId, machineId, ok: false, error }
     : a.kind === 'unblock' ? { type: 'openrig.unblocked', requestId, machineId, ok: false, error }
     : a.kind === 'note' ? { type: 'openrig.noted', requestId, machineId, ok: false, error }
@@ -156,7 +159,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'map' ? { type: 'openrig.mapState', requestId, machineId, error }
     : { type: 'openrig.state', requestId, machineId, error };
   /** The OpenRig writes whose end is told `uncertain` when their machine drops after they were sent (a refusal before sending stays `offline`). */
-  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate', 'roleWrite', 'request', 'unblock', 'note', 'attach', 'gateSetup', 'archiveAfter', 'specSearch', 'specDuplicate', 'specRemove', 'seat', 'updateAct']);
+  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate', 'roleWrite', 'request', 'unblock', 'note', 'attach', 'gateSetup', 'personClass', 'archiveAfter', 'specSearch', 'specDuplicate', 'specRemove', 'seat', 'updateAct']);
   /** #162: the Missions board's messages, all behind `daemon.openrigBoard`. */
   const BOARD_KINDS: readonly RigKind[] = ['board', 'card', 'request', 'unblock', 'note', 'attach', 'gateSetup'];
   /** The board's archive and its delay, behind `daemon.openrigArchive`. */
@@ -178,6 +181,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'note' ? { type: 'openrig.noted', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'attach' ? { type: 'openrig.attached', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'gateSetup' ? { type: 'openrig.gate.setupDone', requestId, machineId, ok: false, error: 'uncertain' }
+    : a.kind === 'personClass' ? { type: 'openrig.personClassSet', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'archiveAfter' ? { type: 'openrig.archiveAfterSet', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'specSearch' ? { type: 'openrig.specSearched', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'specDuplicate' ? { type: 'openrig.specDuplicated', requestId, machineId, ok: false, error: 'uncertain' }
@@ -273,6 +277,9 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   let usage: ReadonlyMap<string, UsageStateMessage> = new Map();
   /** Each machine's last `operator.state` notices, by machine id; a machine that goes away takes its own. */
   let operatorNotices: ReadonlyMap<string, OperatorNotice[]> = new Map();
+  /** Each machine's last `operator.state` results (suivi des demandes 3A: a request delivered, said once), by machine id; a daemon
+   *  that sends none has none. A machine that goes away takes its own. */
+  let operatorResults: ReadonlyMap<string, OperatorResult[]> = new Map();
   /** Each machine's last `forge.state` (lot 8a), sessions qualified; a machine that falls takes its own out. */
   let forgeStates: ReadonlyMap<string, ForgeStateMessage> = new Map();
   const forgeListeners = new Set<() => void>();
@@ -410,7 +417,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   function apply(next: MachineConfig[]) {
     configuring = true;
     const before = [...peers.values()].map(p => ({ p, label: p.config.label })), selectedBefore = selected;
-    for (const [id, p] of peers) if (!next.some(c => !c.disabled && c.id === id && c.url === p.config.url && c.ssh === p.config.ssh)) { p.client.close(); p.off.forEach(off => off()); peers.delete(id); answerFailedForge(id, 'offline'); dropForge(id); answerFailedRoutines(id, 'offline'); setRoutines(id, null); if (usage.has(id)) { const next = new Map(usage); next.delete(id); usage = next; } if (operatorNotices.has(id)) { const next = new Map(operatorNotices); next.delete(id); operatorNotices = next; } if (owedPrefs.delete(id)) keepOwed(); }
+    for (const [id, p] of peers) if (!next.some(c => !c.disabled && c.id === id && c.url === p.config.url && c.ssh === p.config.ssh)) { p.client.close(); p.off.forEach(off => off()); peers.delete(id); answerFailedForge(id, 'offline'); dropForge(id); answerFailedRoutines(id, 'offline'); setRoutines(id, null); if (usage.has(id)) { const next = new Map(usage); next.delete(id); usage = next; } if (operatorNotices.has(id)) { const next = new Map(operatorNotices); next.delete(id); operatorNotices = next; } if (operatorResults.has(id)) { const next = new Map(operatorResults); next.delete(id); operatorResults = next; } if (owedPrefs.delete(id)) keepOwed(); }
     configs = next;
     for (const id of [...remoteSeen.keys()]) if (!next.some(c => !c.disabled && c.id === id)) remoteSeen.delete(id);
     for (const c of active()) { const p = peers.get(c.id); if (p) p.config = c; else add(c); }
@@ -517,7 +524,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'openrig.state' || m.type === 'openrig.done' || m.type === 'openrig.specList' || m.type === 'openrig.launched' || m.type === 'openrig.reseated'
       || m.type === 'openrig.roleList' || m.type === 'openrig.roleDetail' || m.type === 'openrig.roleFileContent' || m.type === 'openrig.roleDuplicated' || m.type === 'openrig.role.written' || m.type === 'openrig.asksChanged' || m.type === 'openrig.answered'
       || m.type === 'openrig.goalsChanged' || m.type === 'openrig.missionsChanged' || m.type === 'openrig.goal.sent' || m.type === 'openrig.goal.replied' || m.type === 'openrig.rowState' || m.type === 'openrig.graphState' || m.type === 'openrig.snapshotList' || m.type === 'openrig.permissionList' || m.type === 'openrig.queueState' || m.type === 'pong'
-      || m.type === 'openrig.boardChanged' || m.type === 'openrig.cardDetail' || m.type === 'openrig.requested' || m.type === 'openrig.unblocked' || m.type === 'openrig.noted' || m.type === 'openrig.attached' || m.type === 'openrig.gate.setupDone'
+      || m.type === 'openrig.boardChanged' || m.type === 'openrig.cardDetail' || m.type === 'openrig.newsSeenDone' || m.type === 'openrig.resultSeenDone' || m.type === 'openrig.personClassSet' || m.type === 'openrig.requested' || m.type === 'openrig.unblocked' || m.type === 'openrig.noted' || m.type === 'openrig.attached' || m.type === 'openrig.gate.setupDone'
       || m.type === 'openrig.archived' || m.type === 'openrig.archiveAfterSet'
       || m.type === 'openrig.infraState' || m.type === 'openrig.logText'
       || m.type === 'openrig.specListed' || m.type === 'openrig.specDetailed' || m.type === 'openrig.specValidated' || m.type === 'openrig.specSearched' || m.type === 'openrig.specDuplicated' || m.type === 'openrig.specRemoved'
@@ -551,7 +558,9 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     // The notch's notices from each machine's operator, kept per machine like the usage.
     if (m.type === 'operator.state') {
       // Not emitted: the message names no machine, so a front reads `operator()` instead of a mix of machines' notices.
-      operatorNotices = new Map(operatorNotices).set(machine, m.notices); listeners.forEach(fn => fn()); return;
+      operatorNotices = new Map(operatorNotices).set(machine, m.notices);
+      operatorResults = new Map(operatorResults).set(machine, m.results ?? []);
+      listeners.forEach(fn => fn()); return;
     }
     // The pull and merge requests (lot 8a): kept per machine, sessions qualified; an answer goes out once, from the machine asked.
     if (m.type === 'forge.state') {
@@ -621,6 +630,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (m.request === 'openrig.asks' || m.request === 'openrig.answer') { answerFailedRigs(machine, 'outdated', ['asks', 'answer']); return; }
       if (m.request === 'openrig.goals' || m.request === 'openrig.goal.send' || m.request === 'openrig.goal.reply') { answerFailedRigs(machine, 'outdated', ['goals', 'goalSend', 'goalReply']); return; }
       if (m.request === 'openrig.missions') { answerFailedRigs(machine, 'outdated', ['missions']); return; }
+      if (m.request === 'openrig.newsSeen' || m.request === 'openrig.resultSeen') { answerFailedRigs(machine, 'outdated', ['newsSeen', 'resultSeen']); return; }
+      if (m.request === 'openrig.personClass') { answerFailedRigs(machine, 'outdated', ['personClass']); return; }
       if (m.request === 'openrig.board' || m.request === 'openrig.card' || m.request === 'openrig.request' || m.request === 'openrig.unblock' || m.request === 'openrig.note' || m.request === 'openrig.attach' || m.request === 'openrig.gate.setup') { answerFailedRigs(machine, 'outdated', BOARD_KINDS); return; }
       if (m.request === 'openrig.archive' || m.request === 'openrig.archiveAfter') { answerFailedRigs(machine, 'outdated', ARCHIVE_KINDS); return; }
       if (m.request === 'openrig.infra' || m.request === 'openrig.log') { answerFailedRigs(machine, 'outdated', INFRA_KINDS); return; }
@@ -846,7 +857,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (msg.type === 'openrig.status' || msg.type === 'openrig.act' || msg.type === 'openrig.specs' || msg.type === 'openrig.launch' || msg.type === 'openrig.seats'
         || msg.type === 'openrig.roles' || msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' || msg.type === 'openrig.role.write' || msg.type === 'openrig.asks' || msg.type === 'openrig.answer'
         || msg.type === 'openrig.goals' || msg.type === 'openrig.goal.send' || msg.type === 'openrig.goal.reply' || msg.type === 'openrig.missions' || msg.type === 'openrig.row' || msg.type === 'openrig.graph' || msg.type === 'openrig.snapshots' || msg.type === 'openrig.permissions' || msg.type === 'openrig.queue' || msg.type === 'ping'
-        || msg.type === 'openrig.board' || msg.type === 'openrig.card' || msg.type === 'openrig.request' || msg.type === 'openrig.unblock' || msg.type === 'openrig.note' || msg.type === 'openrig.attach' || msg.type === 'openrig.gate.setup'
+        || msg.type === 'openrig.board' || msg.type === 'openrig.card' || msg.type === 'openrig.newsSeen' || msg.type === 'openrig.resultSeen' || msg.type === 'openrig.personClass' || msg.type === 'openrig.request' || msg.type === 'openrig.unblock' || msg.type === 'openrig.note' || msg.type === 'openrig.attach' || msg.type === 'openrig.gate.setup'
         || msg.type === 'openrig.archive' || msg.type === 'openrig.archiveAfter'
         || msg.type === 'openrig.infra' || msg.type === 'openrig.log'
         || msg.type === 'openrig.specList' || msg.type === 'openrig.specDetail' || msg.type === 'openrig.specValidate' || msg.type === 'openrig.specSearch' || msg.type === 'openrig.specDuplicate' || msg.type === 'openrig.specRemove'
@@ -857,14 +868,14 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
           : msg.type === 'openrig.roles' ? 'roles' : msg.type === 'openrig.role' ? 'role' : msg.type === 'openrig.roleFile' ? 'roleFile' : msg.type === 'openrig.role.duplicate' ? 'roleDuplicate' : msg.type === 'openrig.role.write' ? 'roleWrite'
           : msg.type === 'openrig.asks' ? 'asks' : msg.type === 'openrig.answer' ? 'answer'
           : msg.type === 'openrig.goals' ? 'goals' : msg.type === 'openrig.goal.send' ? 'goalSend' : msg.type === 'openrig.goal.reply' ? 'goalReply' : msg.type === 'openrig.missions' ? 'missions' : msg.type === 'openrig.row' ? 'row' : msg.type === 'openrig.graph' ? 'graph' : msg.type === 'openrig.snapshots' ? 'snapshots' : msg.type === 'openrig.permissions' ? 'permissions' : msg.type === 'openrig.queue' ? 'queue' : msg.type === 'ping' ? 'ping'
-          : msg.type === 'openrig.board' ? 'board' : msg.type === 'openrig.card' ? 'card' : msg.type === 'openrig.request' ? 'request' : msg.type === 'openrig.unblock' ? 'unblock' : msg.type === 'openrig.note' ? 'note' : msg.type === 'openrig.attach' ? 'attach' : msg.type === 'openrig.gate.setup' ? 'gateSetup'
+          : msg.type === 'openrig.board' ? 'board' : msg.type === 'openrig.card' ? 'card' : msg.type === 'openrig.newsSeen' ? 'newsSeen' : msg.type === 'openrig.resultSeen' ? 'resultSeen' : msg.type === 'openrig.personClass' ? 'personClass' : msg.type === 'openrig.request' ? 'request' : msg.type === 'openrig.unblock' ? 'unblock' : msg.type === 'openrig.note' ? 'note' : msg.type === 'openrig.attach' ? 'attach' : msg.type === 'openrig.gate.setup' ? 'gateSetup'
           : msg.type === 'openrig.archive' ? 'archive' : msg.type === 'openrig.archiveAfter' ? 'archiveAfter'
           : msg.type === 'openrig.infra' ? 'infra' : msg.type === 'openrig.log' ? 'log'
           : msg.type === 'openrig.specList' ? 'specList' : msg.type === 'openrig.specDetail' ? 'specDetail' : msg.type === 'openrig.specValidate' ? 'specValidate' : msg.type === 'openrig.specSearch' ? 'specSearch' : msg.type === 'openrig.specDuplicate' ? 'specDuplicate' : msg.type === 'openrig.specRemove' ? 'specRemove'
           : msg.type === 'openrig.map' ? 'map'
           : msg.type === 'openrig.seatAsk' ? (msg.ask.kind === 'read' || msg.ask.kind === 'capture' || msg.ask.kind === 'plan' ? 'seatRead' : 'seat')
           : msg.type === 'openrig.update' ? (openRigUpdateActs(msg.ask) ? 'updateAct' : 'update') : 'launch';
-        const ask: RigAsk = { machine, kind, ...(msg.type === 'openrig.card' ? { cardId: msg.id } : {}), ...(msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' ? { roleId: msg.roleId } : {}), ...(msg.type === 'openrig.roleFile' ? { path: msg.path } : {}), ...(msg.type === 'openrig.answer' ? { qitemId: msg.qitemId } : {}),
+        const ask: RigAsk = { machine, kind, ...(msg.type === 'openrig.card' ? { cardId: msg.id } : {}), ...(msg.type === 'openrig.newsSeen' ? { cardId: msg.card } : {}), ...(msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' ? { roleId: msg.roleId } : {}), ...(msg.type === 'openrig.roleFile' ? { path: msg.path } : {}), ...(msg.type === 'openrig.answer' ? { qitemId: msg.qitemId } : {}),
           ...(msg.type === 'openrig.goal.send' || msg.type === 'openrig.goal.reply' ? { goalId: msg.goalId } : {}), ...(msg.type === 'openrig.goal.reply' ? { replyId: msg.replyId } : {}), ...(msg.type === 'openrig.row' ? { qitem: msg.qitem } : {}), ...(msg.type === 'openrig.graph' || msg.type === 'openrig.snapshots' || msg.type === 'openrig.permissions' || msg.type === 'openrig.queue' ? { rig: msg.rig } : {}) };
         if (!available(peers.get(machine))) { emit(rigFailure(ask, msg.requestId, machine, 'offline')); return; }
         // What lot 7a added: a daemon without `openrigRig` would strip `rig.start`'s snapshot (and restore the wrong one), refuse the others, and
@@ -876,6 +887,10 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         if (msg.type === 'openrig.missions' && peers.get(machine)?.snapshot?.daemon?.openrigMissions !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // #162: likewise the Missions board and its gestures (an older daemon would refuse them, failing every pending OpenRig ask).
         if (BOARD_KINDS.includes(kind) && peers.get(machine)?.snapshot?.daemon?.openrigBoard !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
+        // Suivi des demandes (2A/3A): a daemon without `openrigNews` would refuse them, failing every pending OpenRig ask of the machine.
+        if ((kind === 'newsSeen' || kind === 'resultSeen') && peers.get(machine)?.snapshot?.daemon?.openrigNews !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
+        // 8B: likewise the switch of the person's delivery class.
+        if (kind === 'personClass' && peers.get(machine)?.snapshot?.daemon?.openrigPersonClass !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // #217: an older board daemon refuses an attach, and would drop `row` and `to` from a gesture, which would then act on the whole card.
         const needsTasks = msg.type === 'openrig.attach' || (msg.type === 'openrig.unblock' && msg.row !== undefined) || (msg.type === 'openrig.note' && (msg.row !== undefined || msg.to !== undefined));
         if (needsTasks && peers.get(machine)?.snapshot?.daemon?.openrigTasks !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
@@ -1020,6 +1035,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       tasks: () => taskList,
       usage: () => usage,
       operator: () => operatorNotices,
+      operatorResults: () => operatorResults,
       prs: () => [...forgeStates].flatMap(([machine, st]) => st.prs.map(p => ({ ...p, machineId: machine }) as FleetPullRequest)),
       mine: () => [...forgeStates].flatMap(([machine, st]) => (st.mine ?? []).map(p => ({ ...p, machineId: machine }) as FleetPullRequest)),
       forges: () => [...forgeStates].flatMap(([machine, st]) => st.forges.map(f => ({ ...f, machineId: machine }) as FleetForgeStatus)),

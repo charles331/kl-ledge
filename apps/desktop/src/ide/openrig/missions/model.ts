@@ -1,4 +1,4 @@
-import { exactAction, type BoardCard, type BoardColumn, type BoardKind, type CardTask, type HumanAsk, type OpenRigCardDetail, type OpenRigState, type Pending, type Session } from '@ledge/protocol';
+import { COORDINATOR_SEAT, exactAction, type BoardCard, type BoardColumn, type BoardKind, type CardTask, type HumanAsk, type OpenRigCardDetail, type OpenRigState, type Pending, type Session } from '@ledge/protocol';
 
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
  *  choice. */
@@ -127,10 +127,12 @@ export const PERSON = 'ledge@external';
 export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string; permission?: 'allowed' | 'refused' | undefined; action?: string | undefined }
   | { at: string; by: string; kind: 'attached'; title: string; as: 'existing' | 'new' }
   | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string }
-  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string; reason?: string | undefined };
+  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string; reason?: string | undefined }
+  /** The person saw news of the card, in Ledge or on the phone, which closed it in OpenRig (suivi des demandes 2A). */
+  | { at: string; kind: 'seen'; n: number };
 /** What happened on a card, newest first, from its thread and its rows. A daemon that does not title the rows has the titles of all but
  *  the first in the thread; the first one's is then the card's own (`root`), when the person's request or a single task started it. */
-export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history' | 'attached'>, root?: string): CardEvent[] {
+export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history' | 'attached' | 'seen'>, root?: string): CardEvent[] {
   const titled = d.thread.filter(e => e.kind === 'handoff');
   const given = d.history.flatMap((h, i): CardEvent[] => {
     const j = titled.findIndex(e => e.at === h.at && e.by === h.from && (h.title === undefined || e.text === h.title));
@@ -143,14 +145,28 @@ export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history' | 'atta
   const rest = titled.map((e): CardEvent => ({ at: e.at, by: e.by, kind: 'handoff', title: e.text }));
   const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ ...e, kind: e.kind }]));
   const attached = (d.attached ?? []).map((a): CardEvent => ({ ...a, by: PERSON, kind: 'attached' }));
+  const seen = (d.seen ?? []).filter(x => x.ids.length > 0).map((x): CardEvent => ({ at: x.at, kind: 'seen', n: x.ids.length }));
   // Within one instant a row is given before anything is said on it.
-  return [...given, ...rest, ...said, ...attached].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
+  return [...given, ...rest, ...said, ...attached, ...seen].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
 }
 /** What of a card its detail depends on: not the updates seen, nor what its seat is doing at this moment. */
 const gist = ({ updates: _, holder, ...c }: BoardCard): string => JSON.stringify({ ...c, holder: holder?.seat });
 /** Whether a pushed card says more than the one shown before, so that its open panel reads its detail again. Updates that were just seen
  *  (the count goes down) are no news. */
 export const cardMoved = (was: BoardCard, now: BoardCard): boolean => now.updates > was.updates || gist(was) !== gist(now);
+
+/** A seat as a card names it (docs/mockups/ledge-suivi-demandes.html, card 5 a): the coordinator by its shown name (« Ledge »), any
+ *  other seat by its short name with its rig, which the card writes after it in grey. */
+export function seatShown(seat: string, coordinatorName: string): { name: string; rig?: string } {
+  if (seat === COORDINATOR_SEAT) return { name: coordinatorName };
+  const at = seat.indexOf('@');
+  return at < 0 ? { name: seat } : { name: seat.slice(0, at), rig: seat.slice(at + 1).split('@')[0]! };
+}
+/** 4A (card 4): how long the person's request may stay « À prendre » before its card turns amber and says since when. */
+export const LATE_MS = 5 * 60_000;
+/** The person's request (a card with a lead) that nobody has taken for LATE_MS: not one the person just acted on. */
+export const isLate = (c: Pick<BoardCard, 'kind' | 'since' | 'sent' | 'lead' | 'holder'>, now: number = Date.now()): boolean =>
+  c.kind === 'unclaimed' && !c.sent && !!c.lead && !!c.holder && now - ms(c.since) >= LATE_MS;
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;

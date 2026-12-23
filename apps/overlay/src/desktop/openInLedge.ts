@@ -16,7 +16,9 @@ export type LedgeTarget =
   /** A decision put to the user, by its task: Desktop's Tasks view on it (#40 D3). */
   | { kind: 'task'; id: string }
   /** A routine's page (routines mockup, card 15: « Voir »), by the machine that holds it and its id. */
-  | { kind: 'routine'; machine: string; id: string };
+  | { kind: 'routine'; machine: string; id: string }
+  /** A card of the Missions board, by the machine that holds it and its id (suivi des demandes 3A: « Voir le résultat »). */
+  | { kind: 'card'; machine: string; id: string };
 
 /** 'opening' at once; then 'failed' when Ledge Desktop's window could not be shown. */
 export type OpenOutcome = 'opening' | 'failed';

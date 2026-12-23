@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigAttach, type OpenRigAttached, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
+  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigAttach, type OpenRigAttached, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigPersonClassSet, type OpenRigNote, type OpenRigNoted,
   type OpenRigRequest, type OpenRigRequested, type OpenRigUnblock, type OpenRigUnblocked
 } from '@ledge/protocol';
 import type { DaemonClient } from './client';
@@ -135,6 +135,9 @@ export const sendAttach = (client: DaemonClient, machine: string, a: Fields<Open
 /** A step of the gate's setup on `machine`: `connect`, then `restart`. */
 export const setupGate = (client: DaemonClient, machine: string, step: 'connect' | 'restart'): Promise<OpenRigGateSetupDone> =>
   ask<OpenRigGateSetupDone>(client, 'openrig.gate.setupDone', requestId => ({ type: 'openrig.gate.setup', requestId, machineId: machine, step }), 'openrig-gate');
+/** 8B: moves the machine's default person to delivery class B (« Recevoir tout de suite »). */
+export const setPersonClassB = (client: DaemonClient, machine: string, person: string): Promise<OpenRigPersonClassSet> =>
+  ask<OpenRigPersonClassSet>(client, 'openrig.personClassSet', requestId => ({ type: 'openrig.personClass', requestId, machineId: machine, person, deliveryClass: 'B' }), 'openrig-class');
 
 /** The machine's « Livré » delay, one of `ARCHIVE_AFTER_MS`; on success its daemon pushes the board again, cut at the new delay. */
 export const setArchiveAfter = (client: DaemonClient, machine: string, ms: number): Promise<OpenRigArchiveAfterSet> =>

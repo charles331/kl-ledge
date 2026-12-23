@@ -5,7 +5,7 @@ import type { RoutineSchedule } from '@ledge/protocol';
 export type RoutineResultMessage = Extract<ServerMessage, { type: 'routine.result' }>;
 /** The answer to a `routine.preview`. */
 export type RoutinePreviewedMessage = Extract<ServerMessage, { type: 'routine.previewed' }>;
-import { CONTEXT_NEAR, MachinesSchema, type Machine, type IslandPrefs, type MobileClientMessage, type MobileState, type UsageStateMessage, type OperatorNotice, type ForgeAction, type PrDetail } from '@ledge/protocol';
+import { CONTEXT_NEAR, MachinesSchema, type Machine, type IslandPrefs, type MobileClientMessage, type MobileState, type UsageStateMessage, type OperatorNotice, type OperatorResult, type ForgeAction, type PrDetail } from '@ledge/protocol';
 import type { DaemonClient, DaemonStatus } from './client';
 import { parseServerMessage, type ClientMessage, type DaemonInfo, type Projects, type Recent, type Session, type ServerMessage, type Task } from '@ledge/protocol';
 import { useSyncExternalStore } from 'react';
@@ -89,6 +89,8 @@ export interface Fleet {
   usage(): ReadonlyMap<string, UsageStateMessage>;
   /** Each machine's operator notices as it last sent them (`operator.state`), by machine id; empty until one does. */
   operator(): ReadonlyMap<string, OperatorNotice[]>;
+  /** Each machine's delivered requests to say once on the island (`operator.state`'s `results`, suivi des demandes 3A), by machine id. */
+  operatorResults(): ReadonlyMap<string, OperatorResult[]>;
   /** Sets the usage alert threshold (0.5–0.95) on every machine that speaks of usage; the effect arrives on their broadcasts. */
   setUsageAlert(alert: number): void;
   /** « Compris » on an alert: sent to each machine that holds it. */
@@ -281,9 +283,14 @@ export function useUsage(client: DaemonClient): ReadonlyMap<string, UsageStateMe
   return useSyncExternalStore(client.fleet?.subscribe ?? noopSubscribe, client.fleet?.usage ?? (() => emptyUsage), () => emptyUsage);
 }
 const emptyOperator: ReadonlyMap<string, OperatorNotice[]> = new Map();
+const emptyResults: ReadonlyMap<string, OperatorResult[]> = new Map();
 /** Each machine's operator notices (`operator.state`), by machine id: what the notch lets Ledge say. */
 export function useOperatorNotices(client: DaemonClient): ReadonlyMap<string, OperatorNotice[]> {
   return useSyncExternalStore(client.fleet?.subscribe ?? noopSubscribe, client.fleet?.operator ?? (() => emptyOperator), () => emptyOperator);
+}
+/** Each machine's delivered requests to say once on the island (suivi des demandes 3A), by machine id; empty until one sends them. */
+export function useOperatorResults(client: DaemonClient): ReadonlyMap<string, OperatorResult[]> {
+  return useSyncExternalStore(client.fleet?.subscribe ?? noopSubscribe, client.fleet?.operatorResults ?? (() => emptyResults), () => emptyResults);
 }
 /** The island's settings as the local daemon holds them: undefined until it speaks of them, null while none was set. */
 export function useIsland(client: DaemonClient): IslandPrefs | null | undefined {

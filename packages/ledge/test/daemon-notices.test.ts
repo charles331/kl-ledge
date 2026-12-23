@@ -1,9 +1,13 @@
 // The island's notices and the urgent asks' push, the daemon's own (#40, D11): pure, operator or not.
 import { describe, it, expect } from 'vitest';
-import { PushPayloadSchema, type BoardCard, type HumanAsk, type Task } from '@ledge/protocol';
+import { OperatorNoticeSchema, PushPayloadSchema, ServerMessageSchema, type BoardCard, type HumanAsk, type Task } from '@ledge/protocol';
 import { createAskWatch, createNoticeFeed, noticesOf } from '../src/daemon/notices.js';
 import { boardPushPayload, createBoardWatch, EVENING_HOUR, told } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
+import { createResultWatch, seeNews } from '../src/daemon/boardResults.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const T = (m: number): string => new Date(Date.UTC(2026, 10, 13, 10, m)).toISOString();
 const ask = (id: string, over: Partial<HumanAsk> = {}): HumanAsk => ({
@@ -69,9 +73,20 @@ describe('createNoticeFeed', () => {
     expect(sent).toHaveLength(1);
     feed.tell([n]); feed.tell([{ ...n }]);
     expect(sent).toHaveLength(2);
-    expect(feed.current()).toEqual([n]);
+    expect(feed.current()).toEqual({ notices: [n] });
     feed.tell([]);
     expect(sent).toHaveLength(3);
+  });
+
+  it('3A: the results go beside the notices, absent when none; a change of results alone is told', () => {
+    const sent: unknown[] = [];
+    const feed = createNoticeFeed(x => sent.push(x));
+    const r = { id: 'result:req', card: 'req', title: 'Aide', at: T(1) };
+    feed.tell([n]); feed.tell([n], [r]); feed.tell([n], [r]);
+    expect(sent).toEqual([{ notices: [n] }, { notices: [n], results: [r] }]);
+    expect(ServerMessageSchema.safeParse({ type: 'operator.state', ...feed.current() }).success).toBe(true);
+    // An older island's schema (no `results`) still reads the message: zod drops the unknown key.
+    expect(OperatorNoticeSchema.array().safeParse((feed.current() as { notices: unknown }).notices).success).toBe(true);
   });
 });
 
@@ -275,5 +290,77 @@ describe('createBoardWatch', () => {
     const ev = boardPushPayload({ kind: 'evening', day: 'd', cards: [{ id: 'A', title: 'Export CSV', updates: 2 }, { id: 'B', title: 'Doc', updates: 1 }] }, 0);
     expect(ev).toMatchObject({ kind: 'point', body: 'Points d\'étape du jour : Export CSV (2) · Doc' });
     for (const p of [d, ev]) expect(() => PushPayloadSchema.parse(p)).not.toThrow();
+  });
+});
+
+describe('3A: createResultWatch, a delivered request said once', () => {
+  const dir = () => mkdtempSync(join(tmpdir(), 'ledge-results-'));
+  const delivered = (id: string, extra: Partial<BoardCard> = {}): BoardCard =>
+    ({ id, column: 'delivered', kind: 'delivered', since: T(5), title: `Demande ${id}`, asks: [], updates: 0, fact: 'Page à jour.', lead: 'pilot-lead@ledge-dev', ...extra });
+  const mine = () => true;
+
+  it('the first read where nothing was kept is the baseline; a request delivered after is said, with its fact and its lead', () => {
+    const path = join(dir(), 'results-seen.json');
+    const w = createResultWatch({ path, seen: () => undefined });
+    expect(w.read([delivered('old')], mine)).toBe(false);
+    expect(w.read([delivered('old'), delivered('req')], mine)).toBe(true);
+    expect(w.results()).toEqual([{ id: 'result:req', card: 'req', title: 'Demande req', text: 'Page à jour.', by: 'pilot-lead@ledge-dev', at: T(5) }]);
+    // Not the person's request, not « Livré », or ended otherwise: never said.
+    expect(w.read([delivered('req'), delivered('seat', {}), delivered('c', { kind: 'canceled' }), delivered('r', { column: 'running', kind: 'working' })], c => c.id !== 'seat')).toBe(false);
+    expect(w.results().map(r => r.card)).toEqual(['req']);
+  });
+
+  it('« Plus tard » or « Voir le résultat » dismisses it for good, across a restart; opening the card after it was delivered too', async () => {
+    const path = join(dir(), 'results-seen.json');
+    writeFileSync(path, '{}');
+    let seen: string | undefined;
+    const w = createResultWatch({ path, seen: id => (id === 'b' ? seen : undefined) });
+    w.read([delivered('a'), delivered('b')], mine);
+    expect(w.results().map(r => r.card)).toEqual(['a', 'b']);
+    expect(w.dismiss('a')).toBe(true);
+    expect(w.dismiss('a')).toBe(false);
+    seen = T(4);
+    w.read([delivered('a'), delivered('b')], mine);
+    expect(w.results().map(r => r.card)).toEqual(['b']);
+    seen = T(6);
+    w.read([delivered('a'), delivered('b')], mine);
+    expect(w.results()).toEqual([]);
+    await new Promise(r => setTimeout(r, 50));
+    const again = createResultWatch({ path, seen: () => undefined });
+    again.read([delivered('a')], mine);
+    expect(again.results()).toEqual([]);
+  });
+
+  it('a partial read neither sets the baseline nor drops a result it may have missed', () => {
+    const path = join(dir(), 'results-seen.json');
+    writeFileSync(path, '{}');
+    const w = createResultWatch({ path, seen: () => undefined });
+    w.read([delivered('a')], mine);
+    w.read([], mine, true);
+    expect(w.results().map(r => r.card)).toEqual(['a']);
+    w.read([], mine);
+    expect(w.results()).toEqual([]);
+    const fresh = createResultWatch({ path: join(dir(), 'x.json'), seen: () => undefined });
+    fresh.read([delivered('a')], mine, true);
+    fresh.read([delivered('a'), delivered('b')], mine);
+    expect(fresh.results()).toEqual([]);
+  });
+});
+
+describe('2A: seeNews, « Vu » on a card\'s news only', () => {
+  it('answers « Vu » on the card\'s news through the given answer, refuses any other id unsent, and sorts the outcomes', async () => {
+    const sent: string[] = [];
+    const answer = async (id: string, a: { kind: string }) => {
+      sent.push(`${id}:${a.kind}`);
+      return id === 'n2' ? { qitemId: id, ok: false, error: 'closed' as const } : id === 'n3' ? { qitemId: id, ok: false, error: 'uncertain' as const } : { qitemId: id, ok: true, outcome: 'answered' as const };
+    };
+    const r = await seeNews(['n1', 'n2', 'n3', 'other', 'n1'], new Set(['n1', 'n2', 'n3']), answer);
+    expect(sent).toEqual(['n1:seen', 'n2:seen', 'n3:seen']);
+    expect(r).toEqual({ ok: false, seen: ['n1'], already: ['n2'], refused: ['other'], failed: ['n3'] });
+    expect(await seeNews(['n1'], new Set(['n1']), answer)).toEqual({ ok: true, seen: ['n1'], already: [], refused: [], failed: [] });
+    // A card whose news could not be read: nothing is sent.
+    sent.length = 0;
+    expect(await seeNews(['n1'], undefined, answer)).toMatchObject({ ok: false, refused: ['n1'], error: 'not_read' });
+    expect(sent).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendUnblock } from '@ledge/fleet/openrigBoard';
-import { exactAction, pendingKey, runnerRequest, SHELL, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type Session } from '@ledge/protocol';
+import { COORDINATOR_SEAT, exactAction, pendingKey, runnerRequest, SHELL, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type Session } from '@ledge/protocol';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { endOf } from '../../../asks/model';
@@ -10,7 +10,7 @@ import { cls } from '../../../shell/cls';
 import { useAge } from './Card';
 import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
-import { decidable, isPermissionAsk, permissionOptions, QUIET_MS, seatName } from './model';
+import { decidable, isLate, isPermissionAsk, permissionOptions, QUIET_MS, seatName, seatShown } from './model';
 import { useLostFocus } from './useLostFocus';
 import { usePrompt, type Prompt } from './usePrompt';
 
@@ -329,15 +329,18 @@ function useWake({ client, machine, card, perTask, onSent }: { client: DaemonCli
   return { ...state, wake: () => void wake() };
 }
 
-/** An agent gone silent, or that has not started, and the one gesture for it. */
+/** An agent gone silent, or that has not started, and the one gesture for it. The person's request nobody took for LATE_MS says since
+ *  when (docs/mockups/ledge-suivi-demandes.html, card 4), and that the coordinator usually takes one within a minute. */
 function SilentNeed({ card, wake, guard, openSeat, refocus }: { card: BoardCard; wake: ReturnType<typeof useWake>; guard: Guard; openSeat: OpenSeat; refocus(): void }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const age = useAge();
-  const seat = card.holder!.seat, who = seatName(seat);
+  const seat = card.holder!.seat, who = seatShown(seat, m.coordinatorName).name;
+  const late = isLate(card);
   return (
     <Notice className="stall" refocus={refocus}>
-      {card.kind === 'unclaimed' ? <b>{m.notStarted(who)}</b>
+      {late ? <><b>{m.follow.lateHead(who, age(card.since))}</b>{seat === COORDINATOR_SEAT && <span className="orb-note">{m.follow.usually}</span>}</>
+        : card.kind === 'unclaimed' ? <b>{m.notStarted(who)}</b>
         : <><b>{card.stalledSince ? m.silentSince(age(card.stalledSince)) : m.kinds.stalled}</b> · <Agent seat={seat} openSeat={openSeat} /></>}
       <div className="orb-do"><button type="button" className="p" {...waits(wake.busy || guard.off)} onClick={() => { if (guard.live()) wake.wake(); }}>{m.wake(who)}</button></div>
       {wake.failed && <p className="orb-err" role="alert">{wake.failed}</p>}

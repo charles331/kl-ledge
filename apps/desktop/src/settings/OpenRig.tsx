@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { setOpenRigSpecSearch, useOpenRigSpecs } from '@ledge/fleet/openrigSpecs';
+import { setPersonClassB, useOpenRigBoard } from '@ledge/fleet/openrigBoard';
 import { useI18n } from '../i18n/lang';
 import { useUpdateRead } from '../ide/openrig/infra/input';
 import { useUpdateActs } from '../ide/openrig/infra/updates';
@@ -82,6 +83,42 @@ function NotifyRow({ client, machine, shown }: { client: DaemonClient; machine: 
 /** Settings shows no state of OpenRig's: there is none to read again here. */
 const nothing = (): void => {};
 
+/** 8B (docs/mockups/ledge-suivi-demandes.html, card 8 · B, and design-ux's states): the machine's OpenRig person, read from its gate. In
+ *  class C or D, OpenRig holds news back for a digest: said in amber, with a help line and « Recevoir tout de suite (B) », which Ledge sets
+ *  itself (`openrig.personClass`), for the default person only. Only from a daemon that says `openrigPersonClass` and knows the class. */
+function PersonCard({ client, machine }: { client: DaemonClient; machine: string }): JSX.Element | null {
+  const { t } = useI18n();
+  const p = t.ide.openrigPage.person;
+  const person = useOpenRigBoard(client, machine).read?.gate.person;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setError(null); }, [machine, person?.deliveryClass]);
+  if (!person) return null;
+  const held = person.deliveryClass === 'C' || person.deliveryClass === 'D';
+  const label = { A: p.classA, B: p.classB, C: p.classC, D: p.classD }[person.deliveryClass];
+  const say = (code: string | undefined, message: string | undefined): string =>
+    code === 'refused' ? p.failed.refused(message ?? '') : code && code in p.failed && code !== 'refused' ? p.failed[code as 'offline' | 'uncertain' | 'not_default_person'] : message ?? code ?? '';
+  const toB = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await setPersonClassB(client, machine, person.id);
+      if (!r.ok) setError(say(r.error, r.message));
+    } catch (e) { const f = e as { code?: string; error?: string; message?: string }; setError(say(f.code ?? f.error, f.message)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card title={p.title}>
+      <Row label={p.who}><span>{person.default ? `${person.id} · ${p.isDefault}` : person.id}</span></Row>
+      <Row label={p.delivery} hint={held ? p.hint : undefined} error={error}>
+        <span className="set-person-class">
+          {held ? <b>● {label}</b> : label}
+          {held && person.default && <> · <button type="button" className="set-link" disabled={busy} onClick={() => { void toB(); }}>{busy ? p.sending : p.toB}</button></>}
+        </span>
+      </Row>
+    </Card>
+  );
+}
+
 /** Settings › OpenRig (docs/mockups/ledge-openrig-screens-complete.html `#set-page`): Ledge's preferences for OpenRig's daemon, per
  *  machine (R9), each written at once, and where its Ledge finds the specs. The machine chosen is the sidebar's. */
 export function OpenRigSettings({ client, machines }: { client: DaemonClient; machines: readonly MachineState[] }): JSX.Element {
@@ -115,6 +152,7 @@ export function OpenRigSettings({ client, machines }: { client: DaemonClient; ma
         <NotifyRow client={client} machine={machine} shown={machines.find(m => m.id === machine)} />
         {machines.find(m => m.id === machine)?.daemon?.openrigSpecs === true && <RepoSpecs key={machine} client={client} machine={machine} />}
       </Card>
+      {machines.find(m => m.id === machine)?.daemon?.openrigPersonClass === true && <PersonCard key={machine} client={client} machine={machine} />}
     </div>
   );
 }

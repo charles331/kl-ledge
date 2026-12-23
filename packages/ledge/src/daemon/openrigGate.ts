@@ -86,10 +86,16 @@ export interface GateDeps {
 
 export type GateSetupFailure = 'env' | 'binding' | 'default' | 'credential' | 'restart';
 export interface GateSetupResult { ok: boolean; failed?: GateSetupFailure; error?: string }
+/** 8B. `error`: `invalid`, `not_default_person`, `not_installed`, `refused` (`message`: what `rig` said). */
+export interface PersonClassResult { ok: boolean; error?: string; message?: string }
+type DeliveryClass = 'A' | 'B' | 'C' | 'D';
+const deliveryClass = (v: string | null): DeliveryClass | null => (v === 'A' || v === 'B' || v === 'C' || v === 'D' ? v : null);
 
 export interface GateService {
   status(): Promise<GateStatus>;
   setup(step: 'connect' | 'restart'): Promise<GateSetupResult>;
+  /** 8B: `rig gateway human set <person> delivery-class B`, for the gate's person only while it is OpenRig's default. */
+  setPersonClass(person: string, target: string): Promise<PersonClassResult>;
   /** Reads the outbox, journals and acknowledges each envelope; answers the ones not journaled before. */ pull(): Promise<GateEnvelope[]>;
   /** The last envelopes received, oldest first. */ journal(): Promise<GateEnvelope[]>;
   /** The app credential's token, for Core's `/api/apps/v1`; null before setup. */ appToken(): Promise<string | null>;
@@ -169,14 +175,14 @@ export function createGate(deps: GateDeps): GateService {
   }
 
   /** The person `ledge` as `rig gateway human show` reads it: null when not registered, undefined when `rig` did not run. */
-  async function person(): Promise<{ displayName: string; deliveryClass: string; away: boolean; bindings: Json[] } | null | undefined> {
+  async function person(): Promise<{ displayName: string; deliveryClass: string | null; away: boolean; bindings: Json[] } | null | undefined> {
     const r = await deps.run(['gateway', 'human', 'show', RELAY_HANDLE, '--json'], RIG_MS);
     if (r.code === null) return undefined;
     if (r.code !== 0) return null;
     const rec = obj(obj(parse(r.stdout)).record), prefs = obj(rec.prefs);
     return {
       displayName: str(rec.displayName) ?? 'Ledge',
-      deliveryClass: str(obj(prefs.deliveryClass).value) ?? 'B',
+      /** null: not readable, never guessed for a status. */ deliveryClass: str(obj(prefs.deliveryClass).value),
       away: obj(prefs.away).value === true,
       bindings: Array.isArray(rec.connectorBindings) ? rec.connectorBindings.map(obj) : []
     };
@@ -274,7 +280,8 @@ export function createGate(deps: GateDeps): GateService {
     if (!st.installed) return { state: 'unreachable', ...base, message: 'OpenRig is not installed' };
     if (tooOld(st.version) || (appsMissingFor !== null && appsMissingFor === st.version && !appAnswers)) return { state: 'openrig_too_old', ...base };
     const [p, dflt] = await Promise.all([person(), isDefault()]);
-    const withDefault = { ...base, isDefault: dflt };
+    const cls = deliveryClass(p?.deliveryClass ?? null);
+    const withDefault = { ...base, isDefault: dflt, ...(cls ? { person: { id: RELAY_HANDLE, deliveryClass: cls, default: dflt } } : {}) };
     const token = await inboundToken().catch(() => null);
     if (!token || !p || !p.bindings.some(b => ours(b) && b.secretsRef === `file:${envPath}`)) {
       return p === undefined ? { state: 'unreachable', ...withDefault } : { state: 'not_set_up', ...withDefault };
@@ -286,6 +293,19 @@ export function createGate(deps: GateDeps): GateService {
     // The binding is written but the running daemon read its registry before it: it knows neither the profile nor the token yet.
     if (res.status === 401 || (res.status === 503 && (code === 'human_registry_unavailable' || code === 'relay_outbox_unavailable'))) return { state: 'needs_restart', ...withDefault };
     return { state: 'unreachable', ...withDefault, ...(res.status ? { message: `outbox ${res.status}${code ? ` ${code}` : ''}` } : {}) };
+  }
+
+  async function setPersonClass(who: string, target: string): Promise<PersonClassResult> {
+    // B is the only class the person validated as a target (8B).
+    if (target !== 'B') return { ok: false, error: 'invalid' };
+    if (who !== RELAY_HANDLE) return { ok: false, error: 'not_default_person' };
+    if (!(await isDefault())) return { ok: false, error: 'not_default_person' };
+    const r = await deps.run(['gateway', 'human', 'set', RELAY_HANDLE, 'delivery-class', 'B'], RIG_MS);
+    if (r.code === 0) { log('openrig gate: delivery class set to B'); return { ok: true }; }
+    if (r.code === null) return { ok: false, error: 'not_installed' };
+    const message = failure(r);
+    log(`openrig gate: delivery class refused: ${message}`);
+    return { ok: false, error: 'refused', message };
   }
 
   async function pullOnce(): Promise<GateEnvelope[]> {
@@ -321,6 +341,7 @@ export function createGate(deps: GateDeps): GateService {
   return {
     status,
     setup: step => (step === 'restart' ? restart() : connect()),
+    setPersonClass,
     pull: () => {
       // A run not started yet will read the outbox after this call: it answers for both, and this call gets nothing twice.
       if (queued) return tail.then(() => []);

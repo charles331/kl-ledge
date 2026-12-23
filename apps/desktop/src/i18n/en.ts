@@ -1724,6 +1724,13 @@ export const en: Messages = {
     openrigPage: {
       sections: { missions: 'Missions', topology: 'Topology', specs: 'Specs', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'specs' | 'infrastructure', string>,
       settings: 'OpenRig settings',
+      person: {
+        title: 'Your person', who: 'Person', isDefault: 'default', delivery: 'News delivery',
+        classA: 'At once, as an alert (A)', classB: 'At once (B)', classC: 'Digest every 4 h (C)', classD: 'Daily digest (D)',
+        toB: 'Get it at once (B)', sending: 'Sending…',
+        failed: { offline: 'This machine is offline.', uncertain: 'No answer: the class may have changed. Try again.', refused: (message: string) => `OpenRig refused: ${message}`, not_default_person: 'ledge is not your default person in OpenRig.' },
+        hint: 'In class C or D, OpenRig keeps news and decisions for the digest: they do not reach Ledge between two digests.'
+      },
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
       running: 'running', stopped: 'stopped', since: (version: string, time: string) => `${version} · since ${time}`,
@@ -2221,7 +2228,14 @@ export const en: Messages = {
         allTasks: (n: number) => `Show all tasks (${n})`, hideTasks: 'Hide the tasks',
         taskGroups: { mine: 'Yours', running: 'In progress', waiting: 'Waiting', done: 'Finished', canceled: 'Canceled' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
         outs: { pr: 'Pull request', checks: 'Checks', branch: 'Branch', evidence: 'Proof' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'No deliverable yet.',
-        report: 'Report', reportCut: 'The end of the report is not shown here.',
+        reportCut: 'The end of the report is not shown here.',
+        follow: {
+          news: 'News', newsSince: 'since your last visit', result: 'Result',
+          late: (who, age) => `${who} has not taken your request for ${age}.`,
+          lateHead: (who, age) => `${who} has not taken your request for ${age}`,
+          usually: 'It usually takes it within a minute.', colon: ': ',
+          seen: (n) => `You saw ${n} ${n > 1 ? 'pieces of news' : 'piece of news'}.`
+        },
         proofStates: { open: 'Open, not merged yet', merged: 'Merged', closed: 'Closed without merging', passed: 'Passed', failed: 'Failed', unverified: 'not verified' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
         pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Review' } as Record<'ci' | 'review', string>,
         checkStates: { ci: { passed: 'CI green', failed: 'CI red' }, review: { passed: 'Review approved', failed: 'Review not approved' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,

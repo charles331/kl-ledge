@@ -202,8 +202,8 @@ describe('a card (#217; docs/mockups/ledge-missions-answer.html)', () => {
     const m = mount({ sessions: [session('dev', 'dev@ledge-dev'), session('far', 'review@hold-dev', 'nas')] });
     m.f.board([QUESTION, WORKING]);
     expect(screen.queryByRole('button', { name: /^Ouvrir la session/ })).toBeNull();
-    expect(cardOf('Miniatures')).toHaveTextContent('review · t’attend');
-    expect(cardOf('Bloc de code')).toHaveTextContent('dev · travaille');
+    expect(cardOf('Miniatures')).toHaveTextContent('review hold-dev · t’attend');
+    expect(cardOf('Bloc de code')).toHaveTextContent('dev ledge-dev · travaille');
   });
   it('says what was sent, while the agent has not resumed', () => {
     const m = mount();
@@ -698,43 +698,88 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
     expect([...page().querySelectorAll('.orb-out')].map(e => e.textContent)).toEqual(['PR #12 · Ouverte, pas encore fusionnée', 'PR #10 · Fusionnée', 'PR ledge#9 · Fermée sans fusion', 'PR #8 · non vérifié', 'PR #7 · non vérifié',
       'CI verte', 'CI rouge', 'CI · run-4 · non vérifié', 'Revue approuvée', 'Revue non approuvée', 'feat/csv', 'docs/rapport.md']);
   });
-  describe('« Compte rendu », on top of « Livrables »', () => {
-    const report = (id: string, o: Record<string, unknown> = {}) => ({ id, at: at(9, 58), by: 'dev-front@ledge-dev', title: `Résultat ${id}`, text: `## Fait\n\nLe bouton **${id}** est là.`, ...o });
-    const block = () => within(page()).getByRole('region', { name: 'Compte rendu' });
-    const show = async (d: Record<string, unknown>) => { await open(MISSION(), { ...DETAIL, ...d } as Detail); await userEvent.click(tab('Livrables')); };
-    it('the whole text in Markdown, who wrote it and when, above the deliverables', async () => {
-      await show({ proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'open' }], reports: [report('n1', { text: '## Fait\n\n| Cas | État |\n|---|---|\n| Export | OK |\n\n```sh\npnpm test\n```\n\n<b id="raw">brut</b> [guide](https://exemple.test)' })] });
-      expect(heads().slice(0, 3)).toEqual(['Compte rendu', 'Fait', 'Pull request']);
-      expect(block()).toHaveTextContent(/dev-front.*09:58/);
+  describe('« Nouvelles », on top of « Activité » (suivi des demandes, card 2)', () => {
+    const report = (id: string, o: Record<string, unknown> = {}) => ({ id, at: at(9, 58), by: 'dev-front@ledge-dev', title: `Résumé ${id}`, text: `## Fait\n\nLe bouton **${id}** est là.`, ...o });
+    const block = () => within(page()).getByRole('region', { name: 'Nouvelles' });
+    const show = async (d: Record<string, unknown>, c: BoardCard = MISSION()) => { await open(c, { ...DETAIL, ...d } as Detail); };
+    it('first in « Activité »: the whole text in Markdown, who wrote it and when, the newest unfolded', async () => {
+      await show({ reports: [report('n1', { text: '## Fait\n\n| Cas | État |\n|---|---|\n| Export | OK |\n\n```sh\npnpm test\n```\n\n<b id="raw">brut</b> [guide](https://exemple.test)' })] });
+      expect(heads()[0]).toBe('Nouvelles');
+      expect(block().querySelector('summary')).toHaveTextContent(/09:58.*dev-front · Résumé n1/);
+      expect(block().querySelector('details')).toHaveAttribute('open');
       expect(within(block()).getByRole('table')).toHaveTextContent('Export');
       expect(within(block()).getByRole('button', { name: 'Copier le code' })).toBeInTheDocument();
       expect(block().querySelector('#raw')).toBeNull();
       expect(within(block()).getByRole('link', { name: 'guide' })).toBeInTheDocument();
     });
-    it('several: the newest first, the others under it in the same block', async () => {
-      await show({ reports: [report('n2', { by: 'review-qa@ledge-dev' }), report('n1')] });
-      expect([...block().querySelectorAll('article')].map(e => e.textContent)).toEqual([expect.stringMatching(/^review-qa[\s\S]*n2/), expect.stringMatching(/^dev-front[\s\S]*n1/)]);
-    });
-    it('is in the page only while its tab is the one shown', async () => {
-      await open(MISSION(), { ...DETAIL, reports: [report('n1')] } as Detail);
-      expect(panel().querySelector('.orb-report')).toBeNull();
-      await userEvent.click(tab('Livrables'));
-      expect(block()).toBeInTheDocument();
-      await userEvent.click(tab('Demande'));
-      expect(panel().querySelector('.orb-report')).toBeNull();
+    it('several: the newest first and unfolded, the others folded under it; the coordinator is « Ledge »', async () => {
+      await show({ reports: [report('n2', { by: 'coord-agent@ledge' }), report('n1')] });
+      const items = [...block().querySelectorAll('details')];
+      expect(items.map(e => e.querySelector('summary')!.textContent)).toEqual([expect.stringMatching(/Ledge · Résumé n2$/), expect.stringMatching(/dev-front · Résumé n1$/)]);
+      expect(items.map(e => e.open)).toEqual([true, false]);
     });
     it('a text that came cut says so', async () => {
       await show({ reports: [report('n1', { cut: true })] });
       expect(block()).toHaveTextContent('La fin du compte rendu n’est pas affichée ici.');
     });
-    it('a report alone: « Aucun livrable » is not said', async () => {
+    it('no longer in « Livrables », which keeps the deliverables alone', async () => {
       await show({ proofs: [], reports: [report('n1')] });
-      expect(page()).not.toHaveTextContent('Aucun livrable');
-    });
-    it.each([['no report', []], ['an older daemon', undefined]])('%s: no block, and the empty text when there is no deliverable', async (_what, reports) => {
-      await show({ proofs: [], ...(reports ? { reports } : {}) });
-      expect(within(page()).queryByRole('region', { name: 'Compte rendu' })).toBeNull();
+      await userEvent.click(tab('Livrables'));
+      expect(within(page()).queryByRole('region', { name: 'Nouvelles' })).toBeNull();
       expect(page()).toHaveTextContent('Aucun livrable pour l’instant.');
+    });
+    it.each([['no news', []], ['an older daemon', undefined]])('%s: no block', async (_what, reports) => {
+      await show({ ...(reports ? { reports } : {}) });
+      expect(within(page()).queryByRole('region', { name: 'Nouvelles' })).toBeNull();
+      expect(heads()[0]).not.toBe('Nouvelles');
+    });
+    it('a delivered request says its last report in green on top of its panel, with who wrote it and its rig; the coordinator is « Ledge »', async () => {
+      await show({ reports: [report('n2', { by: 'pilot-lead@ledge-dev', text: 'Tout est **livré**.' }), report('n1')] }, MISSION({ column: 'delivered', kind: 'delivered', fact: 'Livré.' }));
+      const result = within(panel()).getByRole('region', { name: 'Résultat' });
+      expect(result.querySelector('.orb-result-h')).toHaveTextContent(/^Résultat · pilot-lead ledge-dev$/);
+      expect(result).toHaveTextContent('Tout est livré.');
+      cleanup();
+      await show({ reports: [report('n1', { by: 'coord-agent@ledge' })] }, MISSION({ column: 'delivered', kind: 'delivered' }));
+      expect(within(panel()).getByRole('region', { name: 'Résultat' }).querySelector('.orb-result-h')).toHaveTextContent(/^Résultat · Ledge$/);
+    });
+    const NEWS = machine({ daemon: { version: '0.87.0', install: 'npm', systemd: true, openrigBoard: true, openrigTasks: true, openrigNews: true } });
+    it('what came since the last opening: a full blue dot, counted in the heading; kept when a later read says all seen', async () => {
+      const m = await open(MISSION(), { ...DETAIL, reports: [report('n2', { unseen: true }), report('n1')] } as Detail);
+      expect(block().querySelector('h4')).toHaveTextContent(/^Nouvelles1depuis ta dernière visite$/);
+      expect([...block().querySelectorAll('details')].map(e => e.classList.contains('seen'))).toEqual([false, true]);
+      // The detail read again (after « Vu », a push): the daemon's mark moved, the dots stay as this opening found them.
+      m.f.emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true }, missions: [], cards: [MISSION({ stamp: 'b' })] } as ServerMessage);
+      answerDetail(m, 'm1', { ...DETAIL, reports: [report('n2'), report('n1')] } as Detail);
+      expect([...block().querySelectorAll('details')].map(e => e.classList.contains('seen'))).toEqual([false, true]);
+    });
+    it('« Vu »: opening sends the news shown and not yet seen to its machine; once some are seen, the detail is read again for its line', async () => {
+      const m = await open(MISSION(), { ...DETAIL, reports: [report('n3'), report('n2'), report('n1')], seen: [{ at: at(9, 0), ids: ['n1'] }] } as Detail, { machine: NEWS });
+      const sent = m.f.last('openrig.newsSeen')!;
+      expect(sent).toMatchObject({ machineId: 'local', card: 'm1', ids: ['n3', 'n2'] });
+      const reads = m.f.of('openrig.card').length;
+      m.f.emit({ type: 'openrig.newsSeenDone', requestId: sent.requestId, machineId: 'local', card: 'm1', ok: true, seen: ['n3', 'n2'], already: [], refused: [], failed: [] } as ServerMessage);
+      expect(m.f.of('openrig.card').length).toBe(reads + 1);
+      answerDetail(m, 'm1', { ...DETAIL, reports: [report('n3'), report('n2'), report('n1')], seen: [{ at: at(9, 0), ids: ['n1'] }, { at: at(10, 50), ids: ['n3', 'n2'] }] } as Detail);
+      expect(events()).toEqual(expect.arrayContaining(['10:50|Tu as vu 2 nouvelles.', '09:00|Tu as vu 1 nouvelle.']));
+      // Sent once for the opening.
+      expect(m.f.of('openrig.newsSeen')).toHaveLength(1);
+    });
+    it('nothing is sent to a daemon without openrigNews, nor when every news shown was seen already', async () => {
+      const old = await open(MISSION(), { ...DETAIL, reports: [report('n1')] } as Detail);
+      expect(old.f.last('openrig.newsSeen')).toBeUndefined();
+      cleanup();
+      const all = await open(MISSION(), { ...DETAIL, reports: [report('n1')], seen: [{ at: at(9, 0), ids: ['n1'] }] } as Detail, { machine: NEWS });
+      expect(all.f.last('openrig.newsSeen')).toBeUndefined();
+    });
+    it('no result block without a report, nor on a request still running, refused or canceled', async () => {
+      await show({ reports: [] }, MISSION({ column: 'delivered', kind: 'delivered', fact: 'Livré.' }));
+      expect(within(panel()).queryByRole('region', { name: 'Résultat' })).toBeNull();
+      cleanup();
+      await show({ reports: [report('n1')] });
+      expect(within(panel()).queryByRole('region', { name: 'Résultat' })).toBeNull();
+      cleanup();
+      await show({ reports: [report('n1')] }, MISSION({ column: 'delivered', kind: 'canceled' }));
+      expect(within(panel()).queryByRole('region', { name: 'Résultat' })).toBeNull();
     });
   });
   it('« Demande »: the first request, « Compléments », « Ta réponse » with its question', async () => {
@@ -2096,5 +2141,61 @@ describe('the « Autorisation » raised by an auto-mode refusal (#196, docs/mock
     expect(drawer).toHaveTextContent('Auto mode refused');
     expect(within(drawer).getByRole('button', { name: '+1 earlier refusal' })).toBeTruthy();
     expect(drawer).toHaveTextContent('dev-back asked you nothing');
+  });
+});
+
+describe('suivi des demandes on the cards (docs/mockups/ledge-suivi-demandes.html, cards 2, 4, 5 a)', () => {
+  const COORD = 'coord-agent@ledge';
+  const REQUEST = (o: Partial<BoardCard> = {}) => card('r1', { column: 'waiting', kind: 'unclaimed', title: 'L’île ne s’ouvre plus', lead: COORD, holder: { seat: COORD, activity: 'idle' },
+    waitsOn: { kind: 'nobody', text: 'personne n’y travaille' }, ...o });
+  it('the seat\'s rig after its short name; the coordinator is « Ledge », with no rig', () => {
+    const m = mount();
+    m.f.board([card('w1', { title: 'Export', holder: { seat: 'design-ux@ledge-dev', activity: 'running' } }), REQUEST({ since: ago(1) })]);
+    expect(cardOf('Export').querySelector('.kc-what')).toHaveTextContent(/^design-ux ledge-dev · travaille$/);
+    expect(cardOf('Export').querySelector('.kc-team')).toHaveTextContent('ledge-dev');
+    expect(cardOf('L’île ne s’ouvre plus').querySelector('.kc-what b')).toHaveTextContent('Ledge');
+    expect(cardOf('L’île ne s’ouvre plus').querySelector('.kc-team')).toBeNull();
+  });
+  it('the person\'s request nobody took for 5 min turns amber and says since when; before, or a seat\'s own task, does not', () => {
+    const m = mount();
+    m.f.board([REQUEST({ since: ago(7) }), REQUEST({ id: 'r2', title: 'Arrivée à l’instant', since: ago(4) }), REQUEST({ id: 'r3', title: 'Tâche d’un siège', since: ago(9), lead: undefined }),
+      REQUEST({ id: 'r4', title: 'Chez un autre siège', since: ago(8), lead: 'pilot-lead@ledge-dev', holder: { seat: 'pilot-lead@ledge-dev' } })]);
+    expect(cardOf('L’île ne s’ouvre plus')).toHaveClass('late');
+    expect(cardOf('L’île ne s’ouvre plus').querySelector('.kc-w')).toHaveTextContent('Ledge n’a pas pris ta demande depuis 7 min.');
+    expect(cardOf('Chez un autre siège').querySelector('.kc-w')).toHaveTextContent('pilot-lead n’a pas pris ta demande depuis 8 min.');
+    for (const title of ['Arrivée à l’instant', 'Tâche d’un siège']) expect(cardOf(title)).not.toHaveClass('late');
+    expect(cardOf('Arrivée à l’instant').querySelector('.kc-w')).toHaveTextContent('Ledge n’a pas encore commencé.');
+  });
+  it('the latest news not seen, in place of the fact, with its blue dot; not on a card that waits on the person', () => {
+    const m = mount();
+    const news = { id: 'n1', by: COORD, title: 'Bien reçue, je regarde qui peut la prendre', at: ago(2) };
+    m.f.board([card('w1', { title: 'Export', fact: 'Bouton prêt', news }), card('q1', { column: 'mine', kind: 'question', title: 'Une question', news, waitsOn: { kind: 'question', text: 'Quel port ?' } })]);
+    expect(cardOf('Export').querySelector('.kc-w.news')).toHaveTextContent(/^Ledge : Bien reçue, je regarde qui peut la prendre$/);
+    expect(cardOf('Une question').querySelector('.kc-w.news')).toBeNull();
+    expect(cardOf('Une question').querySelector('.kc-w')).toHaveTextContent('Quel port ?');
+  });
+  it('a delivered request says « Résultat · » before its fact in green; refused or canceled, its own words', () => {
+    const m = mount();
+    m.f.board([card('d1', { column: 'delivered', kind: 'delivered', title: 'Page d’aide', fact: 'Page à jour.' }), card('d2', { column: 'delivered', kind: 'canceled', title: 'Annulée', waitsOn: { kind: 'row', text: 'canceled' } })]);
+    expect(cardOf('Page d’aide').querySelector('.kc-w')).toHaveTextContent(/^Résultat · Page à jour\.$/);
+    expect(cardOf('Page d’aide').querySelector('.kc-w .orb-result-ok')).toHaveTextContent('Résultat');
+    expect(cardOf('Annulée').querySelector('.orb-result-ok')).toBeNull();
+  });
+  it('its panel puts « Réveiller Ledge » on top with since when, and that the coordinator usually takes one within a minute; another seat, not that', async () => {
+    const m = mount();
+    m.f.board([REQUEST({ since: ago(7) })]);
+    await userEvent.click(hitOf('L’île ne s’ouvre plus'));
+    const drawer = screen.getByRole('complementary');
+    expect(drawer.querySelector('.orb-need.stall')).toHaveTextContent('Ledge n’a pas pris ta demande depuis 7 min');
+    expect(drawer.querySelector('.orb-need.stall')).toHaveTextContent('Il la prend d’habitude en moins d’une minute.');
+    expect(within(drawer).getByRole('button', { name: 'Réveiller Ledge' })).toBeTruthy();
+    cleanup();
+    const other = mount();
+    other.f.board([REQUEST({ since: ago(8), holder: { seat: 'pilot-lead@ledge-dev' }, lead: 'pilot-lead@ledge-dev' })]);
+    await userEvent.click(hitOf('L’île ne s’ouvre plus'));
+    const its = screen.getByRole('complementary');
+    expect(its.querySelector('.orb-need.stall')).toHaveTextContent('pilot-lead n’a pas pris ta demande depuis 8 min');
+    expect(its).not.toHaveTextContent('Il la prend d’habitude');
+    expect(within(its).getByRole('button', { name: 'Réveiller pilot-lead' })).toBeTruthy();
   });
 });

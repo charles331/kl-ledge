@@ -109,7 +109,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
-      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} card={card} row={row} dispatch={dispatch} />;
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} news={shown?.daemon?.openrigNews === true} card={card} row={row} dispatch={dispatch} />;
     }
     if (!state) return null;
     return <Overview state={state} machine={machine} label={label} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />;

@@ -14,7 +14,7 @@ import {
   CHAIN_MAX, CHANGED_MS, HANDOFF_MAX, delegates, ENDS, holderNotes, isPerson, isSweep, obj, onRow, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, toPerson, type Json,
   type QueueReader
 } from './openrigMissions.js';
-import { isDrop, REROUTED, rerouteIn } from './openrigWords.js';
+import { isDrop, REROUTED, rerouteIn, SEEN } from './openrigWords.js';
 
 /**
  * #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html, section 2; decisions D2, D5). One card per chain: the rows
@@ -47,6 +47,8 @@ const COLUMN_ORDER: readonly BoardColumn[] = BoardColumnSchema.options;
 const WORKING = new Set(['running', 'working', 'busy']);
 /** The rows of one « Annuler » are dropped one after another: longer than this between two is another gesture. */
 const ONE_GESTURE_MS = 10_000;
+/** How many cards' news `newsOf` keeps. */
+const CARD_NEWS_MAX = 200;
 
 export type BoardRead = Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId' | 'gate'>;
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
@@ -73,7 +75,11 @@ export interface BoardService {
    *  seat was doing: its card waits on that seat until it is seen back at work. */ sent(row: string, what: SentWhat, at?: number): void;
   sentTo(seat: string, what: SentWhat): void;
   /** What the person sent that no read has settled yet, the latest first, each with the open row or the mission it concerns. */ standing(): StandingAct[];
-  detail(id: string): Promise<CardDetail>;
+  /** `seenBefore`: when the person had opened the card before this opening (null: never), for the news it marks `unseen`; absent, the
+   *  card's mark (`BoardDeps.seen`). */
+  detail(id: string, o?: { seenBefore?: string | null }): Promise<CardDetail>;
+  /** The news rows of a card's last detail: the only rows `openrig.newsSeen` may answer « Vu » on for that card. */
+  newsOf(cardId: string): ReadonlySet<string> | undefined;
   /** The « sans activité » cards of the last read. */ stalledNow(): BoardCard[];
   /** The open row that decided a card's column in the last read (the row a gesture acts on); undefined for a card not read or ended,
    *  but for an ended mission whose id is no row's (`mission:<id>`): the row that decided it, so a note still has one to go to. */ lastRow(cardId: string): string | undefined;
@@ -224,8 +230,10 @@ function stampOf(g: MissionCard, peek: QueueReader['peek'], asks: ReadonlyMap<st
 /** The one fact of a running or a delivered card (`BoardCard.fact`). A row handed on is not asked, as its read took no journal of it; an
  *  ended one that left the reads is read once, so the fact stays the same from one read to the next. */
 async function factOf(g: MissionCard, q: QueueReader): Promise<Pick<BoardCard, 'fact'>> {
-  const { column, kind, title, row } = g.card;
+  const { column, kind, title, row, waitsOn } = g.card;
   if (column !== 'running' && kind !== 'delivered') return {};
+  // 5B: a card « En cours » for the row it waits on says that row, as its own work.
+  if (column === 'running' && waitsOn?.kind === 'row' && waitsOn.text && waitsOn.text !== title) return { fact: waitsOn.text };
   let last: { at: string; text: string } | undefined;
   for (const id of g.ids) {
     const r = await q.row(id);
@@ -638,7 +646,14 @@ export function createBoard(deps: BoardDeps): BoardService {
       const blockedOn = str(last.blockedOn);
       const mine = [...new Set([...openAsks.filter(a => ids.has(a.id) || a.id === blockedOn), ...(permissionsOn.get(str(last.qitemId) ?? '') ?? [])])];
       // A mission's questions are answered one after the other, the oldest first (#217).
-      const { column, kind, since, waitsOn, stalledSince, partial: placePartial } = await placeOf(last, mine, !!mission, places);
+      const placed = await placeOf(last, mine, !!mission, places);
+      const { since, waitsOn, stalledSince, partial: placePartial } = placed;
+      // 5B (docs/mockups/ledge-suivi-demandes.html, card 5 b; the owner's go, 2026-12-23): the person's request waiting on another seat's
+      // row that moves (in progress there) is « En cours », held by that row's holder. Only the request's card says it: a seat's own task
+      // waiting on work that has its own card stays a wait, and a task's or the map's place stays its row's own.
+      const moving = str(root.sourceSession) === PERSON && placed.kind === 'blocked' && waitsOn?.kind === 'row' && waitsOn.state === 'in-progress' && !!waitsOn.holder && !isPerson(waitsOn.holder);
+      const column = moving ? 'running' : placed.column, kind = moving ? 'working' : placed.kind;
+      const holderSeat = moving ? waitsOn.holder! : dest;
       const cardPartial = !whole || followPartial || placePartial, denied = places.denied.get(idOf(last));
       for (const x of mine) {
         attached.add(x.id);
@@ -649,7 +664,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const card: BoardCard = {
         id, column, kind, since, title: titleOf(root), asks: mine.map(a => a.id), updates: 0,
         ...(mission ? { mission } : {}), ...(waitsOn ? { waitsOn } : {}),
-        ...(isPerson(dest) ? {} : { holder: holderOf(dest, seats.get(dest)) }),
+        ...(isPerson(holderSeat) ? {} : { holder: holderOf(holderSeat, seats.get(holderSeat)) }),
         ...(stalledSince ? { stalledSince } : {}), ...(cardPartial ? { partial: true } : {}),
         ...(loose ? { loose: true as const } : {}), ...(denied ? { denied } : {})
       };
@@ -770,6 +785,12 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (enveloped.has(r)) continue;
       if (!seen || at > seen) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
+    for (const g of groups) {
+      // The latest news not seen: after the card's mark, as `updates` counts it.
+      const seen = deps.seen(g.card.id), fresh = (newsOn.get(g.card.id) ?? []).filter(x => !seen || (str(x.tsCreated) ?? '') > seen)
+        .sort((a, b) => (str(b.tsCreated) ?? '').localeCompare(str(a.tsCreated) ?? ''))[0];
+      if (fresh) g.card.news = { id: idOf(fresh), by: str(fresh.sourceSession) ?? '', title: oneLine(titleOf(fresh)).slice(0, CARD_LINE_MAX), at: str(fresh.tsCreated) ?? '' };
+    }
     for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); Object.assign(g.card, await factOf(g, q)); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
@@ -790,7 +811,9 @@ export function createBoard(deps: BoardDeps): BoardService {
     return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}) };
   };
 
-  const detail = async (id: string): Promise<CardDetail> => {
+  /** Each card's news of its last detail, for `newsOf`; the oldest cards leave past `CARD_NEWS_MAX`. */
+  const detailNews = new Map<string, ReadonlySet<string>>();
+  const detail = async (id: string, o: { seenBefore?: string | null } = {}): Promise<CardDetail> => {
     const empty = (error: string): CardDetail => ({ id, thread: [], proofs: [], history: [], error });
     const st = await deps.state();
     const where = reach(st);
@@ -925,7 +948,25 @@ export function createBoard(deps: BoardDeps): BoardService {
     // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
     if (tasksPartial || requestPartial || settledPartial || q.missed()) partial = true;
     if (news.size > CARD_REPORTS_MAX) partial = true;
-    const { detail, cut } = withinBudget({ id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}) });
+    detailNews.delete(id); detailNews.set(id, new Set(news.keys()));
+    if (detailNews.size > CARD_NEWS_MAX) detailNews.delete(detailNews.keys().next().value!);
+    const before = o.seenBefore === undefined ? deps.seen(id) : o.seenBefore ?? undefined;
+    const reports = reportsOf(news.values()).map(r => (!before || r.at > before ? { ...r, unseen: true as const } : r));
+    // « Vu »: the steps that closed a piece of news with Ledge's words, one gesture by the moment it was made.
+    const seenSteps: { at: string; id: string }[] = [];
+    for (const r of news.values()) {
+      if (str(r.state) !== 'done') continue;
+      const steps = await q.journal(r);
+      if (!steps) { partial = true; continue; }
+      const s = steps.find(x => str(x.state) === 'done' && (str(x.transitionNote) ?? '').includes(SEEN));
+      if (s) seenSteps.push({ at: str(s.ts) ?? '', id: idOf(r) });
+    }
+    const seen: { at: string; ids: string[] }[] = [];
+    for (const s of seenSteps.sort((a, b) => a.at.localeCompare(b.at))) {
+      const last = seen.at(-1);
+      if (last && Date.parse(s.at) - Date.parse(last.at) <= ONE_GESTURE_MS) last.ids.push(s.id); else seen.push({ at: s.at, ids: [s.id] });
+    }
+    const { detail, cut } = withinBudget({ id, thread, proofs: proofsOf(chain, deps.proofState), history, ...(attached.length ? { attached } : {}), tasks, ...(mailed || news.size ? { reports } : {}), ...(request ? { request } : {}), ...(seen.length ? { seen } : {}) });
     return { ...detail, ...(partial || cut ? { error: 'partial' } : {}) };
   };
 
@@ -944,5 +985,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, missionOfRow, teamOf: id => teams.get(id), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds, asked: () => askedCards };
+  return { read: serial, sent: sent.sent, sentTo: sent.sentTo, standing: sent.standing, detail, newsOf: id => detailNews.get(id), archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), cardShowing, newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, missionOfRow, teamOf: id => teams.get(id), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds, asked: () => askedCards };
 }

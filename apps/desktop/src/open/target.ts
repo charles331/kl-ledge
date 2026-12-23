@@ -11,7 +11,9 @@ export type LedgeTarget =
   /** A task, a decision put to the user among them: the Tasks view on its detail (#40 D3). */
   | { kind: 'task'; id: string }
   /** A routine's page (routines mockup, card 15: the island's « Voir »), by its machine and its id. */
-  | { kind: 'routine'; machine: string; id: string };
+  | { kind: 'routine'; machine: string; id: string }
+  /** A card of the Missions board (suivi des demandes 3A: the island's « Voir le résultat »), by its machine and its id. */
+  | { kind: 'card'; machine: string; id: string };
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 4096;
 
@@ -28,13 +30,14 @@ export function parseTarget(raw: string): LedgeTarget | null {
     case 'requests': return { kind: 'requests' };
     case 'task': return str(o.id) ? { kind: 'task', id: o.id } : null;
     case 'routine': return str(o.machine) && !o.machine.includes(':') && typeof o.id === 'string' && /^r[0-9a-f]{6}$/.test(o.id) ? { kind: 'routine', machine: o.machine, id: o.id } : null;
+    case 'card': return str(o.machine) && !o.machine.includes(':') && str(o.id) && o.id.length <= 200 ? { kind: 'card', machine: o.machine, id: o.id } : null;
     default: return null;
   }
 }
 
 /** Where a target takes Desktop: a session (its terminal and documents live on its page), a Settings section, the New
  *  session dialog. The island's gear opens « Settings in Ledge Desktop », its own section first. */
-export function targetAction(t: Exclude<LedgeTarget, { kind: 'ask' | 'routine' | 'requests' }>): NavAction {
+export function targetAction(t: Exclude<LedgeTarget, { kind: 'ask' | 'routine' | 'requests' | 'card' }>): NavAction {
   switch (t.kind) {
     case 'session': case 'terminal': return { type: 'open', id: t.id };
     case 'document': return { type: 'home' };

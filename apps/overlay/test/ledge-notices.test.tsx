@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { RoutineCmdSchema, type ClientMessage, type OpenRigAnswered, type OperatorNotice, type ServerMessage, type Task } from '@ledge/protocol';
+import { RoutineCmdSchema, type ClientMessage, type OpenRigAnswered, type OperatorNotice, type OperatorResult, type ServerMessage, type Task } from '@ledge/protocol';
 import type { FleetRoutine, RoutineAsk } from '@ledge/fleet/routines';
 import type { DaemonClient } from '../src/daemon/client';
 import { daemonStore } from '../src/daemon/store';
@@ -10,13 +10,14 @@ import { fakeSession } from './mockDaemon';
 import { pointHebdo, veille, group, task, decision } from './routineFixtures';
 
 /** A fleet of two machines whose notices, tasks and routines the test sets; every send and routine command is recorded. */
-function fleetClient(o: { tasks?: Task[]; routines?: FleetRoutine[]; groups?: boolean } = {}) {
+function fleetClient(o: { tasks?: Task[]; routines?: FleetRoutine[]; groups?: boolean; news?: boolean } = {}) {
   const sent: Array<{ machine: string; msg: ClientMessage }> = [];
   const cmds: Array<{ machine: string; ask: RoutineAsk }> = [];
   const rereads: string[] = [];
   let notices: ReadonlyMap<string, OperatorNotice[]> = new Map();
+  let results: ReadonlyMap<string, OperatorResult[]> = new Map();
   const listeners = new Set<() => void>();
-  const daemon = { version: '0.64.0', install: 'npm', systemd: true, routines: true, ...(o.groups === false ? {} : { routineGroups: true }) };
+  const daemon = { version: '0.64.0', install: 'npm', systemd: true, routines: true, ...(o.groups === false ? {} : { routineGroups: true }), ...(o.news === false ? {} : { openrigNews: true }) };
   let machines = [{ id: 'local', label: 'Local', status: 'open', ready: true, daemon }, { id: 'dev', label: 'Devbox', status: 'open', ready: true, daemon }];
   let fail: { code: string; message: string } | null = null;
   // Stable lists: the hooks read them as external-store snapshots.
@@ -24,7 +25,7 @@ function fleetClient(o: { tasks?: Task[]; routines?: FleetRoutine[]; groups?: bo
   const fleet = {
     selected: () => 'local', select() {}, terminal: () => null, turnMachine: () => machines[0], configure() {}, probe: async () => ({}), retry() {},
     subscribe: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
-    machines: () => machines, operator: () => notices, tasks: () => tasks, routines: () => routines, onRoutines: () => () => {},
+    machines: () => machines, operator: () => notices, operatorResults: () => results, tasks: () => tasks, routines: () => routines, onRoutines: () => () => {},
     sendTo: (machine: string, msg: ClientMessage) => { sent.push({ machine, msg }); return true; },
     rereadRoutines: (machine: string) => { rereads.push(machine); },
     routineCmd: async (machine: string, ask: RoutineAsk) => { cmds.push({ machine, ask }); if (fail) throw fail; return { type: 'routine.result', rid: 'x' }; }
@@ -36,8 +37,9 @@ function fleetClient(o: { tasks?: Task[]; routines?: FleetRoutine[]; groups?: bo
     onMessage: (fn: (m: ServerMessage) => void) => { heard.add(fn); return () => heard.delete(fn); }, onStatus: () => () => {}, fleet } as unknown as DaemonClient;
   const hear = (m: ServerMessage) => act(() => { heard.forEach(fn => fn(m)); });
   const set = (next: Record<string, OperatorNotice[]>) => act(() => { notices = new Map(Object.entries(next)); listeners.forEach(fn => fn()); });
+  const setResults = (next: Record<string, OperatorResult[]>) => act(() => { results = new Map(Object.entries(next)); listeners.forEach(fn => fn()); });
   const ready = (id: string, on: boolean) => act(() => { machines = machines.map(m => (m.id === id ? { ...m, ready: on, status: on ? 'open' : 'closed' } : m)); listeners.forEach(fn => fn()); });
-  return { client, sent, direct, hear, cmds, rereads, set, ready, failWith: (message: string, code = 'not_pending') => { fail = { code, message }; } };
+  return { client, sent, direct, hear, cmds, rereads, set, setResults, ready, failWith: (message: string, code = 'not_pending') => { fail = { code, message }; } };
 }
 
 const AT = '2026-11-13T14:32:00.000Z';
@@ -45,6 +47,7 @@ const rigAsk = (qitem: string, extra: Partial<OperatorNotice> = {}): OperatorNot
 /** A rig's question as a daemon with #40 says it: the question its options answer, and no point (the operator may be off). */
 const rigAsk40 = (qitem: string, extra: Partial<OperatorNotice> = {}): OperatorNotice => { const { qid: _q, ...n } = rigAsk(qitem, { questionId: 'q', ...extra }); return n; };
 const answered = (requestId: string, extra: Partial<OpenRigAnswered> = {}): OpenRigAnswered => ({ type: 'openrig.answered', requestId, machineId: 'dev', qitemId: 'q1', ok: true, outcome: 'answered', ...extra });
+const delivered = (card: string, extra: Partial<OperatorResult> = {}): OperatorResult => ({ id: `result:${card}`, card, title: 'Help page up to date', text: 'Help page updated, screenshots redone.', by: 'dev-front@ledge-dev', at: AT, ...extra });
 const point = (qid: string): OperatorNotice => ({ id: `point:${qid}`, kind: 'point', qid, text: 'Two things for you.', priority: 'routine', at: AT });
 const island = () => document.querySelector('.di-island') as HTMLElement | null;
 const card = () => document.querySelector('.di-card') as HTMLElement;
@@ -247,5 +250,83 @@ describe('Ledge’s own notices on the island (complement, cards #ledge)', () =>
     f.set({ local: [rigAsk('q1')] });
     f.ready('dev', false); f.ready('dev', true);
     expect(card()).not.toHaveTextContent('+1 more');
+  });
+});
+
+describe('a request delivered, said once on the island (suivi des demandes 3A, card 3)', () => {
+  it('« Delivered », the team in bold and the request, the result under it, a green rim; « View the result » (O) says « Vu » on its machine and opens Missions on that card', () => {
+    const f = fleetClient(); mount(f);
+    f.setResults({ dev: [delivered('qitem-ledge-req-7')] });
+    expect(island()).toHaveAttribute('data-kind', 'result');
+    expect(island()).toHaveAttribute('data-ledge', 'done');
+    expect(card().querySelector('[data-ledge-mark]')).not.toBeNull();
+    expect(card().querySelector('.di-badge')).toHaveTextContent('Delivered');
+    expect(card().querySelector('.di-sentence')).toHaveTextContent('ledge-dev delivered “Help page up to date”');
+    expect(card().querySelector('.di-sentence b')).toHaveTextContent('ledge-dev');
+    expect(card().querySelector('.di-meta')).toHaveTextContent('Help page updated, screenshots redone.');
+    expect(screen.getByRole('button', { name: 'Later Esc' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View the result O' }));
+    expect(f.direct).toEqual([expect.objectContaining({ type: 'openrig.resultSeen', machineId: 'dev', card: 'qitem-ledge-req-7' })]);
+    expect(opened).toEqual([{ kind: 'card', machine: 'dev', id: 'qitem-ledge-req-7' }]);
+    tick(320 + 240);
+    expect(island()).toBeNull();
+  });
+
+  it('« Later » is « Vu » too: the island closes and the result does not come back, even before the daemon drops it', () => {
+    const f = fleetClient(); mount(f);
+    f.setResults({ local: [delivered('c1')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Later Esc' }));
+    expect(f.direct).toEqual([expect.objectContaining({ type: 'openrig.resultSeen', machineId: 'local', card: 'c1' })]);
+    expect(opened).toEqual([]);
+    tick(320 + 240);
+    expect(island()).toBeNull();
+    f.setResults({ local: [delivered('c1')] });
+    tick(1000);
+    expect(island()).toBeNull();
+  });
+
+  it('Esc does as « Later »; O as « View the result »', () => {
+    const f = fleetClient(); mount(f);
+    f.setResults({ local: [delivered('c1'), delivered('c2', { at: '2026-11-13T14:40:00.000Z' })] });
+    tick(260 + 420);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(f.direct.at(-1)).toEqual(expect.objectContaining({ type: 'openrig.resultSeen', card: 'c1' }));
+    tick(320 + 240 + 260 + 420);
+    expect(card().querySelector('.di-sentence')).toHaveTextContent('ledge-dev delivered');
+    fireEvent.keyDown(window, { key: 'o' });
+    expect(f.direct.at(-1)).toEqual(expect.objectContaining({ type: 'openrig.resultSeen', card: 'c2' }));
+    expect(opened).toEqual([{ kind: 'card', machine: 'local', id: 'c2' }]);
+  });
+
+  it('who delivered: a seat names its rig; a bare name stays; none is Ledge', () => {
+    const f = fleetClient(); mount(f);
+    f.setResults({ local: [delivered('c1', { by: 'Ledge', text: undefined })] });
+    expect(card().querySelector('.di-sentence b')).toHaveTextContent('Ledge');
+    expect(card().querySelector('.di-meta')).toBeNull();
+  });
+
+  it('nothing during Do not disturb: it waits and opens when it ends', () => {
+    const f = fleetClient();
+    act(() => { daemonStore.setStatus('open'); daemonStore.apply({ type: 'snapshot', sessions: [] }); });
+    const { rerender } = render(<Surface screenH={1080} screenW={1920} client={f.client} dnd={true} />);
+    f.setResults({ local: [delivered('c1')] });
+    tick(2000);
+    expect(island()).toBeNull();
+    expect(f.direct).toEqual([]);
+    rerender(<Surface screenH={1080} screenW={1920} client={f.client} dnd={false} />);
+    tick(260);
+    expect(island()).toHaveAttribute('data-kind', 'result');
+  });
+
+  it('nothing from a daemon that does not take « Vu » for it (no openrigNews)', () => {
+    const f = fleetClient({ news: false }); mount(f);
+    f.setResults({ local: [delivered('c1')] });
+    expect(island()).toBeNull();
+  });
+
+  it('news along the way never reaches the island: only results do', () => {
+    const f = fleetClient(); mount(f);
+    f.setResults({ local: [] });
+    expect(island()).toBeNull();
   });
 });

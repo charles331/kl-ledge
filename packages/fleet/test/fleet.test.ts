@@ -500,6 +500,16 @@ describe('multi-machine connections', () => {
     client.fleet!.configure([LOCAL_MACHINE]);
     expect([...client.fleet!.operator().keys()]).toEqual(['local']);
   });
+  it('fleet keeps operator results per machine (3A), none from a daemon that sends none, and drops a machine that goes', () => {
+    const { client, local, server } = setup();
+    const result = { id: 'result:qitem-ledge-req-1', card: 'qitem-ledge-req-1', title: 'Page d’aide', by: 'dev-front@ledge-dev', at: '2026-12-23T10:00:00.000Z' };
+    expect(client.fleet!.operatorResults().size).toBe(0);
+    local.emit({ type: 'operator.state', notices: [], results: [result] }); server.emit({ type: 'operator.state', notices: [] });
+    expect(client.fleet!.operatorResults().get('local')).toEqual([result]);
+    expect(client.fleet!.operatorResults().get('server')).toEqual([]);
+    client.fleet!.configure([LOCAL_MACHINE]);
+    expect([...client.fleet!.operatorResults().keys()]).toEqual(['local']);
+  });
   it('keeps each machine\'s usage; the threshold goes to every machine, « Compris » to those that hold the alert', () => {
     const { client, local, server } = setup();
     const alert = { id: 'claude|a1b2c3d4e5f6|five_hour|-|threshold|-', harness: 'claude' as const, account: 'a1b2c3d4e5f6', window: { kind: 'five_hour' as const, pct: 84, resetsAt: null }, level: 'threshold' as const, at: '2026-11-05T14:00:00.000Z' };
@@ -782,6 +792,46 @@ describe('multi-machine connections', () => {
     server.set('unreachable');
     client.send({ type: 'openrig.missions', requestId: 'k4', machineId: 'server' });
     expect(missions().at(-1)).toEqual({ type: 'openrig.missionsChanged', requestId: 'k4', machineId: 'server', ...none, error: 'offline' });
+  });
+  it('routes the news « Vu » and the result seen (suivi des demandes) to their machine: outdated without openrigNews, offline when gone, answers tagged', () => {
+    const { client, server, got } = setup();
+    const done = () => got.filter(m => m.type === 'openrig.newsSeenDone' || m.type === 'openrig.resultSeenDone');
+    // The setup's daemon has no openrigNews: answered here, nothing sent.
+    client.send({ type: 'openrig.newsSeen', requestId: 'v1', machineId: 'server', card: 'c1', ids: ['n1'] });
+    expect(server.sent).toEqual([]);
+    expect(done().at(-1)).toEqual({ type: 'openrig.newsSeenDone', requestId: 'v1', machineId: 'server', card: 'c1', ok: false, seen: [], already: [], refused: [], failed: [], error: 'outdated' });
+    const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.87.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigBoard: true, openrigNews: true } } as ServerMessage;
+    server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); server.sent.length = 0;
+    client.send({ type: 'openrig.newsSeen', requestId: 'v2', machineId: 'server', card: 'c1', ids: ['n1'] });
+    client.send({ type: 'openrig.resultSeen', requestId: 'v3', machineId: 'server', card: 'c1' });
+    expect(server.sent).toEqual([{ type: 'openrig.newsSeen', requestId: 'v2', card: 'c1', ids: ['n1'] }, { type: 'openrig.resultSeen', requestId: 'v3', card: 'c1' }]);
+    server.emit({ type: 'openrig.newsSeenDone', requestId: 'v2', card: 'c1', ok: true, seen: ['n1'], already: [], refused: [], failed: [] });
+    server.emit({ type: 'openrig.resultSeenDone', requestId: 'v3', ok: true });
+    expect(done().slice(-2)).toEqual([
+      { type: 'openrig.newsSeenDone', requestId: 'v2', machineId: 'server', card: 'c1', ok: true, seen: ['n1'], already: [], refused: [], failed: [] },
+      { type: 'openrig.resultSeenDone', requestId: 'v3', machineId: 'server', ok: true }
+    ]);
+    server.set('unreachable');
+    client.send({ type: 'openrig.resultSeen', requestId: 'v4', machineId: 'server', card: 'c1' });
+    expect(done().at(-1)).toEqual({ type: 'openrig.resultSeenDone', requestId: 'v4', machineId: 'server', ok: false, error: 'offline' });
+  });
+  it('routes the switch to class B (8B) to its machine: outdated without openrigPersonClass, uncertain when the machine drops after, answers tagged', () => {
+    const { client, server, got } = setup();
+    const done = () => got.filter(m => m.type === 'openrig.personClassSet');
+    client.send({ type: 'openrig.personClass', requestId: 'p1', machineId: 'server', person: 'ledge', deliveryClass: 'B' });
+    expect(server.sent).toEqual([]);
+    expect(done().at(-1)).toEqual({ type: 'openrig.personClassSet', requestId: 'p1', machineId: 'server', ok: false, error: 'outdated' });
+    const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.87.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigBoard: true, openrigNews: true, openrigPersonClass: true } } as ServerMessage;
+    server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); server.sent.length = 0;
+    client.send({ type: 'openrig.personClass', requestId: 'p2', machineId: 'server', person: 'ledge', deliveryClass: 'B' });
+    expect(server.sent).toEqual([{ type: 'openrig.personClass', requestId: 'p2', person: 'ledge', deliveryClass: 'B' }]);
+    server.emit({ type: 'openrig.personClassSet', requestId: 'p2', ok: false, error: 'refused', message: 'registry is read-only' });
+    expect(done().at(-1)).toEqual({ type: 'openrig.personClassSet', requestId: 'p2', machineId: 'server', ok: false, error: 'refused', message: 'registry is read-only' });
+    client.send({ type: 'openrig.personClass', requestId: 'p3', machineId: 'server', person: 'ledge', deliveryClass: 'B' });
+    server.set('unreachable');
+    expect(done().at(-1)).toEqual({ type: 'openrig.personClassSet', requestId: 'p3', machineId: 'server', ok: false, error: 'uncertain' });
+    client.send({ type: 'openrig.personClass', requestId: 'p4', machineId: 'server', person: 'ledge', deliveryClass: 'B' });
+    expect(done().at(-1)).toEqual({ type: 'openrig.personClassSet', requestId: 'p4', machineId: 'server', ok: false, error: 'offline' });
   });
   it('a write already sent whose machine drops is uncertain, never offline; a read stays offline; a write refused before sending is offline', () => {
     const { client, server, got } = setup();

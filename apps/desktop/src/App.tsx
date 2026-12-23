@@ -399,6 +399,11 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       setLayout(l => (l.sideOpen && l.sideView === 'rigs' ? l : layoutFor(l, { type: 'view', view: 'rigs' }, window.innerWidth)));
       dispatch({ type: 'openrig', machine: ask ? askMachine(ask) : ASKS_MACHINE, section: 'missions' });
     }
+    else if (target?.kind === 'card') {
+      // The island's « Voir le résultat » (suivi des demandes 3A): the sidebar's OpenRig menu, and the Missions board on that card.
+      setLayout(l => (l.sideOpen && l.sideView === 'rigs' ? l : layoutFor(l, { type: 'view', view: 'rigs' }, window.innerWidth)));
+      dispatch({ type: 'openrig', machine: target.machine, section: 'missions', card: target.id });
+    }
     else if (target?.kind === 'routine') {
       // The island's « Voir » on a routine's item: the sidebar on Routines, the routine's page in front.
       setLayout(l => (l.sideOpen && l.sideView === 'routines' ? l : layoutFor(l, { type: 'view', view: 'routines' }, window.innerWidth)));

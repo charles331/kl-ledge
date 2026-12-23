@@ -193,3 +193,68 @@ describe('« Me signaler une nouvelle version »', () => {
     expect(f.updates()).toEqual([]);
   });
 });
+
+describe('Settings › OpenRig › your person (suivi des demandes 8B, card 8 · B)', () => {
+  const caps = { openrigPersonClass: true };
+  const at = (daemon?: object) => [{ ...machine('local', 'Laptop'), daemon }] as unknown as MachineState[];
+  const board = (f: ReturnType<typeof fake>, person: object | undefined) => f.reply('openrig.board', { type: 'openrig.boardChanged', openrig: 'ok', gate: { ...(person ? { person } : {}) }, cards: [] });
+  const show = (f: ReturnType<typeof fake>, daemon: object | undefined = caps) => render(<LangProvider lang="fr"><OpenRigSettings client={f.client} machines={at(daemon)} /></LangProvider>);
+
+  it('class D: the person, the class in amber, the help, and « Recevoir tout de suite (B) », which sets class B on its machine', async () => {
+    const f = fake(); show(f);
+    await board(f, { id: 'ledge', deliveryClass: 'D', default: true });
+    const card = screen.getByRole('region', { name: 'Ta personne' });
+    expect(card).toHaveTextContent('Personneledge · par défaut');
+    expect(within(card).getByText('● Résumé quotidien (D)')).toBeInTheDocument();
+    expect(card).toHaveTextContent('En classe C ou D, OpenRig garde les nouvelles et les décisions pour le résumé : elles n’arrivent pas dans Ledge entre deux résumés.');
+    expect(card).not.toHaveTextContent('Urgent');
+    await userEvent.click(within(card).getByRole('button', { name: 'Recevoir tout de suite (B)' }));
+    expect(f.sent.filter(m => m.type === 'openrig.personClass')).toEqual([expect.objectContaining({ machineId: 'local', person: 'ledge', deliveryClass: 'B' })]);
+  });
+  it('class C says « Résumé toutes les 4 h (C) »; a refusal is said under the row', async () => {
+    const f = fake(); show(f);
+    await board(f, { id: 'ledge', deliveryClass: 'C', default: true });
+    expect(screen.getByText('● Résumé toutes les 4 h (C)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Recevoir tout de suite (B)' }));
+    await f.reply('openrig.personClass', { type: 'openrig.personClassSet', ok: false, error: 'refused', message: 'unknown human' });
+    expect(screen.getByRole('alert')).toHaveTextContent('OpenRig a refusé : unknown human');
+  });
+  it('class B and A: the class, no amber, no link, no help (design-ux)', async () => {
+    const f = fake(); show(f);
+    await board(f, { id: 'ledge', deliveryClass: 'B', default: true });
+    const card = screen.getByRole('region', { name: 'Ta personne' });
+    expect(card).toHaveTextContent('Remise des nouvellesTout de suite (B)');
+    expect(card.querySelector('b')).toBeNull();
+    expect(within(card).queryByRole('button')).toBeNull();
+    expect(card).not.toHaveTextContent('En classe C ou D');
+    await board(f, { id: 'ledge', deliveryClass: 'A', default: true });
+    expect(card).toHaveTextContent('Tout de suite, en alerte (A)');
+  });
+  it('a person that is not the default one: no « par défaut », no link', async () => {
+    const f = fake(); show(f);
+    await board(f, { id: 'ledge', deliveryClass: 'D', default: false });
+    const card = screen.getByRole('region', { name: 'Ta personne' });
+    expect(card).toHaveTextContent('Personneledge');
+    expect(card).not.toHaveTextContent('par défaut');
+    expect(within(card).queryByRole('button')).toBeNull();
+  });
+  it('while sending: « Envoi… », off; the fleet’s « offline » and « uncertain » in design-ux’s words', async () => {
+    const f = fake(); show(f);
+    await board(f, { id: 'ledge', deliveryClass: 'D', default: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Recevoir tout de suite (B)' }));
+    expect(screen.getByRole('button', { name: 'Envoi…' })).toBeDisabled();
+    await f.reply('openrig.personClass', { type: 'openrig.personClassSet', ok: false, error: 'offline' });
+    expect(screen.getByRole('alert')).toHaveTextContent('La machine est hors ligne.');
+    await userEvent.click(screen.getByRole('button', { name: 'Recevoir tout de suite (B)' }));
+    await f.reply('openrig.personClass', { type: 'openrig.personClassSet', ok: false, error: 'uncertain' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Pas de réponse : la classe a peut-être changé. Réessaie.');
+  });
+  it('nothing without the class, or from a daemon without openrigPersonClass', async () => {
+    const f = fake(); show(f);
+    await board(f, undefined);
+    expect(screen.queryByRole('region', { name: 'Ta personne' })).toBeNull();
+    cleanup();
+    const g = fake(); show(g, {});
+    expect(g.sent.filter(m => m.type === 'openrig.board')).toEqual([]);
+  });
+});

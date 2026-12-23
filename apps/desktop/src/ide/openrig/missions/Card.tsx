@@ -4,7 +4,7 @@ import { useI18n } from '../../../i18n/lang';
 import { spanOf } from '../../../list/time';
 import { AttachForm } from './AttachForm';
 import { DeniedMark, DeniedWaits, deniedOnCard } from './Denied';
-import { seatName, type Attaching } from './model';
+import { isLate, seatShown, type Attaching } from './model';
 
 /** « 3 min », « 2 h », « à l'instant »: how long ago `iso` was. */
 export function useAge(): (iso: string | undefined) => string {
@@ -43,10 +43,11 @@ export function useFact(): (c: BoardCard) => ReactNode {
   const m = t.ide.openrigPage.missions;
   const nobody = `${m.nobody.charAt(0).toUpperCase()}${m.nobody.slice(1)}`;
   return card => {
-    const w = card.waitsOn, who = card.holder ? seatName(card.holder.seat) : null;
+    const name = (seat: string) => seatShown(seat, m.coordinatorName).name;
+    const w = card.waitsOn, who = card.holder ? name(card.holder.seat) : null;
     if (card.column === 'delivered') return card.kind === 'delivered' ? card.fact : w?.text;
     if (card.column === 'running') return card.fact;
-    if (card.sent) return m.resuming(seatName(card.sent.seat));
+    if (card.sent) return m.resuming(name(card.sent.seat));
     if (card.kind === 'stalled') return who ? m.silentLine(who) : nobody;
     if (card.kind === 'unclaimed') return who ? m.notStarted(who) : nobody;
     if (!w) return null;
@@ -65,7 +66,8 @@ export interface CardAttach {
 
 /**
  * One card of the board (docs/mockups/ledge-missions-answer.html): its state and age with the coloured edge, its title, one fact,
- * who holds it and what they do, « Détails › » on hover, and the badge of updates not seen. The card is a container: a button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
+ * who holds it (with its rig) and what they do, « Détails › » on hover, and the badge of updates not seen. The person's request that
+ * nobody took for LATE_MS turns amber and says since when; a delivered one says its result (docs/mockups/ledge-suivi-demandes.html). The card is a container: a button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
  * `openSeat` opens the holder's session, when Ledge knows it. `attach` absent: this machine cannot attach a task.
  */
 export function Card({ card, selected, onOpen, openSeat, attach }: {
@@ -78,8 +80,14 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
   const waiting = card.column === 'mine' || card.column === 'waiting';
   // #196: an « Autorisation » Ledge raised from an auto-mode refusal shows the refused action and its reason in place of its question.
   const denied = deniedOnCard(card);
-  const who = card.holder ? seatName(card.holder.seat) : null;
-  const fact = factOf(card);
+  const shown = card.holder ? seatShown(card.holder.seat, m.coordinatorName) : null, who = shown?.name ?? null;
+  const late = isLate(card);
+  // The latest news not seen yet (card 2), with its blue dot: in place of the fact, but never of what waits on the person nor of a late take.
+  const news = card.news && card.column !== 'mine' && !late && !denied ? card.news : undefined;
+  const fact: ReactNode = late && who ? m.follow.late(who, age(card.since))
+    : news ? <><b title={news.by}>{seatShown(news.by, m.coordinatorName).name}</b>{m.follow.colon}{news.title}</>
+    : card.column === 'delivered' && card.kind === 'delivered' && card.fact ? <><span className="orb-result-ok">{m.follow.result}</span> · {card.fact}</>
+    : factOf(card);
   const act = actOf(card);
   // No word on a card that moves when OpenRig did not say what the seat does, nor on one refused or canceled.
   const doing = act === 'n' ? m.acts.waits : act === 'w' ? m.acts.works
@@ -95,7 +103,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
     was.current = form !== null;
   }, [form]);
   return (
-    <div className={`kc ${card.sent ? 'held-back' : card.kind}${denied ? ' dn' : ''} col-${card.column}${selected ? ' sel' : ''}`} data-card={card.id}
+    <div className={`kc ${card.sent ? 'held-back' : card.kind}${late ? ' late' : ''}${denied ? ' dn' : ''} col-${card.column}${selected ? ' sel' : ''}`} data-card={card.id}
       onKeyDown={e => { if (form && e.key === 'Escape') { e.stopPropagation(); if (!form.busy) attach?.toggle(); } }}>
       <button type="button" className="kc-hit" aria-label={m.openCard(card.title)} aria-pressed={selected} aria-description={card.updates > 0 ? m.updates(card.updates) : undefined} onClick={onOpen} />
       <span className="kc-sl">
@@ -111,7 +119,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
         <time dateTime={since}>{age(since)}</time>
       </span>
       <span className="kc-t">{card.title}</span>
-      {denied ? <DeniedWaits d={denied} /> : fact && <span className="kc-w">{fact}</span>}
+      {denied ? <DeniedWaits d={denied} /> : fact && <span className={`kc-w${news ? ' news' : ''}`}>{fact}</span>}
       {who && (
         <span className="kc-who">
           <span className="kc-av" aria-hidden="true">{who.charAt(0).toUpperCase()}</span>
@@ -120,6 +128,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
             {waiting && openSeat
               ? <button type="button" className="kc-jump" title={m.openSession(who)} aria-label={m.openSession(who)} onClick={openSeat}><span>{who}</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 12 12 4M5 4h7v7" /></svg></button>
               : <b>{who}</b>}
+            {shown?.rig && <> <span className="kc-team">{shown.rig}</span></>}
             {doing && <> · {doing}</>}
           </span>
           <span className="kc-more" aria-hidden="true">{m.details}</span>

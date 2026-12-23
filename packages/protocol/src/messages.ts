@@ -3,7 +3,7 @@ import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprova
 import { ChatActionSchema } from './chat.js';
 import { BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX } from './broadcast.js';
 import { ExternalNameSchema } from './external.js';
-import { OperatorNoticeSchema } from './operator.js';
+import { OperatorNoticeSchema, OperatorResultSchema } from './operator.js';
 import { ActionIdSchema } from './actions.js';
 import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentStoredSchema } from './attachments.js';
 import { ReposInspectSchema, ReposInfoSchema } from './repos.js';
@@ -11,7 +11,7 @@ import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
 import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
-import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigArchiveAfterSchema, OpenRigArchiveAfterSetSchema, OpenRigArchiveSchema, OpenRigArchivedSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigAttachSchema, OpenRigAttachedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
+import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigNewsSeenSchema, OpenRigNewsSeenDoneSchema, OpenRigResultSeenSchema, OpenRigResultSeenDoneSchema, OpenRigArchiveAfterSchema, OpenRigArchiveAfterSetSchema, OpenRigArchiveSchema, OpenRigArchivedSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigAttachSchema, OpenRigAttachedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, OpenRigPersonClassSchema, OpenRigPersonClassSetSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigInfraAskSchema, OpenRigInfraStateSchema, OpenRigLogSchema, OpenRigLogTextSchema } from './openrigInfra.js';
 import { OpenRigSpecDetailAskSchema, OpenRigSpecDetailedSchema, OpenRigSpecDuplicatedSchema, OpenRigSpecDuplicateSchema, OpenRigSpecListAskSchema, OpenRigSpecListedSchema, OpenRigSpecRemovedSchema, OpenRigSpecRemoveSchema, OpenRigSpecSearchedSchema, OpenRigSpecSearchSchema, OpenRigSpecValidatedSchema, OpenRigSpecValidateSchema } from './openrigSpecs.js';
 import { OpenRigUpdateChangedSchema, OpenRigUpdateMessageSchema, OpenRigUpdateStateSchema } from './openrigUpdate.js';
@@ -163,6 +163,8 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.goal.send`, `openrig.goals` and `openrig.goal.reply`: goals given to Max (lot 2). */ openrigGoals: z.boolean().optional(),
   /** Answers `openrig.missions`: the operator's thread's « Missions » card (#54). */ openrigMissions: z.boolean().optional(),
   /** Answers `openrig.board`, `openrig.card`, `openrig.request`, `openrig.unblock`, `openrig.note` and `openrig.gate.setup`: the Missions board and the gate (#162). */ openrigBoard: z.boolean().optional(),
+  /** Answers `openrig.newsSeen` and `openrig.resultSeen`, and sends `operator.state.results` (suivi des demandes, 2A/3A); without it a front sends neither. */ openrigNews: z.boolean().optional(),
+  /** Sends the gate's `person` (its delivery class) and answers `openrig.personClass` (8B); without it a front offers no switch to B. */ openrigPersonClass: z.boolean().optional(),
   /** Answers `openrig.attach`, and reads `row` on `openrig.unblock` and `openrig.note` and `to` on the latter (#217); without it a front sends none of them. */ openrigTasks: z.boolean().optional(),
   /** Answers `openrig.archive` and `openrig.archiveAfter`, and says its delay in `openrig.boardChanged`: the board's archive. */ openrigArchive: z.boolean().optional(),
   /** Answers `openrig.infra` and `openrig.log`: « OpenRig › Infrastructure » (#164). */ openrigInfra: z.boolean().optional(),
@@ -239,6 +241,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigMissionsChangedSchema,
   OpenRigBoardChangedSchema,
   OpenRigCardDetailSchema,
+  OpenRigNewsSeenDoneSchema,
+  OpenRigResultSeenDoneSchema,
   OpenRigArchiveAfterSetSchema,
   OpenRigArchivedSchema,
   OpenRigInfraStateSchema,
@@ -258,6 +262,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigNotedSchema,
   OpenRigAttachedSchema,
   OpenRigGateSetupDoneSchema,
+  OpenRigPersonClassSetSchema,
   OpenRigGoalRepliedSchema,
   /** `recents`: the folders of past sessions, most recent first. `launcher`: the command that runs `ledge` inside WSL
    *  (`[node, cli]`), so the overlay can attach a terminal to a session with `<launcher> attach <id>`. `daemon`: absent
@@ -344,7 +349,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
    *  was done (`machine_unknown`, `identity_none`: that machine has no identity change waiting). */
   z.object({ type: z.literal('peer.identity.result'), requestId: z.string(), ok: z.boolean(), sent: z.number().int().min(0), dropped: z.number().int().min(0), code: z.string().optional() }),
   /** The operator's notices, broadcast on change and in the snapshot. */
-  z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50) }),
+  z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50),
+    /** 3A: the delivered requests the island says once; absent from an older daemon. */ results: z.array(OperatorResultSchema).max(20).optional() }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
     /** Ce que le front doit reconnaître au-delà du texte (NOTE_NOT_TYPED) ; une chaîne libre, qu'un front plus ancien ignore. */ code: z.string().optional() })
 ]);
@@ -399,6 +405,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigMissionsSchema,
   OpenRigBoardSchema,
   OpenRigCardSchema,
+  OpenRigNewsSeenSchema,
+  OpenRigResultSeenSchema,
   OpenRigArchiveAfterSchema,
   OpenRigArchiveSchema,
   OpenRigInfraAskSchema,
@@ -417,6 +425,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigNoteSchema,
   OpenRigAttachSchema,
   OpenRigGateSetupSchema,
+  OpenRigPersonClassSchema,
   OpenRigGoalReplySchema,
   /** The overlay starts a session: `cwd` is a WSL path (`~` allowed), `name` a preferred bot name (the daemon picks a
    *  free one otherwise), `prompt` the agent's first instruction, `continue` resumes the folder's last conversation.

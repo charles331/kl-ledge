@@ -160,6 +160,13 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
     dispatch({ type: 'dismiss' });
   };
 
+  /** « Plus tard » (and Esc): a request set aside until Ctrl+Alt+L; a delivered request (3A) is said once, so it is « Vu » and goes. */
+  const later = () => {
+    const c = ctl.state().current; if (!c) return;
+    if (c.kind === 'ledge' && ledge.isResult(c.id)) { ledge.later(c.id); dispatch({ type: 'dismiss' }); return; }
+    dispatch({ type: c.kind === 'ask' ? 'defer' : 'dismiss' });
+  };
+
   // The open island's keys: Y, N, 1-9, O, D, Esc. Letters never fire inside the field; Enter on a focused button keeps its click.
   const cardEl = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -168,7 +175,7 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
       if (s.phase !== 'open' || s.closing || !s.current || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
-      if (e.key === 'Escape') { e.preventDefault(); dispatch({ type: s.current.kind === 'ask' ? 'defer' : 'dismiss' }); return; }
+      if (e.key === 'Escape') { e.preventDefault(); later(); return; }
       if (typing) return;
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); open(); return; }
@@ -223,7 +230,7 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
             leftMs={remaining} held={held} reduced={reduced} maxH={maxH} cardRef={cardEl}
             onEnter={() => dispatch({ type: 'surfaceEnter' })} onLeave={() => dispatch({ type: 'surfaceLeave' })}
             onDecide={d => { if (st.current) decide(st.current.id, d); }} onReply={text => { if (st.current) reply(st.current.id, text); }}
-            onLater={() => dispatch({ type: 'defer' })} onOpen={open}
+            onLater={() => { const c = ctl.state().current; if (c?.kind === 'ledge' && ledge.isResult(c.id)) later(); else dispatch({ type: 'defer' }); }} onOpen={open}
             onChoice={id => { if (st.current) ledge.choose(st.current.id, id); }} onRoutine={a => { if (st.current) ledge.routine(st.current.id, a); }} />}
         </div>
       </div>

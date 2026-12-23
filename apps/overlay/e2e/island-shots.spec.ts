@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { DaemonInfo, IslandPrefs, OperatorNotice, Routine, Session, Task } from '@ledge/protocol';
 import { test, expect, island, ready } from './fixtures';
 import { fakeDaemon, session } from './daemon';
+import { THEME_KEY } from '../src/shared';
 
 /**
  * Zoomed captures of every card, to hold against the mockup (docs/mockups/ledge-dynamic-island.html, its complement's states
@@ -10,7 +11,7 @@ import { fakeDaemon, session } from './daemon';
  * ring held at 4 s left, as the mockup's still frames. The shots go to LEDGE_SHOTS (Playwright empties e2e/.results).
  */
 const DIR = process.env.LEDGE_SHOTS ?? join(import.meta.dirname, '.results', 'shots');
-const DAEMON = { version: '0.64.0', install: 'npm', systemd: false, routines: true, routineGroups: true } as DaemonInfo;
+const DAEMON = { version: '0.64.0', install: 'npm', systemd: false, routines: true, routineGroups: true, openrigNews: true } as DaemonInfo;
 const T0 = new Date('2026-11-27T09:00:00.000Z');
 const at = '2026-11-27T08:12:00.000Z';
 const PREFS: IslandPrefs = { visible: true, screen: 'primary', position: 'center', discreet: true, islandScale: 1, panelScale: 1, shows: { quick: true, finished: true, say: true, helpers: true }, shortcut: 'Ctrl Alt L' };
@@ -85,6 +86,9 @@ const SHOTS: Shot[] = [
   { name: 'ledge-routine-group', sessions: [], go: async d => { d.notices([decision('t2', 'Iris', '2026-11-27T01:58:00.000Z')]); } },
   { name: 'ledge-routine-edit', sessions: [], go: async d => { d.notices([decision('t3', 'Iris', '2026-11-27T02:40:00.000Z')]); } },
   { name: 'ledge-routine-failed', sessions: [], go: async d => { d.notices([decision('t4', 'Ledge', '2026-11-27T17:00:00.000Z')]); } },
+  // Suivi des demandes 3A (docs/mockups/ledge-suivi-demandes.html, card 3): a request delivered, said once.
+  { name: 'ledge-result', sessions: [], go: async (d, l) => { d.emit({ type: 'operator.state', notices: [], results: [{ id: 'result:qitem-ledge-req-7', card: 'qitem-ledge-req-7', by: 'dev-front@ledge-dev', at,
+    title: l === 'fr' ? 'Mettre à jour la page d’aide des routines' : 'Update the routines help page', text: l === 'fr' ? 'Page d’aide à jour, captures refaites.' : 'Help page updated, screenshots redone.' }] }); } },
   { name: 'ledge-offline', sessions: [], go: async d => { d.drop(); } }
 ];
 
@@ -92,7 +96,8 @@ for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] 
   test.use({ lang, deviceScaleFactor: 2 });
   for (const s of SHOTS) test(s.name, async ({ page }) => {
     if (s.viewport) await page.setViewportSize(s.viewport);
-    await page.addInitScript(t => { try { localStorage.setItem('ledge.theme', t); } catch { /* ignore */ } }, theme);
+    // The island wears Desktop's theme (src/shared.ts THEME_KEY).
+    await page.addInitScript(([key, t]) => { try { localStorage.setItem(key, t); } catch { /* ignore */ } }, [THEME_KEY, theme] as const);
     await page.clock.install({ time: T0 });
     const d = await fakeDaemon(page, s.sessions, { daemon: DAEMON, island: { ...PREFS, ...s.prefs }, tasks: TASKS, routines: [pointHebdo, briefing, veille, ...group] });
     await ready(page);

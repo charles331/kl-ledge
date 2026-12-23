@@ -19,9 +19,11 @@ const fr = {
   time: { locale: 'fr-FR' },
   /** Ledge's own notices (dynamic-island complement, cards #ledge): a rig's question, a decision, a routine, a machine offline. */
   ledge: {
-    badge: { rig: 'Question d’un rig', decision: 'Décision', routine: 'Routine', offline: 'Hors ligne' },
+    badge: { rig: 'Question d’un rig', decision: 'Décision', routine: 'Routine', offline: 'Hors ligne', result: 'Livré' },
     rigQuote: (text: string) => `« ${text.replace(/ (?=[?!:;])/g, '\u202f')} »`, colon: ' : ',
     answerIn: 'Répondre dans Ledge', decisionAsks: ' te demande une décision', see: 'Voir',
+    /** A request delivered (suivi des demandes 3A, card 3): « {équipe} a livré « {demande} » », and its button. */
+    delivered: (title: string) => ` a livré « ${title.replace(/ (?=[?!:;])/g, '\u202f')} »`, seeResult: 'Voir le résultat',
     offline: 'Une machine est hors ligne', offlineSub: 'Reconnexion automatique', openMachines: 'Ouvrir les machines dans Ledge'
   },
   routine: {
@@ -70,9 +72,10 @@ const en: Messages = {
   },
   time: { locale: 'en-US' },
   ledge: {
-    badge: { rig: 'Rig question', decision: 'Decision', routine: 'Routine', offline: 'Offline' },
+    badge: { rig: 'Rig question', decision: 'Decision', routine: 'Routine', offline: 'Offline', result: 'Delivered' },
     rigQuote: (text: string) => `“${text}”`, colon: ': ',
     answerIn: 'Answer in Ledge', decisionAsks: ' asks you for a decision', see: 'View',
+    delivered: (title: string) => ` delivered “${title}”`, seeResult: 'View the result',
     offline: 'A machine is offline', offlineSub: 'Reconnecting on its own', openMachines: 'Open the machines in Ledge'
   },
   routine: {

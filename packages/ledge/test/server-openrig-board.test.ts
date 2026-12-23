@@ -254,6 +254,7 @@ function fakeBoard() {
   const board: BoardService = {
     sent: (row, what) => { sent.push([row, what]); }, sentTo: (seat, what) => { sent.push([seat, what]); }, standing: () => [],
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
+    newsOf: id => (id === 'req' ? new Set(['n1']) : undefined),
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
     lastRow: () => undefined, cardOf: () => undefined, cardShowing: () => undefined, newsCardOf: () => undefined, missed: () => false, openRows: () => [], missionOf: () => undefined, missionOfRow: async () => null, teamOf: () => undefined, ownRow: () => undefined, merged: () => new Map(), ended: () => new Map(), asked: () => new Set(),
@@ -266,6 +267,9 @@ function fakeGate(initial: GateStatus = READY) {
   let status = initial;
   const gate: GateService = {
     async status() { calls.push('status'); return status; }, async setup(step) { calls.push(`setup:${step}`); return { ok: true }; },
+    async setPersonClass(person, target) { calls.push(`class:${person}:${target}`); if (target !== 'B') return { ok: false, error: 'invalid' };
+      if (status.person) status = { ...status, person: { ...status.person, deliveryClass: 'B' } };
+      return { ok: true }; },
     async pull() { return []; }, async journal() { return []; }, async appToken() { return null; }
   };
   return { gate, calls, setStatus: (s: GateStatus) => { status = s; } };
@@ -402,6 +406,21 @@ describe('#162 the server', () => {
     await until(() => of(c.got, 'openrig.gate.setupDone').length > 0);
     expect(of(c.got, 'openrig.gate.setupDone')[0]).toMatchObject({ requestId: 'g1', ok: true });
     expect(gate.calls).toEqual(['status', 'setup:connect', 'status']);
+  });
+
+  it('openrig.personClass (8B) answers, then pushes the board with the person in class B', async () => {
+    const { c, gate } = await serve({ status: { ...READY, person: { id: 'ledge', deliveryClass: 'D', default: true } } });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    expect(of(c.got, 'openrig.boardChanged')[0]!.gate.person).toEqual({ id: 'ledge', deliveryClass: 'D', default: true });
+    c.send({ type: 'openrig.personClass', requestId: 'p1', person: 'ledge', deliveryClass: 'B' });
+    await until(() => of(c.got, 'openrig.personClassSet').length > 0);
+    expect(of(c.got, 'openrig.personClassSet')[0]).toMatchObject({ requestId: 'p1', ok: true });
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.gate.person?.deliveryClass === 'B'));
+    expect(gate.calls).toContain('class:ledge:B');
+    c.send({ type: 'openrig.personClass', requestId: 'p2', person: 'ledge', deliveryClass: 'C' });
+    await until(() => of(c.got, 'openrig.personClassSet').length > 1);
+    expect(of(c.got, 'openrig.personClassSet')[1]).toMatchObject({ requestId: 'p2', ok: false, error: 'invalid' });
   });
 
   it('after « Redémarrer », the gate is read again on the next board reads until it is ready, not cached 30 s as unreachable (M5)', async () => {
@@ -632,5 +651,32 @@ describe('#217 the state of a request a row names, from what the daemon already 
     const f = forge([pr('o/a', 12, 'open'), pr('o/a', 13, 'merged')], [], 'error');
     expect(knownRequest(f, [], 'https://github.com/o/a/pull/12', BACK)).toEqual({ id: 'github.com/o/a#12' });
     expect(knownRequest(f, [], 'https://github.com/o/a/pull/13', BACK)?.state).toBe('merged');
+  });
+});
+
+describe('Suivi des demandes 2A/3A over the socket', () => {
+  it('2A: openrig.newsSeen answers « Vu » on the card\'s news only, through « À toi »\'s answer', async () => {
+    const answered: unknown[] = [];
+    const h = { ...human, async answer(q: string, a: unknown) { answered.push([q, a]); return { qitemId: q, ok: true, outcome: 'answered' }; } } as unknown as HumanChannelService;
+    const { c } = await serve({ human: h });
+    c.send({ type: 'openrig.newsSeen', requestId: 'r1', card: 'req', ids: ['n1', 'n9'] });
+    await until(() => of(c.got, 'openrig.newsSeenDone').length > 0);
+    expect(of(c.got, 'openrig.newsSeenDone')[0]).toMatchObject({ card: 'req', ok: false, seen: ['n1'], refused: ['n9'], already: [], failed: [] });
+    expect(answered).toEqual([['n1', { kind: 'seen' }]]);
+  });
+
+  it('3A: a request delivered after the first read is in operator.state\'s results once, until openrig.resultSeen', async () => {
+    const { c, set } = await serve({});
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    set([{ id: 'qitem-ledge-req-1', column: 'delivered', kind: 'delivered', since: '2026-12-23T10:00:00.000Z', title: 'Aide', asks: [], updates: 0, fact: 'Page à jour.' }]);
+    c.send({ type: 'openrig.board', requestId: 'b2' });
+    await until(() => of(c.got, 'operator.state').some(m => m.results?.length));
+    expect(of(c.got, 'operator.state').at(-1)!.results).toEqual([{ id: 'result:qitem-ledge-req-1', card: 'qitem-ledge-req-1', title: 'Aide', text: 'Page à jour.', at: '2026-12-23T10:00:00.000Z' }]);
+    c.send({ type: 'openrig.resultSeen', requestId: 'x', card: 'qitem-ledge-req-1' });
+    await until(() => of(c.got, 'openrig.resultSeenDone').length > 0 && !of(c.got, 'operator.state').at(-1)!.results);
+    c.send({ type: 'openrig.board', requestId: 'b3' });
+    await until(() => of(c.got, 'openrig.boardChanged').length >= 2);
+    expect(of(c.got, 'operator.state').at(-1)!.results).toBeUndefined();
   });
 });

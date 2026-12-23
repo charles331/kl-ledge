@@ -51,6 +51,16 @@ export const OperatorNoticeSchema = z.object({
 });
 export type OperatorNotice = z.infer<typeof OperatorNoticeSchema>;
 
+/** 3A: a request of the person's delivered, which the island says once (« Livré · {équipe} a livré « {demande} » »), until « Voir le
+ *  résultat » or « Plus tard » (`openrig.resultSeen`), or the card is opened. Sent beside the notices (`operator.state`'s `results`): an
+ *  older island ignores the field. `card`: the Missions card's id; `text`: the card's fact (`BoardCard.fact`), else its latest news'
+ *  title; `by`: who led it (`BoardCard.lead`, else the holder). */
+export const OperatorResultSchema = z.object({
+  id: z.string(), card: z.string(), title: z.string().max(300), text: z.string().max(300).optional(), by: z.string().max(100).optional(),
+  mission: z.string().optional(), at: z.string()
+});
+export type OperatorResult = z.infer<typeof OperatorResultSchema>;
+
 /** The answer of `point.act`: a listed option, or free text. */
 export const PointAnswerSchema = z.union([z.object({ id: z.string().min(1) }).strict(), z.object({ text: z.string().min(1).max(4000) }).strict()]);
 export type PointAnswer = z.infer<typeof PointAnswerSchema>;

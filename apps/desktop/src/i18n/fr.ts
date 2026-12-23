@@ -1853,6 +1853,14 @@ export const fr = {
     openrigPage: {
       sections: { missions: 'Missions', topology: 'Topologie', specs: 'Spécifications', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'specs' | 'infrastructure', string>,
       settings: 'Réglages OpenRig',
+      /** 8B (docs/mockups/ledge-suivi-demandes.html, card 8 · B): the machine's OpenRig person and when its news reach Ledge. */
+      person: {
+        title: 'Ta personne', who: 'Personne', isDefault: 'par défaut', delivery: 'Remise des nouvelles',
+        classA: 'Tout de suite, en alerte (A)', classB: 'Tout de suite (B)', classC: 'Résumé toutes les 4 h (C)', classD: 'Résumé quotidien (D)',
+        toB: 'Recevoir tout de suite (B)', sending: 'Envoi…',
+        failed: { offline: 'La machine est hors ligne.', uncertain: 'Pas de réponse : la classe a peut-être changé. Réessaie.', refused: (message: string) => `OpenRig a refusé : ${message}`, not_default_person: 'ledge n’est pas ta personne par défaut dans OpenRig.' },
+        hint: 'En classe C ou D, OpenRig garde les nouvelles et les décisions pour le résumé : elles n’arrivent pas dans Ledge entre deux résumés.'
+      },
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
       running: 'en marche', stopped: 'arrêté', since: (version: string, time: string) => `${version} · depuis ${time}`,
@@ -2383,7 +2391,16 @@ export const fr = {
         allTasks: (n: number) => `Voir toutes les tâches (${n})`, hideTasks: 'Masquer les tâches',
         taskGroups: { mine: 'À toi', running: 'En cours', waiting: 'En attente', done: 'Terminées', canceled: 'Annulées' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
         outs: { pr: 'Pull request', checks: 'Vérifications', branch: 'Branche', evidence: 'Preuve' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'Aucun livrable pour l’instant.',
-        report: 'Compte rendu', reportCut: 'La fin du compte rendu n’est pas affichée ici.',
+        reportCut: 'La fin du compte rendu n’est pas affichée ici.',
+        /** Suivi des demandes (docs/mockups/ledge-suivi-demandes.html, cartes 2, 4 et 6 ; validé 1A 4A le 23/12) : les nouvelles en tête
+         *  d'« Activité », le résultat d'une demande livrée, une demande « À prendre » depuis plus de 5 min. */
+        follow: {
+          news: 'Nouvelles', newsSince: 'depuis ta dernière visite', result: 'Résultat',
+          late: (who: string, age: string) => `${who} n’a pas pris ta demande depuis ${age}.`,
+          lateHead: (who: string, age: string) => `${who} n’a pas pris ta demande depuis ${age}`,
+          usually: 'Il la prend d’habitude en moins d’une minute.', colon: ' : ',
+          seen: (n: number) => `Tu as vu ${n} ${n > 1 ? 'nouvelles' : 'nouvelle'}.`
+        },
         proofStates: { open: 'Ouverte, pas encore fusionnée', merged: 'Fusionnée', closed: 'Fermée sans fusion', passed: 'Passée', failed: 'Échouée', unverified: 'non vérifié' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
         pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Revue' } as Record<'ci' | 'review', string>,
         checkStates: { ci: { passed: 'CI verte', failed: 'CI rouge' }, review: { passed: 'Revue approuvée', failed: 'Revue non approuvée' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,

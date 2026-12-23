@@ -747,7 +747,10 @@ export const BoardCardSchema = z.object({
   /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional(),
   /** #196: the auto-mode refusal the holder's last turn stopped on. Alone it makes the card a `permission` in `mine`, whose `waitsOn`
    *  says `<tool> : <action>` (what an older reader shows); with the seat's own ask, the ask leads and this is the drawer's. */
-  denied: BoardDeniedSchema.optional()
+  denied: BoardDeniedSchema.optional(),
+  /** The card's latest piece of news the person has not seen: one that came after they last opened the card (`openrig.card`). Absent
+   *  when every one was seen, and from an older daemon. `id` is the news row's. */
+  news: z.object({ id: z.string(), by: z.string(), title: z.string().max(300), at: z.string() }).optional().catch(undefined)
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 
@@ -762,7 +765,9 @@ export function parseBoardCards(raw: unknown): BoardCard[] {
 /** Whether OpenRig will take the person's requests through Ledge. */
 export const GateStatusSchema = z.object({
   state: z.enum(['ready', 'not_set_up', 'needs_restart', 'openrig_too_old', 'unreachable']).catch('unreachable'),
-  isDefault: z.boolean(), appAnswers: z.boolean(), lastEventAt: z.string().optional(), message: z.string().optional()
+  isDefault: z.boolean(), appAnswers: z.boolean(), lastEventAt: z.string().optional(), message: z.string().optional(),
+  /** 8B: the gate's person (`ledge`) as `rig gateway human show` reads it; `default`: OpenRig's default person. Absent when unknown. */
+  person: z.object({ id: z.string(), deliveryClass: z.enum(['A', 'B', 'C', 'D']), default: z.boolean() }).optional().catch(undefined)
 });
 export type GateStatus = z.infer<typeof GateStatusSchema>;
 
@@ -839,7 +844,8 @@ export const CARD_REPORTS_MAX = 20;
 export const CardReportSchema = z.object({
   id: z.string(), at: z.string(), by: z.string(), title: z.string().max(CARD_LINE_MAX),
   /** The whole body, in Markdown. */ text: z.string().max(CARD_REPORT_MAX),
-  /** The end of the text is missing. */ cut: z.literal(true).optional().catch(undefined)
+  /** The end of the text is missing. */ cut: z.literal(true).optional().catch(undefined),
+  /** It came after the person last opened the card, before this opening: what `BoardCard.updates` counted. */ unseen: z.literal(true).optional().catch(undefined)
 });
 export type CardReport = z.infer<typeof CardReportSchema>;
 /** A deliverable's state as the daemon knows it; `unverified` when nothing it holds says so. */
@@ -860,8 +866,27 @@ export const OpenRigCardDetailSchema = z.object({
   /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
   /** #217: newest first. Absent from an older daemon, and when they could not be read. */ reports: z.array(CardReportSchema).optional(),
   /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),
+  /** The person's « Vu » on the card's news (`openrig.newsSeen`, or the phone's), read from OpenRig's journals: one entry per gesture, with
+   *  the news it closed, oldest first. Absent from an older daemon and when there is none. */
+  seen: z.array(z.object({ at: z.string(), ids: z.array(z.string()) })).optional(),
   error: z.string().optional()
 });
+
+/** The person saw the news a card's panel shows: each is answered « Vu » in OpenRig (closed done, no follow-on, as the person), as
+ *  the phone's « Vu ». Only news rows of that card to the person are; any other id is refused. */
+export const OpenRigNewsSeenSchema = z.object({
+  type: z.literal('openrig.newsSeen'), requestId: ReqIdSchema, machineId: z.string().optional(), card: z.string().min(1).max(200),
+  ids: z.array(z.string().min(1).max(200)).min(1).max(CARD_REPORTS_MAX)
+});
+/** `seen`: closed now; `already`: closed before (by anyone); `refused`: not news of that card, or OpenRig refused; `failed`: not known
+ *  to be closed (unreachable, uncertain: sending again is safe). */
+export const OpenRigNewsSeenDoneSchema = z.object({
+  type: z.literal('openrig.newsSeenDone'), requestId: z.string(), machineId: z.string().optional(), card: z.string(), ok: z.boolean(),
+  seen: z.array(z.string()), already: z.array(z.string()), refused: z.array(z.string()), failed: z.array(z.string()), error: z.string().optional()
+});
+/** The island's « Voir le résultat » or « Plus tard » on a delivered request's result (`OperatorResult`): never told again. */
+export const OpenRigResultSeenSchema = z.object({ type: z.literal('openrig.resultSeen'), requestId: ReqIdSchema, machineId: z.string().optional(), card: z.string().min(1).max(200) });
+export const OpenRigResultSeenDoneSchema = z.object({ type: z.literal('openrig.resultSeenDone'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: z.string().optional() });
 
 /** The person's request, given to the coordinator, a mission or a seat. `id` is the front's, the same for a retry. */
 export const OpenRigRequestSchema = z.object({
@@ -922,6 +947,17 @@ export const OpenRigGateSetupDoneSchema = z.object({
   type: z.literal('openrig.gate.setupDone'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
   failed: z.enum(['env', 'binding', 'default', 'credential', 'restart']).optional().catch(undefined), error: z.string().optional()
 });
+/** 8B: moves the machine's default person to delivery class B (« Recevoir tout de suite »), the only target the person validated.
+ *  `person` must be the gate's person and OpenRig's default; anything else is refused. The board is pushed again after. */
+export const OpenRigPersonClassSchema = z.object({
+  type: z.literal('openrig.personClass'), requestId: ReqIdSchema, machineId: z.string().optional(), person: z.string().min(1).max(100),
+  deliveryClass: z.enum(['A', 'B', 'C', 'D'])
+});
+/** `error`: `invalid` (a target other than B), `not_default_person`, `not_installed`, `unreachable`, or `refused` (`message`: what `rig` said). */
+export const OpenRigPersonClassSetSchema = z.object({
+  type: z.literal('openrig.personClassSet'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
+  error: z.string().optional(), message: z.string().optional()
+});
 export type OpenRigBoard = z.infer<typeof OpenRigBoardSchema>;
 export type OpenRigBoardChanged = z.infer<typeof OpenRigBoardChangedSchema>;
 export type OpenRigCard = z.infer<typeof OpenRigCardSchema>;
@@ -930,6 +966,10 @@ export type OpenRigArchiveAfterSet = z.infer<typeof OpenRigArchiveAfterSetSchema
 export type OpenRigArchive = z.infer<typeof OpenRigArchiveSchema>;
 export type OpenRigArchived = z.infer<typeof OpenRigArchivedSchema>;
 export type OpenRigCardDetail = z.infer<typeof OpenRigCardDetailSchema>;
+export type OpenRigNewsSeen = z.infer<typeof OpenRigNewsSeenSchema>;
+export type OpenRigNewsSeenDone = z.infer<typeof OpenRigNewsSeenDoneSchema>;
+export type OpenRigResultSeen = z.infer<typeof OpenRigResultSeenSchema>;
+export type OpenRigResultSeenDone = z.infer<typeof OpenRigResultSeenDoneSchema>;
 export type OpenRigRequest = z.infer<typeof OpenRigRequestSchema>;
 export type OpenRigRequested = z.infer<typeof OpenRigRequestedSchema>;
 export type OpenRigUnblock = z.infer<typeof OpenRigUnblockSchema>;
@@ -940,3 +980,5 @@ export type OpenRigAttach = z.infer<typeof OpenRigAttachSchema>;
 export type OpenRigAttached = z.infer<typeof OpenRigAttachedSchema>;
 export type OpenRigGateSetup = z.infer<typeof OpenRigGateSetupSchema>;
 export type OpenRigGateSetupDone = z.infer<typeof OpenRigGateSetupDoneSchema>;
+export type OpenRigPersonClass = z.infer<typeof OpenRigPersonClassSchema>;
+export type OpenRigPersonClassSet = z.infer<typeof OpenRigPersonClassSetSchema>;
