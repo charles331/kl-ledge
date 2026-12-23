@@ -9,7 +9,7 @@ import { readGraph } from './openrig.js';
 import type { RigHttp } from './openrigHuman.js';
 import { isSweep, obj, oneLine, pool, queueReader, sinceOf, str, toPerson, type Json } from './openrigMissions.js';
 import { awaitingSeat, idOf, isPermissionAsk, placeOf, refusalsOn, tagsOf, workBySeat, type AskOn, type PlaceContext } from './openrigRowState.js';
-import type { StandingAct } from './openrigSent.js';
+import { actsByRow, type StandingAct } from './openrigSent.js';
 import { scrub } from './report.js';
 
 /**
@@ -38,6 +38,7 @@ export interface MapService {
 export interface MapDeps {
   state(): Promise<OpenRigState>; http: RigHttp; /** Where the last map is kept. */ path: string; home?: string; now?: () => number;
   /** The board's card of a task. */ cardOf(rowId: string): string | undefined;
+  /** The mission of a task's card, for a task that has it by a link alone. */ missionOf?: (rowId: string) => string | undefined;
   /** Whether the agent, at its prompt, still has work in the background. */ background?: (seat: string) => boolean;
   /** The auto-mode refusal the agent's last turn stopped on. */ denied?: (seat: string) => BoardDenied | undefined;
   /** What the person sent that no read of the board has settled yet: the task then waits for its agent, it is not let go. */ acts?: () => readonly StandingAct[];
@@ -57,7 +58,7 @@ type Hold = Pick<MapTask, 'kind' | 'since' | 'until'>;
 const NOTHING_READ = { journal: async () => null, row: async () => null };
 
 /** What holds each task, by the board's own rule (`openrigRowState.ts`) applied task by task: the board says it of a card's last one. */
-async function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<string, RigSeat>; worked: (seat: string) => number; denied: MapDeps['denied']; acts: readonly StandingAct[] }): Promise<Map<string, Partial<Hold>>> {
+async function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<string, RigSeat>; worked: (seat: string) => number; denied: MapDeps['denied']; acts: readonly StandingAct[]; missionOf: MapDeps['missionOf'] }): Promise<Map<string, Partial<Hold>>> {
   const holds = new Map<string, Partial<Hold>>();
   /** What the person is asked; news asks nothing. */
   const asks = new Map<string, AskOn & { permission: boolean }>(), permissionsOn = new Map<string, string[]>(), work = workBySeat(open);
@@ -70,12 +71,14 @@ async function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyM
     if (on) permissionsOn.set(idOf(on), [...(permissionsOn.get(idOf(on)) ?? []), id]);
   }
   const places: PlaceContext = { q: NOTHING_READ, now: o.now, node: seat => o.seats.get(seat), seenWorking: o.worked, isPermission: a => asks.get(a.id)?.permission === true, denied: refusalsOn(o.seats.keys(), open, o.denied, o.acts) };
+  const missionTag = (r: Json) => tagsOf(r).find(x => x.startsWith('mission:') && x.length > 8)?.slice(8);
+  const acts = actsByRow(o.acts, open, r => o.missionOf?.(idOf(r)) ?? missionTag(r));
   for (const r of open) {
     const id = idOf(r);
     if (toPerson(r)) continue;
     const mine = [...new Set([str(r.blockedOn) ?? '', ...(permissionsOn.get(id) ?? [])])].flatMap(a => asks.get(a) ?? []);
-    const place = await placeOf(r, mine, tagsOf(r).some(x => x.startsWith('mission:')), places), act = o.acts.find(a => a.row === id);
-    const { kind, waitsOn, ...at } = act ? awaitingSeat(place, act.sent.at) : place;
+    const place = await placeOf(r, mine, tagsOf(r).some(x => x.startsWith('mission:')), places), act = acts.get(id);
+    const { kind, waitsOn, ...at } = act ? awaitingSeat(place, act.at) : place;
     // A place whose journal was not read has no date of its own.
     const since = at.partial ? undefined : time(at.since), dated = since !== undefined ? { since } : {};
     if (kind === 'permission' || kind === 'stalled') holds.set(id, { kind, ...dated });
@@ -167,7 +170,7 @@ export function createMap(deps: MapDeps): MapService {
     const listed = new Set(open.map(idOf));
     for (const id of journals.keys()) if (!listed.has(id)) journals.delete(id);
 
-    const holds = await holdsOf(open, { now: at, seats: new Map(st.rigs.flatMap(r => r.nodes.map(n => [n.session, n] as const))), worked: workedAt, denied: deps.denied, acts: deps.acts?.() ?? [] });
+    const holds = await holdsOf(open, { now: at, seats: new Map(st.rigs.flatMap(r => r.nodes.map(n => [n.session, n] as const))), worked: workedAt, denied: deps.denied, acts: deps.acts?.() ?? [], missionOf: deps.missionOf });
     const tasks = open.map((r): MapTask => {
       const id = idOf(r), card = deps.cardOf(id), summary = str(r.summary);
       return {

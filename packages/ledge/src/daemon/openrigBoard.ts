@@ -6,7 +6,7 @@ import type { RigHttp } from './openrigHuman.js';
 import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
 import { askText, awaitingSeat, blockedOnOf, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, refusalsOn, STALLED_MS, tagsOf, workBySeat, type AskOn, type PlaceContext } from './openrigRowState.js';
-import { createSent, type AskPlace, type SentWhat, type StandingAct } from './openrigSent.js';
+import { actsByRow, createSent, rowOfAct, type AskPlace, type SentWhat, type StandingAct } from './openrigSent.js';
 import { attachedTo, permissionsOf } from './openrigSettled.js';
 import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
@@ -685,8 +685,10 @@ export function createBoard(deps: BoardDeps): BoardService {
     const still = new Set([...cards.values()].map(c => c.card.mission));
     for (const c of before) if (still.has(c.card.mission)) cards.set(c.card.id, c);
     // The latest act each open chain still answers for: by its row, else by a chain of its mission, the seat's own first.
-    for (const { row, mission, sent: act } of sent.standing()) {
-      const live = [...cards.values()].filter(c => c.open);
+    const live = [...cards.values()].filter(c => c.open), missionOn = new Map<string, string>();
+    for (const own of [false, true]) for (const c of live) if (c.card.mission) for (const id of own ? c.own ?? [] : c.ids) missionOn.set(id, c.card.mission);
+    for (const standing of sent.standing()) {
+      const { mission, sent: act } = standing, row = rowOfAct(standing, open, r => missionOn.get(idOf(r)));
       const of = row ? live.filter(c => c.ids.has(row)).sort((a, b) => Number(b.own?.has(row) ?? false) - Number(a.own?.has(row) ?? false))
         : live.filter(c => c.card.mission === mission).sort((a, b) => Number(b.card.holder?.seat === act.seat) - Number(a.card.holder?.seat === act.seat));
       const c = of[0];
@@ -860,6 +862,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const busy = workBySeat(open ?? []), acts = sent.standing();
     const places: PlaceContext = { q, now: now(), node: seat => seats.get(seat), seenWorking: lastAtWork, isPermission: a => permissions.has(a.id),
       denied: refusalsOn([...holding].filter((s): s is string => !!s), open ?? [], deps.denied, acts) };
+    const onRows = actsByRow(acts, [...work.values()].filter(r => OPEN.has(str(r.state) ?? '')), () => mission);
     const { tasks, partial: tasksPartial } = await tasksOf({
       rows: work, q,
       owner: async r => { const of = await scope.chainOf(r); return !of || of.hidden ? null : { loose: of.rank === RANK.seat && !mission }; },
@@ -867,7 +870,7 @@ export function createBoard(deps: BoardDeps): BoardService {
         const mine = openAsks.filter(a => own.has(a.id) || a.id === str(r.blockedOn) || (permissions.has(a.id) && busy.get(a.from.seat)?.qitemId === r.qitemId));
         return placeOf(r, mine, !!mission, places);
       },
-      sentAt: row => acts.find(a => a.row === row)?.sent.at
+      sentAt: row => onRows.get(row)?.at
     });
     const waited = new Set(questions);
     for (const r of work.values()) {

@@ -15,6 +15,19 @@ export type SentWhat = BoardSent['what'];
 export interface AskPlace { seat: string; row?: string; mission?: string }
 /** An act the seat has not answered yet by working, with the open row it concerns, or its mission when no row is known. */
 export interface StandingAct { row?: string; mission?: string; sent: BoardSent }
+/** The row an act is on: its own, else the one its seat works on within the mission (`workBySeat`). Undefined when that seat took none there.
+ *  The card, its detail and the map all ask it here, so none leaves a task « lâchée » that another says was answered. */
+export function rowOfAct(a: StandingAct, open: readonly Json[], missionOf: (r: Json) => string | null | undefined): string | undefined {
+  if (a.row) return a.row;
+  const on = a.mission ? workBySeat(open.filter(r => str(r.destinationSession) === a.sent.seat && missionOf(r) === a.mission)).get(a.sent.seat) : undefined;
+  return on && idOf(on);
+}
+/** The latest act on each row; `acts` come latest first, as `standing` gives them. */
+export function actsByRow(acts: readonly StandingAct[], open: readonly Json[], missionOf: (r: Json) => string | null | undefined): Map<string, BoardSent> {
+  const out = new Map<string, BoardSent>();
+  for (const a of acts) { const row = rowOfAct(a, open, missionOf); if (row && !out.has(row)) out.set(row, a.sent); }
+  return out;
+}
 interface Entry extends Partial<AskPlace> {
   /** The row or the seat the person acted on. */ target: { row: string } | { seat: string };
   at: number; what: SentWhat;

@@ -35,7 +35,7 @@ function world(rows: Row[], asks: HumanAsk[] = []) {
   const state = async (): Promise<OpenRigState> => ({ ...RUNNING, receiver: COORD, coordinator: { state: 'ready' }, rigs: [rig('ledge', [n('coord.agent', COORD)]), rig('ledge-dev', [n('pilot.lead', LEAD), n('dev.back', BACK), n('review.qa', QA)])] });
   const f = fakeRig({ rows: w.rows }), denied = (seat: string) => w.denied[seat];
   const map: MapService = createMap({ state, http: async (m, url, body) => (url.endsWith('/graph') ? { status: 200, json: { nodes: [], edges: [] } } : f.http(m, url, body)), path: join(dir, 'last-map.json'), now: () => w.now,
-    cardOf: id => board.cardShowing(id), denied, acts: () => board.standing() });
+    cardOf: id => board.cardShowing(id), missionOf: id => { const on = board.cardShowing(id); return on === undefined ? undefined : board.missionOf(on); }, denied, acts: () => board.standing() });
   const board: BoardService = createBoard({ state: async () => map.saw(await state()), http: f.http, now: () => w.now, asks: async () => w.asks, journal: async () => [], seen: () => undefined, denied, workedAt: seat => map.workedAt(seat) });
   const taskOnMap = async (id: string) => { const r = await map.read(); if (!('map' in r)) throw new Error(r.error); return r.map.tasks.find(x => x.id === id)!; };
   return {
@@ -75,6 +75,18 @@ describe('#217 #164 a task is in the same state on the map and on the board', ()
     x.w.asks = []; x.w.rows.pop(); x.w.rows[2] = { ...x.w.rows[2]!, state: 'in-progress', blockedOn: null };
     x.to('19:50');
     expect(await x.both()).toMatchObject({ board: 'blocked', sent: 'answered', map: undefined });
+  });
+
+  it('a question that blocks no row, answered while its agent sits idle: the act is on the row it works on, everywhere', async () => {
+    // The agent has another task in another mission: the answer is not for that one.
+    const other = row('other', LEAD, BACK, 'in-progress', '18:00', { tags: ['mission:M2'], claimedAt: t('18:01'), tsUpdated: t('18:01') });
+    const q = question('ask', BACK), x = world([...delegated(), other, q.row], [q.ask]);
+    await x.board.read(); x.to('19:47'); x.board.sent('ask', 'answered'); x.w.asks = []; x.w.rows.pop(); x.to('19:50');
+    expect(await x.both()).toEqual({ board: 'blocked', sent: 'answered', map: undefined, card: 'req' });
+    expect(await x.taskOnMap('other')).toMatchObject({ kind: 'stalled' });
+    expect((await x.board.detail('req')).tasks?.find(k => k.id === 'back')).toMatchObject({ state: 'waiting', kind: 'blocked', at: t('19:47') });
+    x.to('20:03');
+    expect(await x.both()).toMatchObject({ board: 'stalled', map: 'stalled' });
   });
 
   it('a permission known by its question alone, without the tag', async () => {
