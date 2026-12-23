@@ -67,6 +67,23 @@ fn an_update_moves_the_daemon_to_the_new_build() {
     until("the old daemon", 60, &|| {
         answers() && home.join("daemon.pid").is_file()
     });
+    // Its pane host, as its first agent would start it (`ledge panehost`, from the old copy, in the Ledge folder). A daemon
+    // with no pane starts none, and one with no pane leaves after 10 minutes, far beyond this test.
+    let _host = Command::new(&old_rt.node)
+        .arg(&old_rt.cli)
+        .arg("panehost")
+        .current_dir(&home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+        .unwrap();
+    until("the old pane host", 30, &|| {
+        processes_under(&old_core)
+            .iter()
+            .any(|(_, c)| c.contains(" panehost"))
+    });
 
     // This build launches: it copies its runtime, finds the old daemon, moves it.
     let states = Arc::new(Mutex::new(Vec::new()));
@@ -95,9 +112,8 @@ fn an_update_moves_the_daemon_to_the_new_build() {
     until("this build's daemon", 60, &|| {
         s.state() == Some(DaemonState::Running) && images_under(&new_core) > 0
     });
-    // What still runs from the old copy is the pane host alone: the old daemon started it at its own startup (its first
-    // pane listing), it outlives that daemon by design (lot 1), and this build's daemon uses it instead of starting
-    // another, which is how agents survive the move.
+    // What still runs from the old copy is the pane host alone: it outlives the daemon that started it by design (lot 1),
+    // and this build's daemon uses it instead of starting another, which is how agents survive the move.
     let under_old = processes_under(&old_core);
     assert!(
         !under_old.is_empty(),

@@ -3,7 +3,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Tmux } from '../tmux.js';
 import type { ControlProcess } from '../mobile/terminal.js';
-import { frameLines, PANEHOST_PROTOCOL, proof, type AttachFrame, type PaneRequest, type PaneResponse } from './protocol.js';
+import { CLOSING, frameLines, PANEHOST_PROTOCOL, proof, type AttachFrame, type PaneRequest, type PaneResponse } from './protocol.js';
 
 type Op = PaneRequest extends infer R ? R extends { op: infer O } ? O : never : never;
 /** The fields of the request `op` names (a member may stand for several ops: `width`, `hasSession`…). */
@@ -37,10 +37,14 @@ interface Conn {
   control(name: string, onRaw: (b: Buffer) => void): Promise<void>;
 }
 
+/** No pane host answers, and the call was not one that starts it. */
+class NoHost extends Error { constructor() { super('no pane host'); } }
+
 /**
- * The daemon's `Tmux` on Windows: the pane host's ops over its socket. The first call connects; when no host answers it
- * starts one (`start`) and tries again for `connectMs`. A dropped connection fails what was in flight; the next call
- * connects again (starting a host again if none answers).
+ * The daemon's `Tmux` on Windows: the pane host's ops over its socket. A call that makes a pane (`newSession`) or opens
+ * one (`attach`, a control client) starts a host when none answers (`start`) and tries again for `connectMs`; any other
+ * call with no host answers as a host with no pane would, since the host exits when it has none (host.ts): the daemon's
+ * polling never brings it back. A dropped connection fails what was in flight; the next call connects again.
  */
 export function paneHostClient(opts: { path: () => string; token: () => string | undefined; start: () => void; connectMs?: number }): PaneHostClient {
   const connectMs = opts.connectMs ?? 5000;
@@ -49,13 +53,14 @@ export function paneHostClient(opts: { path: () => string; token: () => string |
 
   const once = () => new Promise<Socket>((res, rej) => { const s = connect(opts.path()); s.once('connect', () => res(s)); s.once('error', rej); });
 
-  async function open(): Promise<Conn> {
+  async function open(start = true): Promise<Conn> {
     let sock: Socket | undefined, started = false;
     const end = Date.now() + connectMs;
     for (;;) {
       try { sock = await once(); break; }
       catch (e) {
         if (!unreachable(e as NodeJS.ErrnoException)) throw e;
+        if (!start) throw new NoHost();
         if (!started) { started = true; opts.start(); }
         if (Date.now() >= end) throw new Error('pane host not reachable');
         await new Promise(r => setTimeout(r, 100));
@@ -86,6 +91,8 @@ export function paneHostClient(opts: { path: () => string; token: () => string |
     const c: Conn = {
       sock: s,
       request: (op, body) => new Promise((res, rej) => {
+        // The host ended the connection (it is closing): this request is never sent, so another host may run it.
+        if (s.readableEnded && !s.destroyed) { rej(new Error(CLOSING)); return; }
         if (s.destroyed) { rej(new Error('pane host connection closed')); return; }
         const id = ++nextId; pending.set(id, { res, rej });
         s.write(JSON.stringify({ id, op, ...body }) + '\n');
@@ -109,15 +116,43 @@ export function paneHostClient(opts: { path: () => string; token: () => string |
     return c;
   }
 
-  function ensure(): Promise<Conn> {
-    if (!conn) {
-      const p = open();
-      conn = p;
-      p.then(c => c.sock.once('close', () => { if (conn === p) conn = null; }), () => { if (conn === p) conn = null; });
-    }
+  /** Whether the connection being opened may start a host: a read's never does. */
+  let connStarts = false;
+  function track(p: Promise<Conn>, starts: boolean): Promise<Conn> {
+    conn = p; connStarts = starts;
+    p.then(c => c.sock.once('close', () => { if (conn === p) conn = null; }), () => { if (conn === p) conn = null; });
+    return p;
+  }
+  function ensure(start: boolean): Promise<Conn> {
+    if (!conn) return track(open(start), start);
+    // A pane asked for while a read is still looking for a host: if that read finds none, this one starts it.
+    if (start && !connStarts) return track(conn.catch(e => { if (e instanceof NoHost) return open(true); throw e; }), true);
     return conn;
   }
-  const call = async <O extends Op>(op: O, body: Body<O>) => (await ensure()).request(op, body);
+  /** A call that starts a host if none answers. One that reached a host as it closed goes once more, to a new host. */
+  const call = async <O extends Op>(op: O, body: Body<O>) => {
+    const c = await ensure(true);
+    try { return await c.request(op, body); }
+    catch (e) {
+      if ((e as Error).message !== CLOSING) throw e;
+      await new Promise<void>(r => { if (c.sock.destroyed) r(); else c.sock.once('close', () => r()); });
+      if (conn && (await conn.catch(() => null))?.sock === c.sock) conn = null;
+      return (await ensure(true)).request(op, body);
+    }
+  };
+  /** A call that never starts a host: with none, or one closing, `none` is the answer of a host with no pane. */
+  const ask = async <O extends Op>(op: O, body: Body<O>, none: unknown) => {
+    try { return await (await ensure(false)).request(op, body); }
+    catch (e) { if (e instanceof NoHost || (e as Error).message === CLOSING) return none; throw e; }
+  };
+  /** An op on pane `name` that changes it: with no host there is no such pane, as the host would say. */
+  const onPane = async <O extends Op>(op: O, body: Body<O> & { name: string }, missing: 'throw' | 'ignore') => {
+    try { await (await ensure(false)).request(op, body); }
+    catch (e) {
+      if (!(e instanceof NoHost) && (e as Error).message !== CLOSING) throw e;
+      if (missing === 'throw') throw new Error(`no pane ${body.name}`);
+    }
+  };
 
   /** A control client on pane `name`, as `tmux -C attach` is: what it is written before the host took it waits, a
    *  connection that fails or closes is its exit. */
@@ -125,7 +160,7 @@ export function paneHostClient(opts: { path: () => string; token: () => string |
     const datas: Array<(b: Buffer) => void> = [], exits: Array<() => void> = [];
     let sock: Socket | null = null, waiting: string[] | null = [], exited = false;
     const exit = () => { if (exited) return; exited = true; waiting = null; sock?.destroy(); for (const f of exits) f(); };
-    void open().then(async c => {
+    void open(true).then(async c => {
       sock = c.sock;
       if (exited) { c.sock.destroy(); return; }
       c.sock.once('close', exit);
@@ -143,33 +178,33 @@ export function paneHostClient(opts: { path: () => string; token: () => string |
 
   return {
     async newSession(o) { await call('newSession', { opts: o }); },
-    async sendText(name, text) { await call('sendText', { name, text }); },
-    async sendKeys(name, keys) { await call('sendKeys', { name, keys }); },
-    async capture(name, lines) { return (await call('capture', { name, lines })) as string | null; },
-    async captureStyled(name, lines) { return (await call('captureStyled', { name, lines })) as string | null; },
-    async width(name) { return (await call('width', { name })) as number | null; },
+    async sendText(name, text) { await onPane('sendText', { name, text }, 'throw'); },
+    async sendKeys(name, keys) { await onPane('sendKeys', { name, keys }, 'throw'); },
+    async capture(name, lines) { return (await ask('capture', { name, lines }, null)) as string | null; },
+    async captureStyled(name, lines) { return (await ask('captureStyled', { name, lines }, null)) as string | null; },
+    async width(name) { return (await ask('width', { name }, null)) as number | null; },
     async paneCwd() { return null; },
-    async panePid(name) { return (await call('panePid', { name })) as number | null; },
-    async hasSession(name) { return (await call('hasSession', { name })) as boolean; },
+    async panePid(name) { return (await ask('panePid', { name }, null)) as number | null; },
+    async hasSession(name) { return (await ask('hasSession', { name }, false)) as boolean; },
     async sessionEnv(name, variable) {
-      const r = (await call('sessionEnv', { name, variable })) as { known: boolean; value?: string | null };
+      const r = (await ask('sessionEnv', { name, variable }, { known: false })) as { known: boolean; value?: string | null };
       return r.known ? r.value ?? null : undefined;
     },
-    async listSessions() { return (await call('listSessions', {})) as string[]; },
-    async killSession(name) { await call('killSession', { name }); },
+    async listSessions() { return (await ask('listSessions', {}, [])) as string[]; },
+    async killSession(name) { await onPane('killSession', { name }, 'ignore'); },
     async setOption() {},
-    async windowOption(name, option) { return (await call('windowOption', { name, option })) as string | null; },
-    async setWindowOption(name, option, value) { await call('setWindowOption', { name, option, value }); },
-    async unsetWindowOption(name, option) { await call('unsetWindowOption', { name, option }); },
-    async resizeWindow(name, cols, rows) { await call('resizeWindow', { name, cols, rows }); },
+    async windowOption(name, option) { return (await ask('windowOption', { name, option }, null)) as string | null; },
+    async setWindowOption(name, option, value) { await onPane('setWindowOption', { name, option, value }, 'ignore'); },
+    async unsetWindowOption(name, option) { await onPane('unsetWindowOption', { name, option }, 'ignore'); },
+    async resizeWindow(name, cols, rows) { await onPane('resizeWindow', { name, cols, rows }, 'ignore'); },
     attachArgs() { throw new Error('a ConPTY pane is attached through the pane host (paneHostClient.attach)'); },
     // The argv names the pane; `spawnControl` runs it, over a connection of its own to the host.
     controlArgs(name) { return ['attach', name]; },
     spawnControl: argv => controlOverHost(argv[1] ?? ''),
-    async exitCode(name) { const v = await call('exitCode', { name }); return v === null ? undefined : (v as number); },
+    async exitCode(name) { const v = await ask('exitCode', { name }, null); return v === null ? undefined : (v as number); },
     async attach(name, io) {
       // An attach takes a connection of its own: its stream would mix with the daemon's requests.
-      const c = await open();
+      const c = await open(true);
       return new Promise<number | null>((resolve, reject) => {
         let done = false;
         const finish = (code: number | null) => { if (done) return; done = true; io.input.off('data', onInput); c.sock.destroy(); resolve(code); };

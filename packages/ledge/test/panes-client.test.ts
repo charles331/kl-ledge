@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { paneHostClient, startDetachedHost } from '../src/panes/client.js';
 import { startPaneHost, type PaneHost } from '../src/panes/host.js';
+import type { PanesTmux } from '../src/panes/conpty.js';
 import { panehostPath } from '../src/panes/protocol.js';
 import { usesPaneHost } from '../src/panes/pick.js';
 
@@ -21,8 +22,12 @@ const until = async (pred: () => boolean | Promise<boolean>, ms = 8000) => {
 };
 const freshPath = () => panehostPath(process.platform, mkdtempSync(join(tmpdir(), 'ledge-client-')), TOKEN);
 /** `start` as the daemon's, but in this process: a host on `path`; a second one on a live path fails, as a second process would. */
-const starter = (path: string, calls: { n: number }) => () => { calls.n++; void startPaneHost({ path, token: TOKEN }).then(h => { hosts.push(h); }, () => {}); };
-const make = (path: string, calls: { n: number }) => { const c = paneHostClient({ path: () => path, token: () => TOKEN, start: starter(path, calls) }); clients.push(c); return c; };
+const starter = (path: string, calls: { n: number }, panes?: PanesTmux) => () => { calls.n++; void startPaneHost({ path, token: TOKEN, ...(panes ? { panes } : {}) }).then(h => { hosts.push(h); }, () => {}); };
+const make = (path: string, calls: { n: number }, panes?: PanesTmux) => { const c = paneHostClient({ path: () => path, token: () => TOKEN, start: starter(path, calls, panes) }); clients.push(c); return c; };
+/** Panes that never start one (Linux has no ConPTY): a host's own ops answer as a host with no pane does. */
+const noPanes = (): PanesTmux => new Proxy({}, { get: (_, k) => k === 'listSessions' ? async () => [] : k === 'newSession' ? async () => { throw new Error('no ConPTY here'); } : async () => null }) as PanesTmux;
+/** A call that starts a host: a pane asked for (refused by `noPanes`, but the host is up). */
+const begin = (c: ReturnType<typeof make>) => c.newSession({ name: 'x', cwd: tmpdir(), env: {}, command: [node] }).catch(() => {});
 
 describe('usesPaneHost', () => {
   it('on Windows, or when asked', () => {
@@ -45,24 +50,42 @@ describe('startDetachedHost', () => {
 });
 
 describe('paneHostClient', () => {
-  it('starts the host when none answers', async () => {
+  it('a pane asked for starts the host when none answers; a read never does, and answers as a host with no pane', async () => {
     const path = freshPath(); const calls = { n: 0 };
-    const c = make(path, calls);
+    const c = make(path, calls, noPanes());
+    expect(await c.listSessions()).toEqual([]);
+    expect(await c.hasSession('nope')).toBe(false);
+    expect(await c.capture('nope', 10)).toBeNull();
+    expect(await c.exitCode('nope')).toBeUndefined();
+    await c.killSession('nope');
+    await expect(c.sendText('nope', 'hi')).rejects.toThrow('no pane nope');
+    expect(calls.n).toBe(0);
+    await begin(c);
+    expect(calls.n).toBe(1);
     expect(await c.listSessions()).toEqual([]);
     expect(calls.n).toBe(1);
-    expect(await c.hasSession('nope')).toBe(false);
+  });
+
+  // review-qa: the daemon reads every second, so a launch on a PC with no pane can meet a read still looking for a host.
+  it('a pane asked for while a read looks for a host starts the host', async () => {
+    const path = freshPath(); const calls = { n: 0 };
+    const c = make(path, calls, noPanes());
+    const poll = c.listSessions();
+    const made = c.newSession({ name: 'x', cwd: tmpdir(), env: {}, command: [process.execPath] }).then(() => 'ok', (e: Error) => e.message);
+    expect(await poll).toEqual([]);
+    expect(await made).toBe('no ConPTY here');
     expect(calls.n).toBe(1);
   });
 
   it('says so when the host never comes', async () => {
     const path = freshPath();
     const c = paneHostClient({ path: () => path, token: () => TOKEN, start: () => {}, connectMs: 300 }); clients.push(c);
-    await expect(c.listSessions()).rejects.toThrow('pane host not reachable');
+    await expect(c.newSession({ name: 'x', cwd: tmpdir(), env: {}, command: [node] })).rejects.toThrow('pane host not reachable');
   });
 
   it('a client with another token and the host part at the first step', async () => {
     const path = freshPath(); const calls = { n: 0 };
-    make(path, calls); await make(path, calls).listSessions();
+    await begin(make(path, calls, noPanes()));
     const bad = paneHostClient({ path: () => path, token: () => 'd'.repeat(64), start: () => {} }); clients.push(bad);
     // Holding another token, it sees a host that cannot prove its token: it stops there, before proving anything.
     await expect(bad.listSessions()).rejects.toThrow('pane host could not prove the token');
@@ -97,22 +120,42 @@ describe('paneHostClient', () => {
 
   it('two clients starting at once share one host', async () => {
     const path = freshPath(); const calls = { n: 0 };
-    const [a, b] = [make(path, calls), make(path, calls)];
+    const [a, b] = [make(path, calls, noPanes()), make(path, calls, noPanes())];
+    await Promise.all([begin(a), begin(b)]);
     expect(await Promise.all([a.listSessions(), b.listSessions()])).toEqual([[], []]);
     await until(() => hosts.length >= 1);
     await new Promise(r => setTimeout(r, 200));
     expect(hosts.filter(h => !h.isClosed())).toHaveLength(1);
   });
 
-  it('rejects in-flight requests when the host goes away, then reconnects', async () => {
+  it('a host gone: what was in flight fails or answers as no pane, reads stay empty, the next pane starts a host again', async () => {
     const path = freshPath(); const calls = { n: 0 };
-    const c = make(path, calls);
-    await c.listSessions();
-    const pending = c.capture('x', 10);
+    const c = make(path, calls, noPanes());
+    await begin(c);
+    await until(() => hosts.length >= 1);
+    const pending = c.capture('x', 10).then(v => v, (e: Error) => e.message);
     await hosts[0]!.close();
-    await expect(pending).rejects.toThrow(/closed|not reachable/);
+    expect(await pending).toSatisfy((v: unknown) => v === null || /closed|closing/.test(String(v)));
+    // On Windows the client may hear of the end after close() resolved: a read sent in between fails as in flight.
+    await until(async () => (await c.listSessions().catch(() => null)) !== null);
     expect(await c.listSessions()).toEqual([]);
+    expect(calls.n).toBe(1);
+    await begin(c);
     expect(calls.n).toBe(2);
+  });
+
+  it('a pane asked for as the host closes goes to a new host', async () => {
+    const path = freshPath(); const calls = { n: 0 };
+    const c = make(path, calls, noPanes());
+    await begin(c);
+    await until(() => hosts.length >= 1);
+    const first = hosts[0]!;
+    const closing = first.close();
+    await begin(c);
+    await closing;
+    await until(() => hosts.length >= 2);
+    expect(calls.n).toBe(2);
+    expect(hosts[1]!.isClosed()).toBe(false);
   });
 
   it.skipIf(!pty)('drives a pane end to end', async () => {

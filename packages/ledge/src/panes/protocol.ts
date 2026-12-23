@@ -69,3 +69,7 @@ export function panehostPath(platform: NodeJS.Platform, ledgeDir: string, token:
 export function proof(token: string, side: 'host' | 'client', clientNonce: string, hostNonce: string): string {
   return createHmac('sha256', token).update(`ledge-panes/${side}/${clientNonce}/${hostNonce}`).digest('hex');
 }
+
+/** The error a host that is closing (it left idle) answers a request with: the daemon's client starts a new host. Not a
+ *  protocol change: an older client takes it as any failed request. */
+export const CLOSING = 'pane host closing';

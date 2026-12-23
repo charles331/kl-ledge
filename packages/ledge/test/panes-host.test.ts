@@ -4,7 +4,8 @@ import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startPaneHost } from '../src/panes/host.js';
-import { frameLines, panehostPath, PANEHOST_PROTOCOL, proof } from '../src/panes/protocol.js';
+import type { PanesTmux } from '../src/panes/conpty.js';
+import { CLOSING, frameLines, panehostPath, PANEHOST_PROTOCOL, proof } from '../src/panes/protocol.js';
 
 // A real pseudo-terminal under the host: as test/panes-conpty.test.ts, these run where node-pty loads.
 const pty = await import('node-pty').then(() => true, () => false);
@@ -141,5 +142,57 @@ describe.skipIf(!pty)('pane host', () => {
     const c = client(h.path); await hello(c);
     c.sock.end();
     await until(() => h.isClosed(), 3000);
+  });
+});
+
+/** Panes with no ConPTY behind them: `names` is what the host has, `slow` a capture that answers after `ms`. */
+const fakePanes = (names: string[], slow = 0): PanesTmux => new Proxy({}, {
+  get: (_, k) => k === 'listSessions' ? async () => [...names]
+    : k === 'capture' ? () => new Promise(r => setTimeout(() => r('screen'), slow))
+    : async () => null
+}) as PanesTmux;
+async function fakeHost(panes: PanesTmux, idleExitMs: number) {
+  const path = panehostPath(process.platform, mkdtempSync(join(tmpdir(), 'ledge-host-')), TOKEN);
+  const h = await startPaneHost({ path, token: TOKEN, panes, idleExitMs, log: () => {} });
+  hosts.push(h);
+  return h;
+}
+
+// Runs everywhere: the panes are faked, what is checked is when the host leaves.
+describe('pane host: when it leaves', () => {
+  it('with no pane it leaves after idleExitMs, the daemon connected or not, and ends that connection', async () => {
+    const h = await fakeHost(fakePanes([]), 300);
+    const c = client(h.path); await hello(c);
+    await until(() => h.isClosed(), 3000);
+    await until(() => c.closed(), 3000);
+  });
+
+  it('a pane keeps it up; once the last pane is gone it leaves', async () => {
+    const names = ['p1'];
+    const h = await fakeHost(fakePanes(names), 200);
+    const c = client(h.path); await hello(c);
+    await new Promise(r => setTimeout(r, 900));
+    expect(h.isClosed()).toBe(false);
+    names.length = 0;
+    await until(() => h.isClosed(), 3000);
+  });
+
+  it('a request in hand keeps it up until answered', async () => {
+    const h = await fakeHost(fakePanes([], 900), 200);
+    const c = client(h.path); await hello(c);
+    const answer = c.req({ op: 'capture', name: 'p', lines: 5 });
+    await new Promise(r => setTimeout(r, 600));
+    expect(h.isClosed()).toBe(false);
+    expect((await answer)?.value).toBe('screen');
+    await until(() => h.isClosed(), 3000);
+  });
+
+  it('a request that reaches it as it closes is refused with CLOSING, so the client gives it to the next host', async () => {
+    const h = await fakeHost(fakePanes([]), 60_000);
+    const c = client(h.path); await hello(c);
+    const closing = h.close();
+    const r = await c.req({ op: 'listSessions' });
+    expect(r).toMatchObject({ ok: false, error: CLOSING });
+    await closing;
   });
 });
