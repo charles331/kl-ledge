@@ -1769,6 +1769,11 @@ describe('#217 board: a mission\'s detail', () => {
     expect((await boardOf({ rows }).board.detail('a')).proofs.find(p => p.label === '13')!.state).toBe('unverified');
   });
 
+  it('a `pr:` tag of several lines names no request: it is left out, and the mission can still be read', async () => {
+    const d = await boardOf({ rows: [row('a', PERSON, BACK, 'in-progress', '17:00', { tags: [...M1, 'pr:12\nsee', 'pr:13'] })] }).board.detail('a');
+    expect(d.proofs.map(p => [p.kind, p.label])).toEqual([['pr', '13']]);
+  });
+
   it('one number in two repositories is two proofs; without a repository, rows that disagree say nothing', async () => {
     const tagged = (back: string[], qa: string[]) => [row('a', PERSON, BACK, 'in-progress', '17:00', { tags: [...M1, ...back] }), row('b', LEAD, QA, 'in-progress', '17:10', { tags: [...M1, ...qa] })];
     const read = async (rows: Row[], proofState?: BoardDeps['proofState']) => (await boardOf({ rows, ...(proofState ? { proofState } : {}) }).board.detail('a')).proofs.map(p => [p.label, p.state]);

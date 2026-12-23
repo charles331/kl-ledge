@@ -54,7 +54,10 @@ export function proofsOf(rows: readonly Json[], known: ProofStateOf = () => unde
       if (kind === 'branch') { add({ kind, label: value, ref: tag }); continue; }
       if (kind === 'pr') {
         // A tag may say the state itself: `pr:12:merged`.
-        const { label, state } = prIn(tag)!, request = requestOn(r, label);
+        const said = prIn(tag);
+        // One of several lines names no request.
+        if (!said) continue;
+        const { label, state } = said, request = requestOn(r, label);
         add({ kind, label, ref: tag, state: request?.state ?? state ?? 'unverified' }, request?.id);
         continue;
       }
