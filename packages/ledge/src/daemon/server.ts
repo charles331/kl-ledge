@@ -2803,7 +2803,16 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   }
 
   // OpenRig's update (#164): each change to the local fronts, never to a phone. What a dead Ledge left is finished without waiting for it.
-  updates?.onChange(view => { infra.forget(); for (const c of localClients) send(c, { type: 'openrig.updateChanged', view }); });
+  // OpenRig's own state is told again, phones included, when a run ends and when OpenRig is free again (its rigs are then back).
+  let updatePhase: string | undefined, updateBusy = true;
+  updates?.onChange(view => {
+    infra.forget();
+    for (const c of localClients) send(c, { type: 'openrig.updateChanged', view });
+    const phase = view.run?.phase, busy = updates.running(), atWork = phase === 'running' || phase === 'returning';
+    const over = (updatePhase !== undefined && phase !== updatePhase && !atWork) || (updateBusy && !busy);
+    updatePhase = phase; updateBusy = busy;
+    if (over) void openrig.state(true).then(state => broadcast({ type: 'openrig.state', state })).catch(e => log(`openrig: state not read: ${(e as Error).message}`));
+  });
   void updates?.recover().catch(e => log(`openrig: update not recovered: ${(e as Error).message}`));
 
   if (opts.followRigs) {

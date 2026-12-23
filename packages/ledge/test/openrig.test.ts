@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { delimiter } from 'node:path';
 import { OpenRigActionSchema, OpenRigStateSchema, parseClientMessage } from '@ledge/protocol';
 import { createOpenRig, readRow, toSeat, ROW_TTL_MS, failure, findRig, rigEnv, stripAnsi, planAction, readState, showCommand, type RigRun } from '../src/daemon/openrig.js';
@@ -115,6 +115,48 @@ describe('createOpenRig', () => {
     t = 5000; await rig.state(); expect(calls.filter(c => c === 'status')).toHaveLength(2);
     // The version is asked once.
     expect(calls.filter(c => c === '--version')).toHaveLength(1);
+  });
+  it('a read asked for as fresh begins after the ask, and one from before a change is not kept', async () => {
+    let version = '0.8.1', held: (() => void) | undefined, hold = false;
+    const run: RigRun = async args => {
+      const said = args[0] === '--version' ? version : args[0] === 'status' ? JSON.stringify(STATUS) : '[]';
+      if (hold && args[0] === '--version') await new Promise<void>(r => { held = r; });
+      return { code: 0, stdout: said, stderr: '' };
+    };
+    let t = 0;
+    const rig = createOpenRig({ run, now: () => t });
+    hold = true;
+    const before = rig.state();
+    await vi.waitFor(() => expect(held).toBeDefined());
+    // An update ends while that read is under way.
+    await rig.exclusive!(async () => { version = '0.8.3'; });
+    const after = rig.state(true), same = rig.state(true), plain = rig.state();
+    hold = false; held!();
+    expect((await before).version).toBe('0.8.1');
+    expect((await after).version).toBe('0.8.3');
+    expect(await same).toBe(await after);
+    expect(await plain).toBe(await after);
+    expect((await rig.state()).version).toBe('0.8.3');
+  });
+  it('OpenRig\'s version is asked again during an update, and at once after it', async () => {
+    let version = '0.8.1', t = 0;
+    const run: RigRun = async args => ({ code: 0, stdout: args[0] === '--version' ? version : args[0] === 'status' ? JSON.stringify(STATUS) : '[]', stderr: '' });
+    const rig = createOpenRig({ run, now: () => t });
+    expect((await rig.state()).version).toBe('0.8.1');
+    await rig.exclusive!(async () => {
+      version = '0.8.3'; t += 3000;
+      expect((await rig.state()).version).toBe('0.8.3');
+      version = '0.8.4';
+    });
+    expect((await rig.state()).version).toBe('0.8.4');
+  });
+  it('the last rigs come back although the start said no, when OpenRig runs all the same (Studio is late)', async () => {
+    for (const runs of [true, false]) {
+      const { run, calls } = fakeRig({ status: { code: 0, stdout: JSON.stringify(runs ? STATUS : STOPPED) }, 'start --last': { code: 0 } });
+      const rig = createOpenRig({ run, daemon: { start: async () => ({ code: 1, stdout: '', stderr: 'Studio is late' }), stop: async () => ({ code: 0, stdout: '', stderr: '' }) } });
+      expect(await rig.act({ kind: 'daemon.start', restore: 'last' })).toMatchObject(runs ? { ok: true } : { ok: false, error: 'Studio is late' });
+      expect(calls.includes('start --last')).toBe(runs);
+    }
   });
   it('a stopped daemon is read from status alone', async () => {
     const { run, calls } = fakeRig({ 'status': { code: 0, stdout: JSON.stringify(STOPPED) }, '--version': { code: 0, stdout: '0.6.14' } });

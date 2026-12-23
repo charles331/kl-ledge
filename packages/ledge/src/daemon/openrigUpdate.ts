@@ -395,14 +395,15 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
   /**
    * Waits for `version` to answer, from a process that is not in `former`. `start`: starts OpenRig first, with the person's
    * choice. `again`: once more if no process is left meanwhile (a former one that was still ending kept the first start from
-   * starting anything). A start that is over and left no process is a failure at once: nobody is left to wait for. `ended`: the start command is over, which can be minutes after OpenRig answered (the rigs come back).
+   * starting anything). A start that is over and left no process is a failure at once: nobody is left to wait for. `ended`: the start
+   * command is over, which can be minutes after OpenRig answered (the rigs come back), and whether it went well.
    */
-  async function comesUp(r: Journal, act: HeldAct, version: string, o: { start: boolean; again?: boolean; former?: string[] }): Promise<{ up: boolean; ended: Promise<void> }> {
-    let ended = Promise.resolve(), over = true, again = o.again ?? false;
+  async function comesUp(r: Journal, act: HeldAct, version: string, o: { start: boolean; again?: boolean; former?: string[] }): Promise<{ up: boolean; ended: Promise<boolean> }> {
+    let ended = Promise.resolve(true), over = true, again = o.again ?? false;
     const launch = () => {
       over = false;
       ended = act({ kind: 'daemon.start', ...r.start }).then(
-        done => { if (!done.ok) log(`openrig: the start said: ${done.error}`); }, e => log(`openrig: start failed: ${messageOf(e)}`)
+        done => { if (!done.ok) log(`openrig: the start said: ${done.error}`); return done.ok; }, e => { log(`openrig: start failed: ${messageOf(e)}`); return false; }
       ).finally(() => { over = true; });
     };
     const until = now() + START_WAIT_MS;
@@ -433,6 +434,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
   /** The start of a package and data that are `ready`, and its verdict. `resumed`: Ledge died since; OpenRig may have started without it. */
   async function conclude(r: Journal, act: HeldAct, o: { resumed?: boolean; again?: boolean; former?: string[] } = {}): Promise<void> {
     await unmark();
+    delete r.rigsNotBack;
     const { reason, detail } = r;
     // An OpenRig that was stopped, and whose update failed, stays so.
     if (r.then === 'failed' && !r.wasRunning) return finish(r, 'failed', reason, detail);
@@ -444,7 +446,13 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
       stepOf(r, 'start').ms = now() - from;
       await (up ? finish(r, 'done') : finish(r, 'start_failed', 'no_answer'));
     } else await (up ? finish(r, r.then, r.then === 'failed' ? reason : undefined, detail) : finish(r, 'stuck', reason ?? 'no_answer', detail));
-    await ended;
+    if (await ended || r.start.restore !== 'last') return;
+    // The start may have failed before it asked for the rigs (OpenRig took longer than its unit allows): asked once more, now that
+    // it runs. OpenRig itself refuses a rig that is up or on its way.
+    if (up && (await act({ kind: 'daemon.start', ...r.start }).catch((e: unknown) => ({ ok: false, error: messageOf(e) }))).ok) return;
+    log('openrig: the last rigs may not all be back');
+    r.rigsNotBack = true;
+    await note();
   }
 
   // ---- The update ------------------------------------------------------------------------------------------------------

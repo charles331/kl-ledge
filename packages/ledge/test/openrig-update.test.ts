@@ -39,7 +39,7 @@ function machine() {
     /** The package: a version, or `half`. */ disk: FROM as string, previous: null as string | null,
     /** The version whose schema the database has; null: it is not there. */ db: FROM as string | null, saved: null as string | null, /** Counts what OpenRig writes. */ writes: 0,
     living: [] as Proc[],
-    /** The versions that never answer. */ broken: new Set<string>(), /** The process outlives a stop and a SIGTERM. */ sticky: false, /** And a SIGKILL. */ immortal: false, /** `/healthz` says nothing. */ silent: false,
+    /** The versions that never answer. */ broken: new Set<string>(), /** The process outlives a stop and a SIGTERM. */ sticky: false, /** And a SIGKILL. */ immortal: false, /** `/healthz` says nothing. */ silent: false, /** How many start commands fail although OpenRig runs. */ late: 0,
     /** What a call answers instead of having its effect. */ fail: {} as Record<string, unknown>,
     free: MIN_FREE_BYTES * 2, latest: TO as string | null, refused: null as Record<string, unknown> | null, dbPath: DB as string | null, npmAlive: false,
     /** How many `on` are at work: time waits for them, or a slow disk would count as minutes. */ busy: 0,
@@ -90,8 +90,7 @@ function machine() {
   let held = false;
   const act: HeldAct = action => action.kind === 'daemon.stop'
     ? call('stop', () => { if (!m.sticky) m.living = []; return { ok: true, commands: [] }; })
-    // The start exits 1 although OpenRig runs, as when only Studio is late.
-    : call('start', () => { m.calls.push(`${action.restore}/${action.noKernel}`); if (!m.living.length) m.boot(); return { ok: false, commands: [], error: 'Studio is late' }; });
+    : call('start', () => { m.calls.push(`${action.restore}/${action.noKernel}`); if (!m.living.length) m.boot(); return m.late-- > 0 ? { ok: false, commands: [], error: 'Studio is late' } : { ok: true, commands: [] }; });
   const signal = (p: { pid: string }, sig: string) => call(sig, () => { if (!m.immortal && (sig === 'SIGKILL' || !m.sticky)) m.living = m.living.filter(x => x.pid !== p.pid); return true; });
   const exclusive = async <T>(work: (a: HeldAct) => Promise<T>): Promise<T | null> => {
     if (held) return null;
@@ -169,6 +168,35 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect((await go(m.updater())).phase).toBe('done');
       expect(m.calls).not.toContain('stop');
       expect(m.living[0]!.version).toBe(TO);
+    });
+    it('whose start command fails although the version answers: the rigs are asked for once more, then said to be missing, if they were wanted', async () => {
+      const m = running(); m.late = 2;
+      const u = m.updater();
+      expect(await go(u)).toMatchObject({ phase: 'done', rigsNotBack: true });
+      expect(await journal()).toMatchObject({ phase: 'done', rigsNotBack: true });
+      expect(count(m, 'start')).toBe(2);
+      expect(OpenRigUpdateViewSchema.parse(await u.view()).run!.rigsNotBack).toBe(true);
+      await rm(dir, { recursive: true });
+      const once = running(); once.late = 1;
+      expect((await go(once.updater())).rigsNotBack).toBeUndefined();
+      expect(count(once, 'start')).toBe(2);
+      await rm(dir, { recursive: true });
+      const none = running(); none.late = 2;
+      const v = none.updater();
+      await v.start({ to: TO, start: { ...START, restore: 'none' } }); await idle(v);
+      expect((await runOf(v)).phase).toBe('done');
+      expect((await runOf(v)).rigsNotBack).toBeUndefined();
+      expect(count(none, 'start')).toBe(1);
+    });
+    it('the old version started again says it too, and so does a version that answers too late', async () => {
+      const m = running(); m.late = 2; m.fail.install = { ok: false, detail: 'E404' };
+      expect(await go(m.updater())).toMatchObject({ phase: 'failed', reason: 'install_failed', rigsNotBack: true });
+      await rm(dir, { recursive: true });
+      const slow = running(); slow.late = 1; slow.on = name => { if (name === 'start') slow.silent = true; };
+      const u = slow.updater();
+      expect((await go(u)).phase).toBe('start_failed');
+      slow.silent = false;
+      await vi.waitFor(async () => expect(await runOf(u)).toMatchObject({ phase: 'done', rigsNotBack: true }));
     });
     it('tells each step, in a shape the wire accepts', async () => {
       const m = running(), u = m.updater(), told: string[] = [];

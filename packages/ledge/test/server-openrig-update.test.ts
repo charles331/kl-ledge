@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { parseServerMessage, type OpenRigUpdateAsk, type OpenRigUpdateView, type ServerMessage } from '@ledge/protocol';
+import { parseServerMessage, type OpenRigUpdateAsk, type OpenRigUpdateRun, type OpenRigUpdateView, type ServerMessage } from '@ledge/protocol';
 import { startDaemon } from '../src/daemon/index.js';
 import type { InfraService } from '../src/daemon/openrigInfra.js';
 import type { OpenRigBackups } from '../src/daemon/openrigBackups.js';
@@ -42,7 +42,7 @@ const tmux: Tmux = {
   async newSession() {}, async sendText() {}, async sendKeys() {}, async capture() { return ''; }, async hasSession() { return false; }, async listSessions() { return []; },
   async setOption() {}, async killSession() {}, attachArgs: n => ['attach', n]
 };
-const openrig = { async state() { return { installed: false, daemon: { state: 'unknown' }, rigs: [] }; }, peek: () => undefined } as never;
+const openrig = { async state() { return { installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: 'now' }; }, peek: () => undefined } as never;
 const daemon = { version: '0.0.0', install: 'npm', systemd: false } as never;
 
 const close: Array<() => Promise<void>> = [];
@@ -139,6 +139,26 @@ describe('#164 the daemon answers for OpenRig’s update', () => {
     expect(forget).toHaveBeenCalledTimes(1);
   });
 
+  it('every front gets OpenRig\'s state again when a run ends, and once more when OpenRig is free', async () => {
+    let reads = 0, busy = true;
+    const states = { state: async (fresh?: boolean) => { if (fresh) reads++; return { installed: true, version: `read ${reads}`, daemon: { state: 'running' }, kernel: { state: 'ready' }, rigs: [], at: 'now' }; }, peek: () => undefined } as never;
+    const { asker, other, tell } = await serve(fakeUpdater({ running: () => busy }), { openrig: states });
+    const at = (phase: OpenRigUpdateRun['phase']): OpenRigUpdateView => ({ ...VIEW, run: { from: '0.8.1', to: '0.8.3', startedAt: 1, phase, steps: [] } });
+    const got = (f: typeof asker) => f.got.flatMap(m => (m.type === 'openrig.state' ? [m.state?.version] : []));
+    tell(at('running')); tell(at('running'));
+    await until(() => told(other.got).length === 2);
+    expect(got(other)).toEqual([]);
+    tell(at('done'));
+    await until(() => got(asker).length === 1 && got(other).length === 1);
+    tell(at('done'));
+    busy = false; tell(at('done'));
+    await until(() => got(asker).length === 2 && got(other).length === 2);
+    tell(at('done'));
+    await until(() => told(other.got).length === 6);
+    await new Promise(r => setTimeout(r, 50));
+    expect(got(other)).toEqual(['read 1', 'read 2']);
+  });
+
   it('recovers once at start without being waited for, and closes with the server', async () => {
     const f = fakeUpdater();
     const recover = vi.fn(() => new Promise<void>(() => undefined));
@@ -189,7 +209,7 @@ describe('#164 one update at a time', () => {
     const pkg = { locate: async () => ({ refused: 'not_installed' }), latest: async () => null } as unknown as OpenRigPackage;
     let busy = true;
     const updates: OpenRigUpdatesFor = o => createOpenRigUpdates(o, { package: pkg, openrigHome: join(home, '.openrig'), dir: join(home, 'openrig'), unitPath: join(home, 'unit'), daemons: async () => [], health: async () => [] });
-    const { asker } = await serve(undefined, { openrigUpdates: updates, openrig: { state: async () => ({ installed: false, daemon: { state: 'unknown' }, rigs: [] }), peek: () => undefined, exclusive } as never, updater: { running: () => busy } as never });
+    const { asker } = await serve(undefined, { openrigUpdates: updates, openrig: { state: async () => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: 'now' }), peek: () => undefined, exclusive } as never, updater: { running: () => busy } as never });
     expect(await asker.ask({ kind: 'start', to: '0.8.3', restore: 'last' })).toMatchObject({ result: 'busy' });
     expect(exclusive).not.toHaveBeenCalled();
     busy = false;

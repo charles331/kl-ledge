@@ -391,7 +391,11 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       running: async () => { const r = await run(['status', '--json'], STATUS_MS); return obj(obj(parse(r.stdout)).daemon).state === 'running'; }
     }));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;
-  let reading: Promise<OpenRigState> | undefined, acting = false;
+  let reading: Promise<OpenRigState> | undefined, next: Promise<OpenRigState> | undefined, acting = false;
+  /** OpenRig may be replaced by another version meanwhile (`exclusive`): the version is then asked at every read. */
+  let held = false;
+  /** Counts what makes the reads begun before it stale (`forget`). */
+  let changes = 0, readingAt = 0;
   /** The state last read, kept when an action makes `last` stale (the next read replaces it). */
   let seen: OpenRigState | undefined;
   /** A rig's permissions already read: any action may change them, so each one forgets all. */
@@ -423,7 +427,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const status = await run(['status', '--json'], STATUS_MS);
     if (status.code === null) { version = undefined; return absent(); }
     // Read again now and then: an OpenRig upgraded under a running Ledge shows its new version and features.
-    if (!version || now() - versionAt > VERSION_TTL_MS) { const v = await run(['--version'], STATUS_MS); version = v.code === 0 ? v.stdout.trim().split(/\s+/)[0] || undefined : undefined; versionAt = now(); }
+    if (held || !version || now() - versionAt > VERSION_TTL_MS) { const v = await run(['--version'], STATUS_MS); version = v.code === 0 ? v.stdout.trim().split(/\s+/)[0] || undefined : undefined; versionAt = now(); }
     const parsed = parse(status.stdout);
     if (parsed === undefined) log(`openrig: rig status printed no JSON (${failure(status)})`);
     const daemon = obj(obj(parsed).daemon);
@@ -452,24 +456,31 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     return path && files.exists(path) ? path : undefined;
   }
 
+  /** `fresh`: from a read begun after this call. The one under way may have asked before what the caller knows happened. */
   function state(fresh = false): Promise<OpenRigState> {
     if (!fresh && last && now() - last.at < STATE_TTL_MS) return Promise.resolve(last.state);
-    if (reading) return reading;
-    reading = read().then(s => { last = { at: now(), state: s }; seen = s; return s; }).finally(() => { reading = undefined; });
-    return reading;
+    if (!reading) return beginRead();
+    if (!fresh && readingAt === changes) return reading;
+    return next ??= reading.then(() => undefined, () => undefined).then(() => { next = undefined; return reading ?? beginRead(); });
+  }
+  function beginRead(): Promise<OpenRigState> {
+    const at = readingAt = changes;
+    // What changed during a read makes it old at once: its state is given to who asked, not kept.
+    return reading = read().then(s => { if (at === changes) last = { at: now(), state: s }; else version = undefined; seen = s; return s; }).finally(() => { reading = undefined; });
   }
 
   async function exclusive<T>(work: (act: HeldAct) => Promise<T>): Promise<T | null> {
     if (acting) return null;
-    acting = true;
+    acting = held = true;
     try { return await work(action => act(action, {}, true)); } finally {
-      acting = false;
+      acting = held = false;
+      version = undefined;
       forget();
     }
   }
 
-  /** `held`: called from `exclusive`, whose lock it neither takes nor frees. */
-  async function act(action: OpenRigAction, opts: { noPaths?: boolean } = {}, held = false): Promise<ActResult> {
+  /** `inside`: called from `exclusive`, whose lock it neither takes nor frees. */
+  async function act(action: OpenRigAction, opts: { noPaths?: boolean } = {}, inside = false): Promise<ActResult> {
     if (action.kind === 'coordinator.enable' || action.kind === 'coordinator.disable') return switchCoordinator(action, opts);
     let specPolicies: Record<string, string> | undefined;
     if (action.kind === 'rig.policy' && action.policy === 'spec') {
@@ -497,7 +508,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       plan = [...plan.map(a => (a[0] === 'daemon' && a[1] === 'start' && !a.includes('--no-kernel') ? [...a, '--no-kernel'] : a)), ['up', COORDINATOR_RIG, '--existing', '--yes', '--json']];
     }
     const commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
-    if (acting && !held) return { ok: false, commands, error: 'busy' };
+    if (acting && !inside) return { ok: false, commands, error: 'busy' };
     acting = true;
     try {
       let output = '';
@@ -517,7 +528,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       log(`openrig: ${plan.map(showCommand).join(' && ')}`);
       return { ok: true, commands, ...(output ? { output } : {}) };
     } finally {
-      if (!held) acting = false;
+      if (!inside) acting = false;
       forget();
     }
   }
@@ -530,12 +541,16 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (args[0] === 'daemon' && args[1] === 'start') return daemon.start(args.slice(2));
     if (args[0] === 'daemon' && args[1] === 'stop') return daemon.stop();
     if (args[0] === 'start' && !deps.daemon && deps.run) return run(args, timeoutMs);
-    if (args[0] === 'start') { const up = await daemon.start([]); if (up.code !== 0) return up; }
+    if (args[0] === 'start') {
+      const up = await daemon.start([]);
+      // `rig daemon start` exits 1 when only Studio is late: the rigs come back all the same if OpenRig runs.
+      if (up.code !== 0 && obj(obj(parse((await run(['status', '--json'], STATUS_MS)).stdout)).daemon).state !== 'running') return up;
+    }
     return run(args, timeoutMs);
   }
 
   /** What an action may have changed is read again. */
-  function forget(): void { last = undefined; perms.clear(); graphs.clear(); config.clear(); }
+  function forget(): void { changes++; last = undefined; perms.clear(); graphs.clear(); config.clear(); }
 
   /**
    * The switch to the coordinator (`enable`) or back to the kernel (`disable`), then, for `enable`, a round trip: a test row sent to the

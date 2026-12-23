@@ -307,7 +307,8 @@ linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
     const daemon = { start: async () => ({ code: 1, stdout: '', stderr: 'Job for openrig-daemon.service failed' }), stop: async () => ({ code: 0, stdout: '', stderr: '' }) };
     const r = await createOpenRig({ run, daemon, daemonRecord: async () => undefined }).act({ kind: 'daemon.start', restore: 'last' });
     expect(r).toMatchObject({ ok: false, error: 'Job for openrig-daemon.service failed' });
-    expect(calls).toEqual([]);
+    // OpenRig is asked whether it runs all the same; it does not.
+    expect(calls).toEqual(['status --json']);
   });
 });
 

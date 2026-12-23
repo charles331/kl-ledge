@@ -35,6 +35,7 @@ export const OpenRigUpdateRunSchema = z.object({
   kept: z.object({ backup: z.string().optional(), aside: z.string().optional() }).optional().catch(undefined),
   /** The data went back to those of the backup, after a failed update too. `aside`: the entry of `backups` that keeps what was there instead. */
   dataReturned: z.object({ aside: z.string().optional() }).optional().catch(undefined),
+  /** The last rigs were to come back and the command that does it failed, twice where OpenRig answers: some may be missing. */ rigsNotBack: z.literal(true).optional().catch(undefined),
   /** The end of what npm printed, without the proxy's address. */ output: z.string().optional()
 });
 export type OpenRigUpdateRun = z.infer<typeof OpenRigUpdateRunSchema>;
