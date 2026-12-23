@@ -30,6 +30,13 @@ describe('gapsOf: the model', () => {
     expect(gapsOf(spec, rig([seat('dev.back', 'default')]), null)).toEqual([]);
     expect(gapsOf(spec, rig([seat('dev.back', 'sonnet')]), null)).toMatchObject([{ kind: 'model', running: 'sonnet' }]);
   });
+  it('two harnesses known to differ have no model to compare: neither one’s model can be given to the other', () => {
+    const codex = detail([member('back', { runtime: 'codex', model: 'gpt-5.5-codex' })]);
+    expect(gapsOf(codex, rig([seat('dev.back', 'claude-sonnet-5-5')]), null)).toEqual([]);
+    expect(gapsOf(detail([member('back', { runtime: 'codex', model: 'claude-sonnet-5-5' })]), rig([seat('dev.back', 'claude-sonnet-5-5')]), null, live('dev.back', { model: 'claude-opus-5-5' }))).toEqual([]);
+    // A spec that names none is read `unknown`.
+    expect(gapsOf(detail([member('back', { runtime: 'unknown', model: 'claude-opus-5-5' })]), rig([seat('dev.back', 'claude-sonnet-5-5')]), null)).toHaveLength(1);
+  });
   it('already set, the agent still on the former one: pending', () => {
     expect(gapsOf(spec, rig([seat('dev.back', 'claude-opus-5-5')]), null, live('dev.back', { model: 'claude-sonnet-5-5' })))
       .toEqual([{ kind: 'model', member: 'dev.back', seat: 'dev.back', spec: 'claude-opus-5-5', running: 'claude-sonnet-5-5', pending: true }]);

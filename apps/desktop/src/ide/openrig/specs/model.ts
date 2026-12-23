@@ -195,6 +195,9 @@ export function seatsOf(detail: SpecDetail, rig: Rig): { seats: ReadonlyMap<stri
   return { seats, extra: [...free.keys()] };
 }
 
+/** Whether two harnesses are known to differ; a spec or a seat that names none is read `unknown`. */
+const otherRuntime = (a: string, b: string): boolean => a !== b && [a, b].every(r => r !== '' && r !== 'unknown');
+
 /** How a spec and its running team differ; none without a team that runs. Seats are compared by role and count: a second developer
  *  is one seat too many, whatever it runs. What the person chose when they launched it is not compared, for the whole team. */
 export function gapsOf(detail: SpecDetail, rig: Rig | null, perms: readonly RigSeatPermission[] | null, live: Live = new Map()): Gap[] {
@@ -205,7 +208,8 @@ export function gapsOf(detail: SpecDetail, rig: Rig | null, perms: readonly RigS
     const id = `${pod.id}.${m.id}`, seat = seats.get(id);
     if (!seat) { if (whole && compared('seats')) gaps.push({ kind: 'missing', member: id }); continue; }
     const at = { member: id, seat: seat.logicalId }, now = live.get(seat.session);
-    if (m.model && seat.model && compared('model')) {
+    // The model of one harness is not one the other can be given.
+    if (m.model && seat.model && compared('model') && !otherRuntime(m.runtime, seat.runtime)) {
       if (differ(m.model, seat.model)) gaps.push({ kind: 'model', ...at, spec: m.model, running: seat.model });
       else if (now?.model && differ(bare(m.model), bare(now.model))) gaps.push({ kind: 'model', ...at, spec: m.model, running: now.model, pending: true });
     }
