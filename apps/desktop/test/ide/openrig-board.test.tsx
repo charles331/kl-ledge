@@ -406,6 +406,65 @@ describe('a task without a mission (#217)', () => {
     m.f.board([row]);
     expect(screen.queryByRole('complementary')).toBeNull();
   });
+  describe('the task joins a mission whose card another task decides, while the person writes in its panel', () => {
+    const LONE = { ...LOOSE, row: 't1' }, THEIRS = { ...WORKING, row: 'other' };
+    const field = () => within(screen.getByRole('complementary')).getByRole('textbox', { name: 'Écrire à l’agent' });
+    const writing = async () => {
+      const m = mount(); m.f.board([LONE]);
+      await userEvent.click(hitOf('Relire le format'));
+      await userEvent.type(field(), 'Pense aux dates');
+      return m;
+    };
+
+    it('the machine says which card shows it: the same panel goes on there, words and focus kept', async () => {
+      const m = await writing();
+      m.f.board([THEIRS]);
+      expect(field()).toHaveValue('Pense aux dates');
+      expect(m.f.last('openrig.archive')).toMatchObject({ showing: 't1' });
+      m.f.archived({ cards: [], total: 0, shows: 'l2' });
+      expect(screen.getByRole('complementary')).toHaveAccessibleName('Carte : Bloc de code qui dépasse');
+      expect(field()).toHaveValue('Pense aux dates');
+      expect(field()).toHaveFocus();
+      expect(m.f.last('openrig.card')!.id).toBe('l2');
+      expect(screen.getByRole('button', { name: 'Archives' })).toHaveAttribute('aria-pressed', 'false');
+    });
+    it('its card comes with the next board only', async () => {
+      const m = await writing();
+      m.f.board([OTHER]);
+      m.f.archived({ cards: [], total: 0, shows: 'l2' });
+      expect(field()).toHaveValue('Pense aux dates');
+      m.f.board([OTHER, THEIRS]);
+      expect(screen.getByRole('complementary')).toHaveAccessibleName('Carte : Bloc de code qui dépasse');
+      expect(field()).toHaveValue('Pense aux dates');
+    });
+    it('the person\'s own « Rattacher » keeps the words too', async () => {
+      const m = mount(); m.f.board([LONE, THEIRS]);
+      await userEvent.click(hitOf('Relire le format'));
+      await userEvent.type(field(), 'Pense aux dates');
+      await userEvent.click(badge());
+      await userEvent.selectOptions(select(), 'hold-lot-1');
+      await userEvent.click(submit());
+      await answered(m, { ok: true, mission: 'hold-lot-1' });
+      m.f.board([THEIRS]);
+      expect(screen.getByRole('complementary')).toHaveAccessibleName('Carte : Bloc de code qui dépasse');
+      expect(field()).toHaveValue('Pense aux dates');
+    });
+    it('on no card any more (it ended), or closed by the person: the panel closes, says nothing, and no later board opens one', async () => {
+      for (const how of ['ended', 'closed', 'never'] as const) {
+        const m = await writing();
+        m.f.board([OTHER]);
+        if (how === 'closed') await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Fermer' }));
+        else m.f.archived({ cards: [card('t1', { column: 'delivered', kind: 'delivered' })], total: 1, ...(how === 'never' ? { shows: 'l2' } : {}) });
+        if (how === 'never') { m.f.board([OTHER]); m.f.board([OTHER]); }
+        expect(screen.queryByRole('complementary'), how).toBeNull();
+        m.f.board([OTHER, LONE, THEIRS]);
+        expect(screen.queryByRole('complementary'), how).toBeNull();
+        expect(region(), how).not.toHaveTextContent('ligne introuvable');
+        expect(screen.getByRole('grid')).toBeInTheDocument();
+        m.r.unmount();
+      }
+    });
+  });
   it('one form at a time: another badge takes it over', async () => {
     const m = mount(); m.f.board([OTHER, LOOSE]);
     await userEvent.click(badge());

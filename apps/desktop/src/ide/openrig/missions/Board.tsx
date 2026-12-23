@@ -47,7 +47,8 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [archiving, setArchiving] = useState(false);
   // The card the navigation names, until it is found: on the board once read, else in the archive (`archive`: it was asked,
   // and which card shows its task). `boards` counts the boards read since the machine said that it has the card, `at` being the last one.
-  const [named, setNamed] = useState<{ id: string; row?: string; archive?: true; boards?: number; at?: OpenRigBoardState['read'] } | null>(null);
+  // `kept`: not a click, but the card of the open panel, which the board shows no more: the panel goes on to the card that shows its task.
+  const [named, setNamed] = useState<{ id: string; row?: string; archive?: true; kept?: true; boards?: number; at?: OpenRigBoardState['read'] } | null>(null);
   const archive = useOpenRigArchive(client, machine, archiving || named?.archive === true, named?.archive ? named.row ?? named.id : undefined);
   // The delay just chosen, shown until the daemon answers; its pushed board then carries it.
   const [choosing, setChoosing] = useState<number | null>(null);
@@ -74,31 +75,42 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const { reload } = archive;
   // The card named is opened once. One found nowhere is said in the strip, once the last page of the archive was read: its work may have
   // left the queue since it was named.
-  const notFound = () => { setSaid({ machine, text: errorText('not_found'), refused: true }); setNamed(null); };
+  const notFound = () => { if (named?.kept) setOpen(null); else setSaid({ machine, text: errorText('not_found'), refused: true }); setNamed(null); };
+  // The card of the open panel as it was last shown, and the panel's own key: it stays the same panel, what the person was writing in it
+  // included, while its task goes on under another card.
+  const panel = useRef<{ open: string; card: BoardCard; onBoard: boolean; key: string } | null>(null);
+  /** Goes on from a card to another in the same panel, when it is still the one open. */
+  const goOn = (from: string, to: BoardCard) => {
+    if (panel.current?.open === from) panel.current = { ...panel.current, card: to };
+    setOpen(id => (id === from ? to.id : id));
+  };
   const searched = archive.error !== undefined || archive.total !== undefined;
   useEffect(() => {
     if (!named || !read) return;
     const { shows, error } = archive, ids = [...(named.archive && shows ? [shows] : []), named.id, ...(named.row !== undefined ? [named.row] : [])];
     const on = ids.flatMap(id => read.cards.find(c => c.id === id) ?? [])[0] ?? read.cards.find(c => ids.some(id => c.row === id || c.asks.includes(id)));
-    if (on) setOpen(on.id);
+    if (on) { if (named.kept) goOn(named.id, on); else setOpen(on.id); }
     else if (!named.archive) { reload(); setNamed({ ...named, archive: true }); return; }
     else if (!searched) return;
+    // What the open panel followed ended, or is on no card: the panel closes, as its card did.
+    else if (named.kept && (error || !shows)) setOpen(null);
     else {
       const past = archive.cards.find(c => ids.includes(c.id));
-      if (past) { setArchiving(true); setOpen(past.id); }
-      else if (!error && (archive.loading || archive.hasMore)) { archive.more(); return; }
+      if (past && !named.kept) { setArchiving(true); setOpen(past.id); }
+      else if (!named.kept && !error && (archive.loading || archive.hasMore)) { archive.more(); return; }
       // The machine has its card, which the next board pushed here brings, or the one after: later, nobody expects a panel any more.
       else if (!error && shows && (named.at === read || (named.boards ?? 0) < 2)) {
         if (named.at !== read) setNamed({ ...named, boards: (named.boards ?? 0) + 1, at: read });
         return;
       }
       // A daemon with no archive has nowhere else to look.
+      else if (named.kept) setOpen(null);
       else setSaid({ machine, text: errorText(error && error !== 'outdated' ? error : 'not_found'), refused: true });
     }
     setNamed(null);
   }, [named, read, searched, archive.cards.length, archive.loading, archive.hasMore, archive.error]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The machine pushes a board only when it changed: that wait also ends by itself.
-  const awaiting = named?.boards !== undefined;
+  // The machine pushes a board only when it changed: that wait also ends by itself, and so does an open panel's, answered or not.
+  const awaiting = named?.boards !== undefined || named?.kept === true;
   useEffect(() => {
     if (!awaiting) return;
     const id = setTimeout(notFound, NAMED_MS);
@@ -122,6 +134,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const closeCard = () => {
     const from = [...root.current?.querySelectorAll<HTMLElement>('[data-card]') ?? []].find(e => e.dataset.card === open);
     setOpen(null);
+    setNamed(n => (n?.kept ? null : n));
     (from?.querySelector<HTMLElement>('.kc-hit') ?? from)?.focus();
   };
   useEffect(() => { if (entered) root.current?.querySelector<HTMLElement>('.orb-drawer .orb-x')?.focus({ preventScroll: true }); }, [entered]);
@@ -147,17 +160,23 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     if (!follow) return;
     const now = read?.cards ?? [], to = now.find(c => !c.loose && c.mission === follow.mission);
     if (follow.machine === machine && now.some(c => c.id === follow.from && c.loose)) return;
-    if (to && follow.machine === machine) setOpen(id => (id === follow.from ? to.id : id));
+    if (to && follow.machine === machine) goOn(follow.from, to);
     setFollow(null);
   }, [read, follow, machine]);
-  // A task filed by an agent goes on under another card's id: the panel follows its row, and stays the same panel (`key`), what the person
-  // was writing in it included.
-  const panel = useRef<{ open: string; id: string; row?: string | undefined; key: string } | null>(null);
-  const was = open !== null && (panel.current?.open === open || panel.current?.id === open) ? panel.current : null;
-  const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) ?? (was?.row !== undefined ? all.find(c => c.row === was.row) : undefined) : undefined;
-  panel.current = open && shown ? { open, id: shown.id, row: shown.row, key: was?.key ?? shown.id } : null;
+  // A task filed by an agent goes on under another card: the one decided by the same row, else the one the machine names (`kept`), the
+  // panel showing the card it had meanwhile.
+  const was = open !== null && (panel.current?.open === open || panel.current?.card.id === open) ? panel.current : null;
+  const onBoard = open ? all.find(c => c.id === open) ?? (was?.onBoard && was.card.row !== undefined ? all.find(c => c.row === was.card.row) : undefined) : undefined;
+  const known = onBoard ?? (open ? archive.cards.find(c => c.id === open) : undefined);
+  const lost = open !== null && !onBoard && was?.onBoard === true && was.card.row !== undefined;
+  const shown = lost ? was.card : known;
+  panel.current = open && shown ? { open, card: shown, onBoard: lost || onBoard !== undefined, key: was?.key ?? shown.id } : null;
   const shownId = shown?.id;
   useEffect(() => { if (shownId !== undefined && shownId !== open) setOpen(id => (id === open ? shownId : id)); }, [shownId, open]);
+  const lostRow = lost ? was.card.row : undefined;
+  useEffect(() => {
+    if (lostRow !== undefined && open !== null && follow?.from !== open) setNamed({ id: open, row: lostRow, kept: true });
+  }, [lostRow, open, follow]);
   const hasPanel = shown !== undefined;
   const close = useRef(closeCard);
   close.current = closeCard;
