@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
@@ -83,6 +84,16 @@ export const redactNetwork = (text: string, env: NodeJS.ProcessEnv): string =>
 
 /** npm's bin is `#!/usr/bin/env node`: the service PATH has no nvm, so put the daemon's own node first. */
 export const npmEnv = (execPath: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, PATH: `${dirname(execPath)}:${env.PATH ?? ''}` });
+
+/** `--no-block`: this systemctl runs inside the cgroup being stopped; the job must not depend on it staying alive. */
+export const restartCommand = { file: 'systemctl', args: ['--user', 'restart', '--no-block', SERVICE] };
+/**
+ * Asks for the restart and returns its exit code. systemd stops the service by a SIGTERM to its whole cgroup, this
+ * systemctl included, often before it has exited: ended by that signal, the restart is under way, not refused.
+ */
+export const requestRestart = (cmd: { file: string; args: string[] } = restartCommand): Promise<number> => new Promise(resolve => {
+  execFile(cmd.file, cmd.args, err => resolve(!err || err.signal === 'SIGTERM' ? 0 : typeof err.code === 'number' ? err.code : 1));
+});
 
 export interface UpdaterDeps {
   info: () => DaemonInfo;
@@ -304,8 +315,7 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
       const stdout = redactNetwork(r.stdout, { ...process.env, ...e });
       return r.code === 124 ? { code: 124, stdout, output: `${output}\nledge --version timed out after 30 seconds` } : { code: r.code, stdout, output };
     },
-    // --no-block: this systemctl runs inside the cgroup being stopped; the job must not depend on it staying alive.
-    restart: async () => (await runFile('systemctl', ['--user', 'restart', '--no-block', SERVICE])).code,
+    restart: () => requestRestart(),
     save: opts.save
   };
 }

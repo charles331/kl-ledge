@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
-import { checkCommand, createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, shellWord, type UpdaterDeps } from '../src/update/run-update.js';
+import { checkCommand, createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, requestRestart, restartCommand, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, shellWord, type UpdaterDeps } from '../src/update/run-update.js';
 import { linuxOnly } from './platform.js';
 
 const NPM_INFO: DaemonInfo = { version: '0.2.2', install: 'npm', systemd: true };
@@ -481,6 +481,22 @@ describe('createDaemonUpdater', () => {
     expect(asker.sent).toEqual([{ type: 'update.failed', version: '0.3.0', reason: 'busy' }]);
     expect(all.sent).not.toContainEqual(expect.objectContaining({ reason: 'busy' }));
     release(); await first;
+  });
+});
+
+describe('requestRestart', () => {
+  const sh = (script: string) => ({ file: '/bin/sh', args: ['-c', script] });
+  it('queues the job without waiting for it', () => {
+    expect(restartCommand).toEqual({ file: 'systemctl', args: ['--user', 'restart', '--no-block', 'ledge-daemon.service'] });
+  });
+  linuxOnly('linux-flow')('a systemctl ended by the SIGTERM systemd sends the whole service is a restart under way, not a refusal', async () => {
+    expect(await requestRestart(sh('kill -TERM $$'))).toBe(0);
+  });
+  linuxOnly('linux-flow')('keeps a refusal: its exit code, another signal, a systemctl that cannot be run', async () => {
+    expect(await requestRestart(sh('exit 0'))).toBe(0);
+    expect(await requestRestart(sh('exit 5'))).toBe(5);
+    expect(await requestRestart(sh('kill -KILL $$'))).toBe(1);
+    expect(await requestRestart({ file: '/nonexistent/systemctl', args: [] })).toBe(1);
   });
 });
 
