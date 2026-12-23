@@ -37,7 +37,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   const off = act === 'off', plain = seat.runtime === 'terminal';
   const [writing, setWriting] = useState(false);
   const [adopted, setAdopted] = useState<boolean>();
-  const [wake, setWake] = useState<{ task?: string; busy: boolean; ok?: boolean; text?: string }>({ busy: false });
+  /** The wake asked from this panel, its outcome until the map says what came of it. */
+  const [wake, setWake] = useState<{ task?: MapTask; busy: boolean; ok?: boolean; text?: string }>({ busy: false });
 
   // What the map does not say, asked once for this panel. No answer leaves the gestures offered: OpenRig then refuses them itself.
   const { client, machine } = p, asks = p.live && !off && !plain && !co;
@@ -52,9 +53,9 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   const topo: TopoSeat = { id: seat.id, seat: seat.seat, name, runtime: seat.runtime, model: saved ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
   const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: () => { restarts.forget(seat.id); p.reload(); }, onTerminal: () => onTerminal(seat.seat) });
   const doWake = async (task: MapTask) => {
-    setWake({ task: task.id, busy: true });
+    setWake({ task, busy: true });
     const r = await sendUnblock(client, machine, { qitemId: task.id, gesture: 'wake', seat: seat.seat });
-    setWake({ task: task.id, busy: false, ok: r.ok, text: r.ok ? c.woken : r.error === 'row_moved' ? c.rowMoved : page.missions.failed(errorText(r.error)) });
+    setWake({ task, busy: false, ok: r.ok, text: r.ok ? c.woken : r.error === 'row_moved' ? c.rowMoved : page.missions.failed(errorText(r.error)) });
     p.reload();
   };
 
@@ -77,7 +78,9 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
           : <button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'openrig', machine, section: 'missions', ...(card ? { card } : {}) })}>{c.openMine}</button>);
     }
     if (act === 'parked') {
-      const task = seat.tasks.find(x => x.kind === 'stalled')!, came = wake.task === task.id ? wake : null;
+      const task = seat.tasks.find(x => x.kind === 'stalled')!, last = wake.task?.id === task.id ? wake : null;
+      // A Ledge that says what was sent (`sent`) makes the next map the word on it: a task still let go there can be woken again.
+      const came = last?.ok && p.shown?.daemon?.openrigTasks === true && last.task !== task ? null : last;
       // An older daemon would take a card's id for the card's last row, and wake someone else.
       const old = p.shown?.daemon?.openrigSeats !== true;
       return box('parked', c.letGo(span(task.since)), c.letGoText, <>
@@ -99,8 +102,9 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       const last = newestCommand(work.commands), since = work.commands.at(-1)?.since;
       return box('bg', last ? c.inBackground : c.subagents, last && since && <><code>{last.label}</code>{c.since(span(Date.parse(since)))}</>);
     }
-    // Woken: its task is no longer let go, and it has not started again yet.
-    if (act === 'idle' && wake.ok && seat.tasks.some(x => x.id === wake.task)) return <p className="topo-mut" role="status">{wake.text}</p>;
+    // Woken, or answered: it has not started again yet.
+    const sent = act === 'idle' ? seat.tasks.flatMap(x => x.sent ?? []).sort((a, b) => b.at.localeCompare(a.at))[0] : undefined;
+    if (sent) return <p className="topo-mut" role="status">{page.missions.sentLabels[sent.what]}.</p>;
     return null;
   };
 

@@ -402,19 +402,62 @@ describe('after its review', () => {
     expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
   });
 
-  it('a wake that was sent stays said while the agent has not resumed, though its task is no longer let go; let go again, it can be woken again', async () => {
-    const { f } = await mount({ sessions: [] });
-    await click(/^back, Lâché/); await click('Réveiller');
-    await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
-    // The machine reads the task again: it waits for its agent, who is at rest.
-    const waiting = map({ tasks: tasks().map(x => { const { kind, ...rest } = x; return x.id === 'x-proto' ? rest : { ...rest, ...(kind ? { kind } : {}) }; }) });
-    await f.map({ map: waiting });
-    expect(within(panel()).getByRole('status').textContent).toBe('Réveil envoyé.');
-    expect(within(panel()).queryByText(/^Lâché/)).toBeNull();
-    await act(async () => { vi.advanceTimersByTime(60_000); });
-    await f.map({ map: map() });
-    expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
-    expect(within(panel()).queryByText('Réveil envoyé.')).toBeNull();
+  describe('a wake, as the machine says it on the task', () => {
+    const TELLS = [machine({ daemon: { openrigBoard: true, openrigMap: true, openrigSeats: true, openrigTasks: true } })];
+    const woken = (id: string, o: Partial<MapTask> = {}) => ({ id, sent: { at: new Date(ago(1)).toISOString(), seat: BACK, what: 'woken' as const }, ...o });
+    /** The map once `x-proto` was woken: no longer let go. */
+    const waiting = () => map({ tasks: tasks().map(x => { const { kind: _, ...rest } = x; return x.id === 'x-proto' ? { ...rest, ...woken('x-proto') } : x; }) });
+    const status = () => within(panel()).queryByRole('status')?.textContent;
+
+    it('is said while the agent has not resumed, wherever it was sent from and in a panel opened since; let go again, the agent can be woken again', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS, map: waiting() });
+      await click(/^back, Disponible/);
+      expect(status()).toBe('Réveil envoyé.');
+      expect(within(panel()).queryByRole('button', { name: 'Réveiller' })).toBeNull();
+      expect(within(panel()).getByRole('button', { name: /^Câbler le protocole/ }).textContent).toContain('Réveil envoyé');
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: map() });
+      expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
+      expect(within(panel()).queryByText(/Réveil envoyé/)).toBeNull();
+    });
+
+    it('sent here, it is over once the agent resumed, though it rests again with its task open', async () => {
+      const { f } = await mount({ sessions: [], machines: TELLS });
+      await click(/^back, Lâché/); await click('Réveiller');
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      expect(status()).toBe('Réveil envoyé.');
+      await f.map({ map: waiting() });
+      expect(status()).toBe('Réveil envoyé.');
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: map({ tasks: tasks().map(x => { const { kind: _, ...rest } = x; return x.id === 'x-proto' ? rest : x; }) }) });
+      expect(screen.getByRole('button', { name: /^back, Disponible/ })).toBeTruthy();
+      expect(within(panel()).queryByText(/Réveil envoyé/)).toBeNull();
+    });
+
+    it('of two tasks let go: the one that was woken says it, the other can be; let go again, the first can be too', async () => {
+      const two = (first: Partial<MapTask>) => map({ tasks: [task('Première', LEAD, BACK, { id: 'x-1', ...first }), task('Seconde', LEAD, BACK, { id: 'x-2', kind: 'stalled', since: ago(20) })] });
+      const { f } = await mount({ sessions: [], machines: TELLS, map: two({ kind: 'stalled' }) });
+      await click(/^back, Lâché/); await click('Réveiller');
+      expect(f.last('openrig.unblock')).toMatchObject({ qitemId: 'x-1' });
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      await f.map({ map: two(woken('x-1')) });
+      expect(within(panel()).getByRole('button', { name: /^Réveiller$/ })).toBeTruthy();
+      expect(within(panel()).getByRole('button', { name: /^Réveiller$/ }).closest('.topo-box')!.textContent).not.toContain('Réveil envoyé');
+      expect([...panel().querySelectorAll('.topo-its .topo-it')].map(e => e.textContent!.includes('Réveil envoyé'))).toEqual([true, false]);
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await f.map({ map: two({ kind: 'stalled' }) });
+      await click('Réveiller');
+      expect(f.last('openrig.unblock')).toMatchObject({ qitemId: 'x-1' });
+    });
+
+    it('an older Ledge does not say it: the panel keeps what it was answered while the task stays let go', async () => {
+      const { f } = await mount({ sessions: [] });
+      await click(/^back, Lâché/); await click('Réveiller');
+      await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+      await f.map({ map: map() });
+      expect(status()).toBe('Réveil envoyé.');
+      expect(within(panel()).queryByRole('button', { name: 'Réveiller' })).toBeNull();
+    });
   });
 
   it('a Ledge that would wake another row is not asked', async () => {
