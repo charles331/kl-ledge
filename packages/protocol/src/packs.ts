@@ -26,6 +26,10 @@ export const PackColorsSchema = z.object({ base: HexSchema, coral: HexSchema });
 export const PackMascotSchema = z.object({ rest: PackFileSchema, working: PackFileSchema.optional(), backdrop: PackFileSchema.optional() });
 const mascot = PackMascotSchema.optional();
 const file = PackFileSchema.optional();
+export const PACK_PROPS_MAX = 8;
+/** The Atelier's scenery. `floor`: the ground under every table; `zone`: a project's place, `table`: its table (both stretch with the
+ *  agents, their corners kept); `props`: what stands in the plants' place. `walls` and `chairs`: false takes them away. */
+export const PackAtelierSchema = z.object({ floor: file, zone: file, table: file, props: z.array(PackFileSchema).max(PACK_PROPS_MAX).optional(), walls: z.boolean().optional(), chairs: z.boolean().optional() });
 
 /** `pack.json`. Everything but the name is optional: what is missing keeps Ledge's own look. Keys this version does not know are dropped. */
 export const PackManifestSchema = z.object({
@@ -33,13 +37,15 @@ export const PackManifestSchema = z.object({
   name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}\p{Cf}]*$/u),
   /** A theme without colours keeps Ledge's. */ palette: z.object({ dark: PackColorsSchema.optional(), light: PackColorsSchema.optional() }).optional(),
   mascots: z.object({ claude: mascot, codex: mascot, cursor: mascot, omp: mascot, agy: mascot }).optional(),
-  surfaces: z.object({ frame: file, explorer: file, atelier: file, thread: file, terminal: file }).optional()
+  surfaces: z.object({ frame: file, explorer: file, thread: file, terminal: file }).optional(),
+  atelier: PackAtelierSchema.optional()
 });
 export type PackManifest = z.infer<typeof PackManifestSchema>;
 
 /** The images a manifest names, each once. */
 export function packFiles(m: PackManifest): string[] {
-  const names = [...Object.values(m.mascots ?? {}).flatMap(x => (x ? [x.rest, x.working, x.backdrop] : [])), ...Object.values(m.surfaces ?? {})];
+  const names = [...Object.values(m.mascots ?? {}).flatMap(x => (x ? [x.rest, x.working, x.backdrop] : [])), ...Object.values(m.surfaces ?? {}),
+    m.atelier?.floor, m.atelier?.zone, m.atelier?.table, ...(m.atelier?.props ?? [])];
   return [...new Set(names.filter((n): n is string => n !== undefined))];
 }
 
