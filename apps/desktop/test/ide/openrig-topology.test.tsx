@@ -400,6 +400,21 @@ describe('after its review', () => {
     expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
   });
 
+  it('a wake that was sent stays said while the agent has not resumed, though its task is no longer let go; let go again, it can be woken again', async () => {
+    const { f } = await mount({ sessions: [] });
+    await click(/^back, Lâché/); await click('Réveiller');
+    await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+    // The machine reads the task again: it waits for its agent, who is at rest.
+    const waiting = map({ tasks: tasks().map(x => { const { kind, ...rest } = x; return x.id === 'x-proto' ? rest : { ...rest, ...(kind ? { kind } : {}) }; }) });
+    await f.map({ map: waiting });
+    expect(within(panel()).getByRole('status').textContent).toBe('Réveil envoyé.');
+    expect(within(panel()).queryByText(/^Lâché/)).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await f.map({ map: map() });
+    expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
+    expect(within(panel()).queryByText('Réveil envoyé.')).toBeNull();
+  });
+
   it('a Ledge that would wake another row is not asked', async () => {
     await mount({ machines: [machine({ daemon: { openrigBoard: true, openrigMap: true } })] });
     await click(/^Dev back,/);
@@ -744,8 +759,10 @@ describe('two rigs of one name, with the same seats', () => {
 
 it('on hold: what the card waits for is said only of the agent that holds it', async () => {
   const held = (card: object) => { (BOARD.read!.cards as unknown[]).push({ id: 'c-held', column: 'waiting', kind: 'held', since: '', title: 't', asks: [], updates: 0, waitsOn: { kind: 'wake', text: 'La fin de la CI' }, holder: { seat: QA }, ...card }); };
-  const tasks_ = [task('Tester l’export CSV', BUILD, QA, { state: 'blocked', kind: 'held', card: 'c-held' })];
-  for (const [card, said] of [[{}, 'La fin de la CI'], [{ holder: { seat: BUILD } }, 'Tester l’export CSV'], [{ kind: 'question' }, 'Tester l’export CSV']] as const) {
+  const tasks_ = [task('Tester l’export CSV', BUILD, QA, { id: 'x-held', state: 'blocked', kind: 'held', card: 'c-held' })];
+  for (const [card, said] of [[{}, 'La fin de la CI'], [{ holder: { seat: BUILD } }, 'Tester l’export CSV'], [{ kind: 'question' }, 'Tester l’export CSV'],
+    // A mission's card says what the task that decides it waits for: another of its tasks does not.
+    [{ row: 'x-held' }, 'La fin de la CI'], [{ row: 'x-other' }, 'Tester l’export CSV']] as const) {
     held(card);
     await mount({ map: map({ tasks: tasks_ }) });
     await click(/^qa, En pause/);

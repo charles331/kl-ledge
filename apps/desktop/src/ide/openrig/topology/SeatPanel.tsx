@@ -58,6 +58,10 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
     p.reload();
   };
 
+  // Let go again after a wake: what was said of that wake is over.
+  const parked = act === 'parked';
+  useEffect(() => { if (parked) setWake({ busy: false }); }, [parked]);
+
   const restart = restarts.of(topo);
   const { watch } = restarts;
   useLayoutEffect(() => watch(seat.id), [watch, seat.id]);
@@ -86,8 +90,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       const task = seat.tasks.find(x => x.kind === 'held')!, until = task.until !== undefined && task.until > Date.now() ? new Date(task.until) : null;
       const locale = lang === 'fr' ? 'fr-FR' : 'en-GB', time = until?.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) ?? '';
       const title = !until ? c.onHold : dayOf(until) === dayOf(new Date()) ? c.onHoldUntil(time) : c.onHoldUntilDay(until.toLocaleDateString(locale, { day: 'numeric', month: 'long' }), time);
-      // A card may have gone on to someone else, or wait for something else since.
-      const card = p.board?.read?.cards.find(x => x.id === task.card && x.kind === 'held' && x.holder?.seat === seat.seat);
+      // A card may have gone on to someone else, or wait for something else since; a mission's speaks for the task that decides it only.
+      const card = p.board?.read?.cards.find(x => x.id === task.card && x.kind === 'held' && x.holder?.seat === seat.seat && (x.row ?? task.id) === task.id);
       return box('held', title, card?.waitsOn?.text || task.title);
     }
     const work = act === 'bg' && session ? restingWithWork(session) : undefined;
@@ -95,6 +99,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       const last = newestCommand(work.commands), since = work.commands.at(-1)?.since;
       return box('bg', last ? c.inBackground : c.subagents, last && since && <><code>{last.label}</code>{c.since(span(Date.parse(since)))}</>);
     }
+    // Woken: its task is no longer let go, and it has not started again yet.
+    if (act === 'idle' && wake.ok && seat.tasks.some(x => x.id === wake.task)) return <p className="topo-mut" role="status">{wake.text}</p>;
     return null;
   };
 
