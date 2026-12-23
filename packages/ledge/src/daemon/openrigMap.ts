@@ -53,7 +53,7 @@ function within<T, L>(ms: number, work: Promise<T>, late: L): Promise<T | L> {
 const time = (v: unknown): number | undefined => { const at = Date.parse(str(v) ?? ''); return Number.isNaN(at) ? undefined : at; };
 /** OpenRig's notice to each seat that its team is up: « there's nothing to do for this row », and it may stay open for good. */
 const isRosterNotice = (r: Json): boolean => idOf(r).startsWith('qitem-roster-ready-');
-type Hold = Pick<MapTask, 'kind' | 'since' | 'until'>;
+type Hold = Pick<MapTask, 'kind' | 'since' | 'until' | 'sent'>;
 /** A row's place asks OpenRig nothing here: since when each task is so is read apart, within its own time. */
 const NOTHING_READ = { journal: async () => null, row: async () => null };
 
@@ -78,12 +78,13 @@ async function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyM
     if (toPerson(r)) continue;
     const mine = [...new Set([str(r.blockedOn) ?? '', ...(permissionsOn.get(id) ?? [])])].flatMap(a => asks.get(a) ?? []);
     const place = await placeOf(r, mine, tagsOf(r).some(x => x.startsWith('mission:')), places), act = acts.get(id);
-    const { kind, waitsOn, ...at } = act ? awaitingSeat(place, act.at) : place;
+    const { kind, waitsOn, column, ...at } = act ? awaitingSeat(place, act.at) : place;
     // A place whose journal was not read has no date of its own.
-    const since = at.partial ? undefined : time(at.since), dated = since !== undefined ? { since } : {};
+    const since = at.partial ? undefined : time(at.since), sent = act && column !== 'mine' ? { sent: act } : {}, dated = { ...(since !== undefined ? { since } : {}), ...sent };
     if (kind === 'permission' || kind === 'stalled') holds.set(id, { kind, ...dated });
     else if (kind === 'question' || kind === 'team_choice') holds.set(id, { kind: 'question', ...dated });
-    else if (kind === 'held') { const until = time(waitsOn?.at); holds.set(id, { kind, ...(until !== undefined ? { until } : {}) }); }
+    else if (kind === 'held') { const until = time(waitsOn?.at); holds.set(id, { kind, ...sent, ...(until !== undefined ? { until } : {}) }); }
+    else holds.set(id, sent);
   }
   return holds;
 }

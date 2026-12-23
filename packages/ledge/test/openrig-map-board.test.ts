@@ -43,6 +43,7 @@ function world(rows: Row[], asks: HumanAsk[] = []) {
     /** The mission's card, and one of its tasks as the map gives it. */
     async both(id = 'back') {
       const c = parseBoardCards((await board.read()).cards).find(x => x.id === 'req')!, k = await taskOnMap(id);
+      expect(k.sent).toEqual(c.sent);
       return { board: c.kind, sent: c.sent?.what, map: k.kind, card: k.card };
     }
   };
@@ -87,6 +88,16 @@ describe('#217 #164 a task is in the same state on the map and on the board', ()
     expect((await x.board.detail('req')).tasks?.find(k => k.id === 'back')).toMatchObject({ state: 'waiting', kind: 'blocked', at: t('19:47') });
     x.to('20:03');
     expect(await x.both()).toMatchObject({ board: 'stalled', map: 'stalled' });
+  });
+
+  it('of two tasks let go, the one that was woken says it, the other does not; once its agent went back to work nothing does', async () => {
+    const x = world([...delegated(), row('alone', LEAD, BACK, 'in-progress', '19:00', { claimedAt: t('19:01'), tsUpdated: t('19:01') })]); x.to('19:50');
+    await x.board.read(); x.board.sent('back', 'woken'); x.to('19:51');
+    expect((await x.taskOnMap('back')).sent).toEqual({ at: t('19:50'), seat: BACK, what: 'woken' });
+    expect(await x.taskOnMap('alone')).toMatchObject({ kind: 'stalled' }); expect((await x.taskOnMap('alone')).sent).toBeUndefined();
+    x.w.activity = { [BACK]: 'running' }; x.to('19:52'); await x.board.read();
+    x.w.activity = {}; x.to('19:54'); await x.board.read();
+    expect((await x.taskOnMap('back')).sent).toBeUndefined();
   });
 
   it('a permission known by its question alone, without the tag', async () => {
