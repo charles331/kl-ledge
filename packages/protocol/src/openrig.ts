@@ -42,6 +42,7 @@ export const RigSeatSchema = z.object({
   logicalId: z.string(), session: z.string(), runtime: z.string(), model: z.string().nullable(),
   sessionStatus: z.string(), lifecycleState: z.string(), activity: z.string(),
   stopped: z.boolean(), work: z.number().int().min(0),
+  /** The model its agent was last seen on, only when it is another than `model`, the one saved for its next start. */ runningModel: z.string().optional(),
   /** OpenRig's `needsAttention` for the seat, when it says. */ attention: z.boolean().optional()
 });
 export type RigSeat = z.infer<typeof RigSeatSchema>;
@@ -788,7 +789,9 @@ export const OpenRigRequestedSchema = z.object({
 
 export const OpenRigUnblockSchema = z.object({
   type: z.literal('openrig.unblock'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
-  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional()
+  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional(),
+  /** The seat the person saw holding this very row (« Topologie »): refused (`row_moved`) once the row is closed or another's. Absent, a
+   *  card's id stands for its last row. */ seat: z.string().optional()
 });
 export const OpenRigUnblockedSchema = z.object({
   type: z.literal('openrig.unblocked'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: z.string().optional()

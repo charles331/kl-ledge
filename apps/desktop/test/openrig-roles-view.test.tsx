@@ -28,7 +28,7 @@ function fake(o: { listError?: string; details?: Record<string, RoleDetail>; sta
 }
 const listenersOf = (f: { listeners: Set<(m: ServerMessage) => void> }) => f.listeners;
 const MACHINES = [{ id: 'local', label: 'Local', ready: true, status: 'open', recents: [], sessions: [], launcher: null }] as unknown as MachineState[];
-const mount = (client: DaemonClient, props: { role?: string; seat?: string; section?: 'rigs' | 'roles' } = {}, dispatch = vi.fn()) =>
+const mount = (client: DaemonClient, props: { role?: string; seat?: string; section?: 'topology' | 'roles' } = {}, dispatch = vi.fn()) =>
   render(<LangProvider lang="fr"><OpenRigPage client={client} machines={MACHINES} section="roles" {...props} dispatch={dispatch} /></LangProvider>);
 
 describe('the Roles view', () => {
@@ -158,13 +158,13 @@ describe('the Roles view', () => {
     expect(screen.getByRole('option', { name: /ledge-developer/ })).toBeInTheDocument();
   });
 
-  it('states: the daemon stopped sends to Rigs; an invalid spec says where', async () => {
+  it('states: the daemon stopped sends to Topologie; an invalid spec says where', async () => {
     const stopped = fake({ listError: 'daemon_stopped' });
     const dispatch = vi.fn();
     mount(stopped.client, {}, dispatch);
     expect(await screen.findByText('Le daemon OpenRig est arrêté sur Local')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Aller à Rigs' }));
-    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'rigs' });
+    await userEvent.click(screen.getByRole('button', { name: 'Aller à Topologie' }));
+    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'topology' });
     cleanup();
     const invalid = fake({ details: { u1: { ...DEVELOPER, error: { kind: 'invalid', message: 'indentation inattendue', line: 4, col: 3 }, profiles: [], seats: [] } } });
     mount(invalid.client, { role: 'u1' });
@@ -207,7 +207,7 @@ describe('the Roles view', () => {
       rigs: [{ id: 'r1', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [seat] }] };
     const f = fake({ state });
     const dispatch = vi.fn();
-    mount(f.client, { section: 'rigs' }, dispatch);
+    mount(f.client, { section: 'topology' }, dispatch);
     await userEvent.click(await screen.findByRole('button', { name: 'Voir les sièges de ledge-dev' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Voir le rôle ledge-developer depuis dev.front' }));
     expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'roles', role: 'u1', seat: 'ledge-dev/dev.front' });

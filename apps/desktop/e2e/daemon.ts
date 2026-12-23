@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, OpenRigMap, SeatAnswer, SeatAsk, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -40,10 +40,14 @@ export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'o
  *  The route is anchored so it never catches `/ssh/<alias>` (see `fakeRemote`). Register before `page.goto`. */
 /** #164: what `openrig.infra` and `openrig.log` answer, read at each ask so that a test may change it; absent, nothing answers.
  *  Give `daemon.openrigInfra` too, or the fleet answers « outdated ». */
-export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string } }
+export interface FakeInfra { infra?: { infra: OpenRigInfra } | { error: string }; openrigLog?: { text: string } | { error: string };
+  /** What `openrig.map` answers (give `daemon.openrigMap`), and `openrig.seatAsk` by the gesture (give `daemon.openrigSeats`); undefined, nothing answers. */
+  map?: { map: OpenRigMap } | { error: string }; seat?: (ask: SeatAsk, seat: string) => SeatAnswer | undefined }
 function answerInfra(ws: WebSocketRoute, msg: ClientMessage, extras: FakeInfra): void {
   if (msg.type === 'openrig.infra' && extras.infra) ws.send(JSON.stringify({ type: 'openrig.infraState', requestId: msg.requestId, ...extras.infra }));
   if (msg.type === 'openrig.log' && extras.openrigLog) ws.send(JSON.stringify({ type: 'openrig.logText', requestId: msg.requestId, ...extras.openrigLog }));
+  if (msg.type === 'openrig.map' && extras.map) ws.send(JSON.stringify({ type: 'openrig.mapState', requestId: msg.requestId, ...extras.map }));
+  if (msg.type === 'openrig.seatAsk') { const answer = extras.seat?.(msg.ask, msg.seat); if (answer) ws.send(JSON.stringify({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer })); }
 }
 /** What a daemon answers about OpenRig's roles: the list, each role by library id, each file by absolute path. */
 export interface FakeRoles { list: RoleSummary[]; details: Record<string, RoleDetail>; files: Record<string, string>; openrigVersion?: string }
@@ -67,7 +71,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
-    archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved' } };
+    archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved'; /** What the delay is counted from (now by default). */ now?: number } };
   /** Windows without WSL (docs/mockups/ledge-windows-native.md §4): what `agents.status` answers, and how an `agents.install`
    *  ends (`hold`: never, the install still running); a successful one marks the agent found. Give `daemon.agents` too. */
   agents?: { status: AgentStatus[]; install?: (tool: InstallableTool) => 'hold' | { ok: boolean; code: number | null; output?: string; version?: string } };
@@ -185,7 +189,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
         const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
         const arch = b.archive;
         const ended = () => [...(b.board.cards as BoardCard[]).filter(c => c.column === 'delivered'), ...(arch?.cards ?? [])].sort((x, y) => Date.parse(y.since) - Date.parse(x.since));
-        const young = (c: BoardCard) => Date.now() - Date.parse(c.since) < archiveAfterMs;
+        const young = (c: BoardCard) => (arch?.now ?? Date.now()) - Date.parse(c.since) < archiveAfterMs;
         const boardNow = () => (arch
           ? { ...b.board, archiveAfterMs, missions: [...b.board.missions, ...(arch.missions ?? [])], cards: [...(b.board.cards as BoardCard[]).filter(c => c.column !== 'delivered'), ...ended().filter(young)] }
           : b.board);

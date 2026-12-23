@@ -58,6 +58,8 @@ import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
 import { createGate, type GateService } from './openrigGate.js';
 import { createInfra, type InfraService } from './openrigInfra.js';
+import { createSeats, type SeatsService } from './openrigSeats.js';
+import { createMap, type MapService } from './openrigMap.js';
 import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
 import { createRequests, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
@@ -253,6 +255,8 @@ const REPORTS_OPEN_MAX = 5;
 
 export async function startServer(opts: { store: Store; /** What `daemon.stop` does (startDaemon: stop, then exit when run by the CLI). */ onStop?: () => void; /** The daemon's platform (tests): `daemon.stop` is for Windows only. */ platform?: NodeJS.Platform; /** Tests: the agents' finder and installer (native Windows). */ agents?: { status(): Promise<AgentStatus[]>; install(tool: InstallableTool): Promise<Installed>; installing(): InstallableTool | null }; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
   /** « OpenRig › Infrastructure » (#164): what keeps OpenRig running here and the end of its log; tests give their own. */ infra?: InfraService;
+  /** The gestures on one agent's seat (#164); tests give their own. */ seats?: SeatsService;
+  /** The map of the teams (#164); tests give their own. */ map?: MapService;
   /** #162: the Missions board, the person's requests and gestures, and its notices; the timer reads the board this often once a front
    *  asked for it or OpenRig is followed from the start. Tests give their own. */ board?: BoardService; requests?: RequestsService; boardWatch?: BoardWatch; boardPollMs?: number;
   /** How long the gate's status is kept while OpenRig settles after a setup step or a daemon action (tests give a short one). */ gateSettleMs?: number;
@@ -461,8 +465,16 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   /** How long an ended task stays in « Livré » on this machine, the same for every front; the archive has the ones before. */
   const archivePath = join(openrigDir, 'board-archive.json');
   let archiveAfterMs = readArchiveAfter(archivePath);
-  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), denied: seat => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat), archiveAfter: () => archiveAfterMs });
+  /** What Ledge's own sessions say of a seat, for the board and the map alike. */
+  const resting = (seat: string) => restingWithWork(store.all(), seat), deniedAt = (seat: string) => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat);
+  /** The Missions card of a task, from the board's last read. */
+  const cardOf = (rowId: string): string | undefined => board.cardOf(rowId);
+  const map = opts.map ?? createMap({ state: () => openrig.state(), http: fetchHttpIn(3000), path: join(openrigDir, 'last-map.json'), cardOf, background: resting, denied: deniedAt, ...(opts.home ? { home: opts.home } : {}) });
+  const board = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, denied: deniedAt, archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
+  // `rig` as the person, never as a seat, and on this machine's OpenRig, whatever host `rig host select` chose for the command line:
+  // the API's calls go there too. A stop may take longer than a read.
+  const seats = opts.seats ?? createSeats({ state: () => openrig.state(), run: execRun(async () => ({ ...await asLedge(), OPENRIG_HOST_SELECTED: 'local' }), platform), http: fetchHttpIn(60_000), exclusive: async work => await openrig.exclusive?.(work) ?? null });
   const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, platform, ...(opts.home ? { home: opts.home } : {}) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
@@ -1033,7 +1045,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, openrigInfra: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -2008,6 +2020,14 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       // « OpenRig › Infrastructure » (#164), to the asker only. A failure is not detailed: it may name a path.
       case 'openrig.infra': return reply({ type: 'openrig.infraState', requestId: msg.requestId, ...await infra.read().then(read => ({ infra: read }), () => ({ error: 'failed' })) });
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
+      // The gestures on one agent's seat (#164), to the asker only: an answer may carry a terminal's screen.
+      case 'openrig.seatAsk': return reply({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer: await seats.ask(msg.seat, msg.ask) });
+      // The map of the teams (#164), to the asker only. A task's card comes from the board, read from the first live map on.
+      case 'openrig.map': {
+        const r = await map.read().catch(() => ({ error: 'failed' }));
+        if ('map' in r && !r.map.stale && !boardPoll) { startBoard(); tickBoard(); }
+        return reply({ type: 'openrig.mapState', requestId: msg.requestId, ...r });
+      }
       case 'openrig.gate.setup': {
         const r = await gate.setup(msg.step).finally(() => infra.forget());
         gateChanged();

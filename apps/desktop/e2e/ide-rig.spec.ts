@@ -2,9 +2,10 @@ import type { Page } from '@playwright/test';
 import type { OpenRigState, RigGraph, RigSeatPermission } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
+import { ideReady } from './ide';
 import { RIG_7A } from './openrig-fixtures';
 
-// The « Rig · name » tab (lot 7c, docs/mockups/ledge-ide-rigs.html `topoPage`): opened from a card of the OpenRig window's Rigs section
+// The « Rig · name » tab (lot 7c, docs/mockups/ledge-ide-rigs.html `topoPage`): opened from a rig's panel in the OpenRig window's Topologie section
 // (#194: the sidebar's OpenRig menu leads there), restored after a reload.
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce' });
 
@@ -16,9 +17,9 @@ const state = {
 };
 const sessions = [session('otto')];
 const rigsButton = (page: Page) => page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' });
-/** The sidebar's OpenRig menu, and the OpenRig window's Rigs section with one card per rig. */
+/** The sidebar's OpenRig menu, and the OpenRig window's Topologie section, where a rig's panel opens its tab. */
 const menu = (page: Page) => page.getByRole('navigation', { name: 'OpenRig sections' });
-const rigCard = (page: Page, name: string) => page.locator('.ide-orp').getByRole('region', { name: 'Rigs' }).getByRole('article', { name, exact: true });
+const topology = (page: Page) => page.locator('.ide-orp').getByRole('region', { name: 'Topology' });
 const tab = (page: Page) => page.locator('.dv-tab').filter({ hasText: 'Rig · ledge-survey' });
 const page$ = (page: Page) => page.locator('.ide-rig');
 
@@ -45,13 +46,11 @@ async function boot(page: Page, opts: { layout?: object; graph?: RigGraph; state
   await page.goto('/');
   return daemon;
 }
-const openRigs = async (page: Page) => {
-  await rigsButton(page).click();
-  await menu(page).getByRole('button', { name: /^Rigs/ }).click();
-};
 const openSurvey = async (page: Page) => {
-  await openRigs(page);
-  await rigCard(page, 'ledge-survey').getByRole('button', { name: 'ledge-survey', exact: true }).click();
+  await rigsButton(page).click();
+  await menu(page).getByRole('button', { name: 'Topology' }).click();
+  await topology(page).getByRole('button', { name: /^ledge-survey/ }).click();
+  await topology(page).getByRole('button', { name: 'Open the Rig tab' }).click();
 };
 
 test('a rig opens in a « Rig · ledge-survey » tab: header, topology, settings and queue; Stop asks under the header', async ({ page }) => {
@@ -100,9 +99,11 @@ test('one column: the topology on top, the settings and the queue under it; a se
 
 test('the kernel offers « Talk to the operator »', async ({ page }) => {
   await boot(page);
-  await openRigs(page);
-  // The kernel's card in the Rigs section opens the kernel's Rig tab.
-  await rigCard(page, 'kernel').getByRole('button', { name: 'kernel', exact: true }).click();
+  await ideReady(page);
+  // The kernel holds the coordinator's place on the map: its Rig tab opens from the palette.
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Palette' }).fill('Rig view: kernel');
+  await page.getByRole('dialog', { name: 'Palette' }).getByRole('option', { name: /Rig view: kernel/ }).first().click();
   await expect(page.locator('.dv-tab').filter({ hasText: 'Rig · kernel' })).toBeVisible();
   await expect(page$(page).getByRole('button', { name: 'Talk to the operator' })).toBeVisible();
 });

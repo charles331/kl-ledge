@@ -97,20 +97,6 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByLabel('Chercher un rôle').fill('terraform');
     await shot('noresult');
   });
-
-  test(`rigs link, ${theme}`, async ({ page }, info) => {
-    await open(page, theme);
-    await page.getByRole('button', { name: 'Rigs', exact: true }).click();
-    await page.getByRole('button', { name: 'Voir les sièges de ledge-dev' }).click();
-    const link = page.getByRole('button', { name: 'Voir le rôle ledge-developer depuis dev.front' });
-    await link.hover();
-    await page.screenshot({ path: info.outputPath(`roles-rigs-link-${theme}.png`) });
-    await page.locator('.or-seats').screenshot({ path: info.outputPath(`zoom-rigs-link-${theme}.png`) });
-    await link.click();
-    await expect(page.getByRole('button', { name: 'depuis dev.front' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('tab', { name: /^Rôle/ })).toHaveAttribute('aria-selected', 'true');
-    await page.screenshot({ path: info.outputPath(`roles-from-rigs-${theme}.png`) });
-  });
 }
 
 test('english, light', async ({ page }, info) => {

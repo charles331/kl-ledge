@@ -298,7 +298,7 @@ export const fr = {
       yImport: 'Importé', ySeat: (seat: string, path: string) => `Membre ${seat} dans ${path}`,
       // States
       loading: 'Lecture des rôles…', loadingRole: 'Lecture du rôle…',
-      daemonStoppedT: (m: string) => `Le daemon OpenRig est arrêté sur ${m}`, daemonStopped: 'La liste des rôles et les sièges viennent du daemon. Démarrez-le sur la page Rigs.', goRigs: 'Aller à Rigs',
+      daemonStoppedT: (m: string) => `Le daemon OpenRig est arrêté sur ${m}`, daemonStopped: 'La liste des rôles et les sièges viennent du daemon. Démarrez-le sur la page Topologie.', goTopology: 'Aller à Topologie',
       outdated: 'Le Ledge de cette machine est trop ancien pour lire les rôles. Mettez-le à jour.',
       failed: (e: string) => `Les rôles n’ont pas pu être lus : ${e}`,
       missingFile: 'Fichier introuvable', missingFileP: 'La bibliothèque liste encore ce rôle, mais le fichier n’existe plus. Ses paramètres sont inconnus.',
@@ -1905,21 +1905,20 @@ export const fr = {
     // #40 D3 (docs/mockups/ledge-remove-chat-d1-d3-d6.html, card 5): the Tasks view of the activity bar.
     tasksView: 'Tâches (Ctrl+/)', tasksOpen: (n: number) => plural(n, `${n} ouverte`, `${n} ouvertes`),
     rigsView: {
-      background: (n: number) => `${n} en arrière-plan`,
       seatBgTip: (n: number) => `Disponible · ${n} ${plural(n, 'sous-agent', 'sous-agents')} au travail`,
       launch: 'Lancer', launchTitle: 'Lancer un rig…', machine: (label: string) => `Machine : ${label}`, machines: 'Machines',
       local: 'locale', ssh: 'SSH', manage: 'Gérer les machines…', add: 'Ajouter une machine',
       runningRigs: (n: number) => (n === 1 ? '1 rig en marche' : `${n} rigs en marche`), openrigStopped: 'OpenRig arrêté',
       daemon: 'Daemon', fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
-      stoppedTitle: 'OpenRig est arrêté.', stoppedBody: 'Les rigs et le kernel repartent avec le daemon.', startOpenrig: 'Démarrer OpenRig',
+      startOpenrig: 'Démarrer OpenRig',
       noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
-      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination',
+      whatDaemon: 'le daemon',
       start: (what: string) => `Démarrer ${what}`, restart: (what: string) => `Redémarrer ${what}`, stop: (what: string) => `Arrêter ${what}`,
       confirmStop: 'Confirmer l’arrêt', confirmRestart: 'Confirmer le redémarrage', cancel: 'Annuler'
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', topology: 'Topologie', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'topology' | 'roles' | 'infrastructure', string>,
       settings: 'Réglages OpenRig',
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
@@ -1928,7 +1927,6 @@ export const fr = {
       active: (n: number) => `${n} ${n > 1 ? 'actifs' : 'actif'}`, waiting: (n: number) => (n === 0 ? 'personne n’attend' : `${n} t’attend${n > 1 ? 'ent' : ''}`),
       waitingTitle: 'T’attendent', kind: { perm: 'permission', ask: 'question' } as Record<'perm' | 'ask', string>,
       recent: 'Dernières commandes', seeAll: 'Tout voir',
-      system: 'système', kernelSub: 'Le rig d’OpenRig lui-même', openRig: 'Ouvrir la vue Rig →', newSub: 'Depuis une spec, un rig vide ou avec l’operator',
       notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
       asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
@@ -2047,6 +2045,95 @@ export const fr = {
           otherDetector: 'remarque d’OpenRig'
         },
         usage: { title: (hours: number) => `Usage, ${hours} heures`, off: 'OpenRig doit tourner pour le lire.', empty: 'Aucun jeton compté.', unit: 'En jetons.', unknown: (n: number) => plural(n, '1 siège sans mesure.', `${n} sièges sans mesure.`), millions: (n: string) => `${n} M`, thousands: (n: string) => `${n} k` }
+      },
+      /** #164: « Topologie » (docs/mockups/ledge-openrig-screens-complete.html, screen `topo`; its words differ where the design's §5 says so). */
+      topology: {
+        title: 'Topologie',
+        count: (rigs: number, seats: number, tasks: number) => [`${rigs} ${plural(rigs, 'rig', 'rigs')}`, `${seats} ${plural(seats, 'siège', 'sièges')}`, ...(tasks ? [`${tasks} ${plural(tasks, 'tâche', 'tâches')} en vol`] : [])].join(' · '),
+        /** `when` as `infra.at` writes it. */ readAt: (when: string) => `lue ${when}`,
+        show: 'Ce que la carte montre', teams: 'Équipes', flows: 'Flux', map: 'Carte des équipes',
+        legend: { leads: 'qui dirige qui', flows: 'tâches en vol', asks: 'te demande' },
+        zoomOut: 'Réduire', zoomIn: 'Agrandir', fit: 'Ajuster',
+        folded: 'replié', coordinator: 'coordinateur', ledge: 'Ledge', kernel: 'Kernel', kernelSeats: (n: number) => `${n} ${plural(n, 'siège', 'sièges')} système`, you: 'Toi',
+        act: { work: 'Travaille', idle: 'Disponible', held: 'En pause', parked: 'Lâché', ask: 'T’attend', bg: 'En arrière-plan', off: 'Arrêté', unknown: 'Inconnue' } as Record<'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown', string>,
+        tasks: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')}`,
+        stopped: (machine: string) => `OpenRig est arrêté sur ${machine}.`, lastMap: 'Voici la dernière carte lue.', silent: (machine: string) => `OpenRig ne répond pas sur ${machine}.`,
+        outdated: 'pour montrer les tâches et les liens. Mets-le à jour pour les voir.',
+        empty: 'Aucune équipe pour l’instant', emptyText: 'Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.', launch: 'Lancer un rig…',
+        close: 'Fermer le panneau',
+        /** An agent's panel (`equipes`, `permission`, `kernel`). */
+        waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
+        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
+        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} ${plural(n, 'lâché', 'lâchés')}`,
+        sameName: 'Deux rigs portent ce nom : OpenRig ne saurait pas lequel démarrer.',
+        onHold: 'En pause', onHoldUntil: (time: string) => `En pause jusqu’à ${time}`, onHoldUntilDay: (day: string, time: string) => `En pause jusqu’au ${day} à ${time}`,
+        inBackground: 'Disponible, une commande tourne', subagents: 'Disponible, des sous-agents travaillent', since: (d: string) => `, depuis ${d}.`,
+        kernelHolds: 'Le kernel tient la place du coordinateur', kernelText: 'Ledge peut le remplacer par un seul agent.', replaceKernel: 'Remplacer le kernel…', kernelRig: 'rig kernel',
+        terminal: 'Terminal', write: 'Écrire', capture: 'Capturer',
+        activity: 'Activité', model: 'Modèle', savedModel: (m: string) => `${m} · enregistré`, modelNext: (m: string, next: string) => `${m} · au prochain démarrage : ${next}`, team: 'Équipe', context: 'Contexte',
+        work: 'Travail qu’il tient', noWork: 'Aucune tâche ouverte.', noneOpen: 'aucune', mission: (title: string) => (title.startsWith('#') ? `mission ${title}` : `mission « ${title} »`), afterPrevious: 'après la précédente', handedAgo: (d: string) => `confiée il y a ${d}`, forNow: (d: string) => `depuis ${d}`,
+        /** A task's state, then what keeps it. */
+        state: { 'in-progress': 'En cours', pending: 'En attente', blocked: 'Bloquée' } as Record<string, string>, kind: { stalled: 'Lâchée', held: 'En pause', permission: 'Permission', question: 'Question' } as Record<'stalled' | 'held' | 'permission' | 'question', string>,
+        manage: 'Gérer le siège', changeModel: 'Changer de modèle…', today: (m: string) => `aujourd’hui ${m}`, fresh: 'Relancer à neuf…', freshNote: 'conversation vide, il garde ses tâches',
+        stop: 'Arrêter le siège…', stopNote: 'ses tâches changent de main', stopNone: 'il ne tient aucune tâche', startRig: 'Démarrer son rig…',
+        /** A link's panel (`lien`). */
+        arrow: (from: string, to: string) => `${from} → ${to}`, both: (a: string, b: string) => `${a} et ${b}`, inFlight: (n: number) => `${n} ${plural(n, 'tâche', 'tâches')} en vol`, opensCard: 'Un clic ouvre la carte dans Missions.',
+        /** A team's panel (`rig`). */
+        spec: 'Spec', permissions: 'Permissions', snapshot: 'Snapshot', tasksHeld: 'Tâches', open: (n: number, letGo: number) => `${n} ${plural(n, 'ouverte', 'ouvertes')}${letGo ? `, ${letGo} ${plural(letGo, 'lâchée', 'lâchées')}` : ''}`,
+        restartRig: 'Relancer…', stopRig: 'Arrêter…', start: 'Démarrer', openRig: 'Ouvrir l’onglet Rig', rigNote: 'L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.',
+        /** The person's panel. */
+        youText: (machine: string) => `Ce que les équipes te demandent sur ${machine}.`, nothing: 'Rien ne t’attend.', ago: (d: string) => `il y a ${d}`, openMine: 'Ouvrir « À toi »',
+        /** What one can do to an agent, said before (`topo-ecrire`, `capture`, `modele`, `neuf`, `arreter`) and after. */
+        seat: {
+          cancel: 'Annuler', terminal: 'Ouvrir son terminal', restart: 'Redémarrer ce siège',
+          running: { write: 'Envoi…', next: 'Enregistrement…', now: 'Relance avec ce modèle…', fresh: 'Relance à neuf en cours…', stop: 'Arrêt en cours…', launch: 'Redémarrage en cours…' } as Record<'write' | 'next' | 'now' | 'fresh' | 'stop' | 'launch', string>,
+          write: {
+            label: (n: string) => `Message à ${n}`, note: 'Arrive tout de suite dans son terminal. Il travaille peut-être : il le lira à la fin de son étape.', send: 'Envoyer', sent: 'Écrit dans son terminal.',
+            /** The third part is a link, kept on one line with its quotes. */ request: ['Pour confier un travail suivi, passe par ', '«\u00a0', 'Nouvelle demande', '\u00a0».'] as readonly [string, string, string, string]
+          },
+          capture: { title: (n: string) => `Écran de ${n}`, at: (time: string) => `Pris à ${time}.`, again: 'Reprendre une photo', empty: 'Son écran est vide.' },
+          model: {
+            title: (n: string) => `Changer le modèle de ${n}`, label: 'Modèle', unset: 'modèle non précisé', saved: (m: string) => `Enregistré : ${m}.`, spec: (m: string) => `Sa spec prévoit ${m}.`, unread: 'Ledge n’a pas pu lire les modèles de cette machine.',
+            next: 'À sa prochaine reprise', nextNote: 'Rien n’est interrompu.', now: 'Tout de suite',
+            nowNote: 'Le siège redémarre et garde sa conversation. Le tour en cours est perdu. Après un /clear, une conversation plus ancienne peut revenir.', go: 'Changer'
+          },
+          fresh: {
+            title: (n: string) => `Relancer ${n} à neuf ?`, lost: 'Perdu :', lostText: 'sa conversation en cours. Son journal reste lisible dans Ledge.',
+            kept: 'Gardé :', keptText: (tasks: number) => `son adresse, ses fichiers et ${tasks === 0 ? 'sa place dans l’équipe.' : `${tasks === 1 ? 'sa tâche' : `ses ${tasks} tâches`}, à reprendre. Une tâche commencée revient en attente.`}`,
+            recap: 'Lui redonner ses derniers échanges', go: 'Relancer à neuf'
+          },
+          stop: {
+            title: (n: string) => `Arrêter ${n} ?`, closes: 'Son agent se ferme.', holds: 'Il tient :', holdsNone: 'Il ne tient aucune tâche.', reading: 'Lecture de ses tâches…', who: 'Que faire de ses tâches',
+            coordinator: 'Les confier au coordinateur', coordinatorNote: 'Ledge les répartit.', noCoordinator: 'Aucun coordinateur ne tourne.',
+            other: 'Les confier à un siège précis', pick: 'Siège qui reçoit ses tâches', choose: 'Choisir un siège…', noOther: 'Aucun autre siège ne tourne.',
+            leave: 'Les laisser à ce siège', leaveNote: 'Elles attendent qu’il redémarre.', go: 'Arrêter le siège',
+            stuck: (title: string, why: string) => `${title} : ne peut pas changer de main${why ? ` (${why})` : ''}`
+          },
+          /** What came of a gesture. */
+          said: {
+            adopted: 'OpenRig n’a pas démarré cet agent : il refuse de l’arrêter.',
+            busy: 'Une autre action OpenRig est en cours sur cette machine.', busyStill: 'Une autre action OpenRig est en cours sur cette machine : rien n’a bougé.',
+            protected: (n: string) => `La protection de saisie de ${n} refuse l’arrêt.`, protectedStill: (n: string) => `La protection de saisie de ${n} refuse l’arrêt : rien n’a bougé.`,
+            changedTasks: 'Sa liste de tâches a changé : rien n’a bougé.', listed: 'La voici à jour.', changedSeat: 'Le siège a changé entre-temps.',
+            notLive: (n: string) => `${n} ne tourne pas.`, already: (n: string) => `${n} s’était déjà arrêté.`, receiverDown: 'Le siège qui reçoit ses tâches ne tourne pas.', eitherDown: 'Ce siège, ou celui qui reçoit ses tâches, ne tourne pas.',
+            tasksStayed: 'Ses tâches sont restées à ce siège.', tasksMaybe: 'Ses tâches ont peut-être changé de main.',
+            notMoved: (what: string) => `N’a pas changé de main : ${what}.`,
+            moved: (n: number) => plural(n, '1 tâche a changé de main.', `${n} tâches ont changé de main.`), movedYetRuns: (n: number, who: string) => `${plural(n, '1 tâche a changé de main', `${n} tâches ont changé de main`)}, mais ${who} tourne toujours.`,
+            late: (n: number, what: string) => `${plural(n, 'Arrivée pendant l’arrêt, restée', 'Arrivées pendant l’arrêt, restées')} à ce siège : ${what}.`,
+            reminders: (n: number) => plural(n, '1 rappel posé par un autre outil reste sur ce siège.', `${n} rappels posés par un autre outil restent sur ce siège.`),
+            stopped: (n: string) => `${n} est arrêté.`, runs: (n: string) => `${n} tourne.`, stillRuns: (n: string) => `${n} tourne toujours.`, unknown: (n: string) => `OpenRig ne dit pas si ${n} tourne.`,
+            attention: (n: string) => `${n} attend quelqu’un dans son terminal.`, promptOpen: 'Son terminal attend une réponse : rien n’a été écrit.',
+            writeMaybe: 'Le texte est peut-être arrivé : regarde son terminal avant de l’écrire à nouveau.',
+            unconfirmed: 'OpenRig n’a pas confirmé le geste.', lost: 'La réponse s’est perdue : le geste a peut-être été fait.', timeout: (machine: string) => `${machine} n’a pas répondu à temps.`,
+            unknownSeat: 'OpenRig ne trouve plus ce siège.', unknownEither: 'OpenRig ne trouve plus l’un de ces deux sièges.', ambiguous: 'Deux rigs portent ce nom : Ledge ne sait pas à quel agent parler.',
+            noSnapshot: 'Sans snapshot de son équipe, sa conversation ne pourrait pas revenir.', noSnapshotLeft: 'OpenRig n’a pas de snapshot d’où reprendre sa conversation.',
+            noConversation: 'Sa conversation est introuvable.',
+            tooOld: 'Cet OpenRig est trop ancien pour ce geste.', failed: 'Le geste n’a pas abouti.', outdated: (machine: string) => `Le Ledge de ${machine} est trop ancien pour ce geste. Mets-le à jour.`,
+            modelSaved: 'Le nouveau modèle est enregistré.', modelMaybe: 'Le nouveau modèle est peut-être déjà enregistré.',
+            freshDone: (n: string) => `${n} est relancé à neuf.`, newConversation: (n: string) => `${n} est reparti sur une nouvelle conversation.`, conversationUnknown: 'OpenRig ne dit pas sur quelle conversation il est.',
+            recapNone: 'OpenRig n’avait pas d’échanges à lui redonner.', recapMaybe: 'OpenRig ne dit pas si ses derniers échanges lui sont parvenus.'
+          }
+        }
       },
       /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
       missions: {

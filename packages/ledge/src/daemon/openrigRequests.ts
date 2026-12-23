@@ -88,6 +88,14 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     return str(rows[0]?.destinationSession) ?? null;
   };
 
+  /** Whether the row is still open and that seat's. */
+  const stillOf = async (url: string, qitemId: string, seat: string): Promise<{ error?: string }> => {
+    const r = await deps.http('GET', `${url}/api/queue/${encodeURIComponent(qitemId)}`);
+    if (r.status !== 200) return { error: r.status === 404 ? 'not_found' : 'unreachable' };
+    const row = obj(r.json);
+    return str(row.destinationSession) === seat && ['pending', 'in-progress', 'blocked'].includes(str(row.state) ?? '') ? {} : { error: 'row_moved' };
+  };
+
   /** The seat holding a row now: its destination. */
   const holderOf = async (url: string, qitemId: string): Promise<string | null | 'unreachable'> => {
     const r = await deps.http('GET', `${url}/api/queue/${encodeURIComponent(qitemId)}`);
@@ -151,10 +159,11 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const to = m.to?.trim() ?? '';
     if (m.gesture === 'reassign' && !to) return { ok: false, error: 'to_required' };
     if (m.gesture === 'reassign' && !SEAT.test(to)) return { ok: false, error: 'invalid' };
-    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    const row = m.seat !== undefined ? m.qitemId : deps.lastRow?.(m.qitemId) ?? m.qitemId;
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
+    if (m.seat !== undefined) { const { error } = await stillOf(at.url, row, m.seat); if (error) return { ok: false, error }; }
     const reason = m.reason?.trim() ?? '';
     switch (m.gesture) {
       case 'wake': {
@@ -174,7 +183,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       // first leaves nothing waiting when the rows below close: each holder only learns its own row was dropped. Every row is
       // tried, so a refusal in the middle neither leaves the work running nor the request open; the first refusal is the answer.
       case 'cancel': {
-        const rows = (deps.openRows?.(m.qitemId) ?? []).filter(r => ROW_ID.test(r));
+        const rows = (m.seat !== undefined ? [] : deps.openRows?.(m.qitemId) ?? []).filter(r => ROW_ID.test(r));
         let failed: { ok: boolean; error?: string } | undefined;
         for (const r of rows.length ? rows : [row]) {
           const done = await act(at.url, { verb: 'drop', qitemId: r, reason: reason || 'Ledge : annulée par la personne' }, `cancel ${r}`);
