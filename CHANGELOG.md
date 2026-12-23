@@ -4,6 +4,20 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.88.0 - 2026-12-23
+
+### Nouveautés
+
+- **Ouvrir les maquettes depuis Ledge.** Une session qui a des maquettes a un onglet « ▣ Maquettes » : d'abord celles qu'elle a écrites, puis les plus récentes de `docs/mockups/` du projet, avec « Voir toutes ». Dans l'IDE, la pastille « ▣ n » de la barre de la session ouvre cette liste à côté.
+- **« ▣ n » sur une carte de mission**, quand ses lignes donnent des maquettes en preuve. Un clic ouvre Livrables, où les maquettes viennent en tête.
+- **L'aperçu dans Ledge.** Une maquette s'ouvre dans un onglet, avec ‹ › pour passer à la suivante, ses captures, « Copier le chemin » et « Ouvrir dans le navigateur ». Une toile `.dc.html` est signalée « ne s'ouvre pas seule » et propose son export, ses captures ou son dossier.
+- **« Diviser en bas ».** Un groupe d'éditeurs se divise aussi vers le bas, d'un niveau : par le bouton de sa barre, le menu d'un onglet ou la palette. Ctrl Alt ↑ / ↓ déplace l'onglet dans la colonne, et un onglet lâché sur le bas d'un groupe ouvre un groupe dessous.
+
+### Corrections
+
+- **Une mise à jour ne se dit plus « échouée » pendant que le service redémarre.** L'arrêt de `systemctl restart` par le redémarrage lui-même était lu comme un échec.
+- **Une version publiée juste après une mise à jour s'installe.** La mise à jour interroge le registre npm au lieu de sa liste de versions en cache, qui répondait « No matching version found ».
+
 ## 0.87.0 - 2026-12-23
 
 ### Nouveautés
