@@ -136,7 +136,14 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     if (to && follow.machine === machine) setOpen(id => (id === follow.from ? to.id : id));
     setFollow(null);
   }, [read, follow, machine]);
-  const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) : undefined;
+  // A task filed by an agent goes on under another card's id: the panel follows its row, and stays the same panel (`key`), what the person
+  // was writing in it included.
+  const panel = useRef<{ open: string; id: string; row?: string | undefined; key: string } | null>(null);
+  const was = open !== null && (panel.current?.open === open || panel.current?.id === open) ? panel.current : null;
+  const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) ?? (was?.row !== undefined ? all.find(c => c.row === was.row) : undefined) : undefined;
+  panel.current = open && shown ? { open, id: shown.id, row: shown.row, key: was?.key ?? shown.id } : null;
+  const shownId = shown?.id;
+  useEffect(() => { if (shownId !== undefined && shownId !== open) setOpen(id => (id === open ? shownId : id)); }, [shownId, open]);
   const hasPanel = shown !== undefined;
   const close = useRef(closeCard);
   close.current = closeCard;
@@ -245,7 +252,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         </div>
       </div>
       </div>
-      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} asks={asks} answer={answer} perTask={canAttach}
+      {shown && <Drawer key={panel.current?.key} client={client} machine={machine} card={shown} asks={asks} answer={answer} perTask={canAttach}
         sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} onClose={closeCard} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>

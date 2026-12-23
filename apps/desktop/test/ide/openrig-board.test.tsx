@@ -384,6 +384,28 @@ describe('a task without a mission (#217)', () => {
       m.r.unmount();
     }
   });
+  it('an agent files the task while the person writes in its panel: the panel follows the row, words and focus kept', async () => {
+    const m = mount(), row = { ...LOOSE, row: 't1' }; m.f.board([row]);
+    await userEvent.click(hitOf('Relire le format'));
+    const field = () => within(screen.getByRole('complementary')).getByRole('textbox', { name: 'Écrire à l’agent' });
+    await userEvent.type(field(), 'Pense aux dates');
+    const made = card('mission:csv', { title: row.title, mission: 'csv', row: 't1', holder: row.holder! });
+    m.f.board([WORKING, made]);
+    expect(field()).toHaveValue('Pense aux dates');
+    expect(field()).toHaveFocus();
+    expect(m.f.last('openrig.card')!.id).toBe('mission:csv');
+    m.f.board([WORKING, { ...made, since: ago(1) }]);
+    expect(field()).toHaveValue('Pense aux dates');
+    await userEvent.type(field(), '{Enter}');
+    expect(m.f.of('openrig.note')).toEqual([expect.objectContaining({ qitemId: 'mission:csv', text: 'Pense aux dates' })]);
+    // Another card is another panel.
+    await userEvent.click(hitOf('Bloc de code'));
+    expect(field()).toHaveValue('');
+    // Closed, it stays closed.
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Fermer' }));
+    m.f.board([row]);
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
   it('one form at a time: another badge takes it over', async () => {
     const m = mount(); m.f.board([OTHER, LOOSE]);
     await userEvent.click(badge());
