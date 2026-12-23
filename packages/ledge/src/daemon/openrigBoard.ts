@@ -521,8 +521,9 @@ export function createBoard(deps: BoardDeps): BoardService {
       q.list('/api/queue/list?state=pending,in-progress,blocked'),
       q.list(`/api/queue/list?updatedSince=${encodeURIComponent(iso(t - Math.max(after, CHANGED_MS)))}`)
     ]);
-    // Without the open rows the board would look emptied: say OpenRig cannot be read, so a front keeps its last board « hors ligne ».
-    if (!open) return { openrig: 'unreachable', missions: [], cards: [], error: 'offline' };
+    // Without the open rows the board would look emptied: say OpenRig cannot be read, so a front keeps its last board. No `offline`: that word
+    // is a machine's that does not answer, and this one does.
+    if (!open) return { openrig: 'unreachable', missions: [], cards: [] };
     const listed = new Map<string, Json>();
     for (const r of [...(changed ?? []), ...open]) { q.keep(r); const id = str(r.qitemId); if (id) listed.set(id, r); }
 

@@ -150,6 +150,13 @@ describe('the Missions board', () => {
     none('unreachable');
     expect(within(region()).getByRole('status').textContent).toBe('OpenRig ne répond pas');
   });
+  it('OpenRig running but its queue unread, exactly as the daemon answers it: OpenRig does not answer, the machine is not said offline', () => {
+    const m = mount();
+    m.f.emit({ type: 'openrig.boardChanged', requestId: m.f.last('openrig.board')!.requestId, machineId: 'local', openrig: 'unreachable', missions: [], cards: [],
+      gate: { state: 'ready', isDefault: true, appAnswers: true }, archiveAfterMs: 86_400_000 });
+    expect(within(region()).getByRole('status').textContent).toBe('OpenRig ne répond pas');
+    expect(region()).not.toHaveTextContent('hors ligne');
+  });
   it('OpenRig stopped while the board was shown: the archive and a card\'s detail say so too', async () => {
     const m = mount(); m.f.board([WORKING], { archiveAfterMs: 86_400_000 });
     await userEvent.click(hitOf('Bloc de code qui dépasse'));

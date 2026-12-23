@@ -303,7 +303,8 @@ describe('#162 board: reads that fail', () => {
     await board.read();
     expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
     down = true;
-    expect(await board.read()).toEqual({ openrig: 'unreachable', missions: [], cards: [], error: 'offline' });
+    // OpenRig is what does not answer: the machine is not said offline.
+    expect(await board.read()).toEqual({ openrig: 'unreachable', missions: [], cards: [] });
     expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
   });
 
