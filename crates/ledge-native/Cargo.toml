@@ -1,6 +1,6 @@
 [package]
 name = "ledge-native"
-version = "0.88.0"
+version = "0.88.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "Win32 helpers shared by the Ledge island and Ledge Desktop"

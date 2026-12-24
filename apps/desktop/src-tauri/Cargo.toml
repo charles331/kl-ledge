@@ -1,6 +1,6 @@
 [package]
 name = "ledge-desktop"
-version = "0.88.0"
+version = "0.88.1"
 edition = "2021"
 license = "Apache-2.0"
 

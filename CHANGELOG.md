@@ -4,6 +4,17 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.88.1 - 2026-12-24
+
+### Corrections
+
+- **Les maquettes d'une mission sont là dès la première demande.** Livrables liste aussi les maquettes, ou le dossier de maquettes, dont le chemin est écrit dans le texte d'une tâche, et celles des demandes qui te sont adressées. Avant, seules les preuves déclarées des tâches entre agents comptaient.
+- **Une maquette HTML rangée dans le dossier de sa mission s'affiche avec ses images.** Elles manquaient.
+- **« ▣ n » quitte les cartes du tableau Missions.** Le nombre de maquettes se lit dans le détail de la carte, sur l'onglet Livrables.
+- **« Ouvrir dans Ledge » remplace « Navigateur » sur une maquette de la carte.** Elle s'ouvre dans l'aperçu de Ledge, qui garde « Ouvrir dans le navigateur ».
+- **« Copier le chemin » donne le chemin absolu de Windows** (`\\wsl.localhost\…`), à coller dans l'Explorateur ou un navigateur. Le fichier d'une autre machine garde son chemin.
+- **Sur Windows sans WSL, Ledge ne lance plus `reg.exe`.** Des antivirus le signalaient, parfois chaque minute. Ledge Desktop lit lui-même l'environnement dans le registre.
+
 ## 0.88.0 - 2026-12-23
 
 ### Nouveautés
