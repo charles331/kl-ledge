@@ -2938,7 +2938,16 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       const parsed = SshAliasSchema.safeParse(path.slice(5));
       if (!parsed.success) { ws.close(1008, 'Invalid SSH alias'); remoteClients.delete(ws); return; }
       const alias = parsed.data;
-      void agentEnv().then(env => { if (ws.readyState === WebSocket.OPEN) (opts.ssh ?? serveSsh)(ws, alias, { env }); })
+      // The front speaks as soon as its socket opens (`client.hello`): what it sends while the agents' environment is read is kept
+      // and handed to the link, which holds it until the remote is ready.
+      const early: [WebSocket.RawData, boolean][] = [], keep = (d: WebSocket.RawData, binary: boolean) => { if (early.length < 32) early.push([d, binary]); };
+      ws.on('message', keep);
+      void agentEnv().then(env => {
+        ws.off('message', keep);
+        if (ws.readyState !== WebSocket.OPEN) return;
+        (opts.ssh ?? serveSsh)(ws, alias, { env });
+        for (const [d, binary] of early) ws.emit('message', d, binary);
+      })
         .catch(e => { send(ws, { type: 'error', message: (e as Error).message }); ws.close(1011); });
       return;
     }

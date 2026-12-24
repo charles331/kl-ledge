@@ -15,6 +15,9 @@ export function sshArgs(alias: string): string[] {
  *  still stop it: before the remote's first `snapshot`, a frame other than it, or more shell output than a login shell prints (the
  *  remote command is not Ledge; a profile's lines within `preamble`'s bounds are passed over); a malformed `snapshot`; and the
  *  frame-size and overload limits. */
+/** How many front frames wait for the remote's snapshot before the link gives up on it. */
+const EARLY_FRAMES = 32;
+
 export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: string[]) => ChildProcessWithoutNullStreams; readyMs?: number; env?: NodeJS.ProcessEnv; log?: (line: string) => void } = {}): void {
   const dropped = dropLogger(opts.log ?? daemonLog, `ssh ${alias}`);
   const child = (opts.spawn ?? (args => spawn('ssh', args, { stdio: 'pipe', env: opts.env })))(sshArgs(alias));
@@ -35,6 +38,10 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
   child.on('error', e => stop(`SSH: ${e.message}`));
   child.on('close', code => stop(`SSH connection closed (${code ?? 'signal'}). ${stderr.trim() || 'Check the alias and remote Ledge installation.'}`));
   child.stdin.on('error', e => stop(`SSH: ${e.message}`));
+  // The front's frames before the remote's snapshot: kept, a few, for when it is ready. A front speaks as soon as its socket opens
+  // (`client.hello`), and the remote may take seconds to answer through ssh.
+  const early: (string | Buffer)[] = [];
+  let earlyBytes = 0;
   off = readFrames(child.stdout, raw => {
     if (!ready && notAFrame(raw)) { if (!greeting(JSON.stringify(raw))) throw new Error(NOT_LEDGE); return; }
     let msg: ServerMessage;
@@ -54,11 +61,18 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
     if (msg.type === 'snapshot') { ready = true; clearTimeout(timer); }
     if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge connection is overloaded');
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg.type === 'snapshot' ? { ...withoutBrowserLive(msg), sshAlias: alias } : msg));
+    // What the front sent before the remote was ready (its `client.hello` at open) goes now, in order, after the snapshot.
+    if (msg.type === 'snapshot') for (const data of early.splice(0)) forward(data);
   }, e => stop(`Remote Ledge: ${e.message}`), { onBadLine: (line, e) => { if (!ready) { if (!greeting(line)) throw new Error(NOT_LEDGE); return; } dropped('?', e); } });
-  ws.on('message', data => {
+  function forward(data: unknown) {
     if (stopped) return;
     try {
-      if (!ready) throw new Error('Remote Ledge is not ready');
+      if (!ready) {
+        const frame = data as string | Buffer;
+        earlyBytes += Buffer.byteLength(frame);
+        if (early.length >= EARLY_FRAMES || earlyBytes > MAX_FRAME) throw new Error('Remote Ledge is not ready');
+        early.push(frame); return;
+      }
       if (child.stdin.writableLength > MAX_FRAME) throw new Error('SSH connection is overloaded');
       let raw: unknown, msg: ClientMessage;
       try { raw = JSON.parse(String(data)); msg = parseClientMessage(raw); }
@@ -75,6 +89,7 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
       if (isBrowserMessage(msg.type)) return;
       child.stdin.write(`${JSON.stringify(msg)}\n`);
     } catch (e) { stop((e as Error).message); }
-  });
+  }
+  ws.on('message', data => forward(data));
   ws.on('close', () => stop()); ws.on('error', () => stop());
 }

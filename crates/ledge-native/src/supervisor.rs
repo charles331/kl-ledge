@@ -651,6 +651,8 @@ mod win {
                 )
             })?;
             std::fs::create_dir_all(&self.home)?;
+            // The user's environment as the registry has it now, for the daemon's first read (regenv.rs).
+            refresh_registry(&self.home);
             // A job that forbids breaking away refuses the flag: then the daemon starts inside it.
             let child = match self.command(rt, true).spawn() {
                 Ok(c) => c,
@@ -678,6 +680,29 @@ mod win {
         }
     }
 
+    /// How often Desktop reads the registry's environment again for the daemon (only a change is written).
+    const REGISTRY_EVERY: Duration = Duration::from_secs(30);
+
+    /// Writes the registry's environment for the daemon if it changed; a failure is logged once until it changes, without
+    /// any value.
+    fn refresh_registry(home: &std::path::Path) {
+        static LAST: Mutex<String> = Mutex::new(String::new());
+        let said = match crate::regenv::refresh(home) {
+            Ok(_) => String::new(),
+            Err(e) => format!(
+                "registry environment: {} not written ({e})",
+                crate::regenv::FILE
+            ),
+        };
+        let mut last = LAST.lock().unwrap();
+        if *last != said {
+            if !said.is_empty() {
+                append_log(home, &said);
+            }
+            *last = said;
+        }
+    }
+
     /// The Windows operations for the daemon in `home` on `port`, run from `source`, the installer's runtime copied under
     /// `root` (`<local app data>\runtime`).
     pub fn windows_ops(
@@ -687,6 +712,13 @@ mod win {
         port: u16,
         emit: Box<dyn Fn(DaemonState) + Send + Sync>,
     ) -> Arc<dyn Ops> {
+        // The registry's environment, copied for the daemon while Desktop runs (regenv.rs): a variable an installer sets
+        // reaches the next agent within REGISTRY_EVERY.
+        let watched = home.clone();
+        std::thread::spawn(move || loop {
+            refresh_registry(&watched);
+            std::thread::sleep(REGISTRY_EVERY);
+        });
         Arc::new(WinOps {
             source,
             root,

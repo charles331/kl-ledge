@@ -69,8 +69,8 @@ describe('agents on native Windows', () => {
 
   it('the per-user install folders are on the agents\' PATH on Windows', async () => {
     expect(windowsAgentDirs({ USERPROFILE: 'C:\\Users\\po', LOCALAPPDATA: 'C:\\Users\\po\\AppData\\Local' })).toEqual(['C:\\Users\\po\\.local\\bin', 'C:\\Users\\po\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin']);
-    const reg = async (key: string) => key.includes('Volatile') ? '    USERPROFILE    REG_SZ    C:\\Users\\po\r\n    LOCALAPPDATA    REG_SZ    C:\\Users\\po\\AppData\\Local\r\n'
-      : key.startsWith('HKCU') ? '    Path    REG_SZ    C:\\Users\\po\\.local\\bin;C:\\u\r\n' : '    Path    REG_SZ    C:\\Windows\r\n';
+    const sz = (value: string) => ({ type: 'REG_SZ' as const, value });
+    const reg = async () => ({ logon: { USERPROFILE: sz('C:\\Users\\po'), LOCALAPPDATA: sz('C:\\Users\\po\\AppData\\Local') }, user: { Path: sz('C:\\Users\\po\\.local\\bin;C:\\u') }, machine: { Path: sz('C:\\Windows') } });
     const env = await windowsRegistryEnv(reg, { PATH: 'C:\\daemon' });
     expect(env.Path).toBe('C:\\Windows;C:\\Users\\po\\.local\\bin;C:\\u;C:\\daemon;C:\\Users\\po\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin');
   });

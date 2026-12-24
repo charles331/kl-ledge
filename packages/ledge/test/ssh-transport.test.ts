@@ -169,6 +169,33 @@ describe('SSH application transport', () => {
     await until(() => got.some(m => m.type === 'error'));
     expect(got.map(m => m.type)).toEqual(['snapshot', 'error']); expect(got[1]?.message).toBe('snapshot.request');
   });
+  // Windows, 2026-12-24: once the agents' environment came at once, the front's `client.hello` reached the link before the remote's
+  // snapshot and the link closed (« Remote Ledge is not ready »); before, the slow read had dropped it unseen.
+  it('serveSsh keeps what the front sends before the remote is ready and writes it after the snapshot, in order', async () => {
+    const { wss, port } = await wsServer();
+    wss.on('connection', ws => serveSsh(ws, 'server', { spawn: () => remote(`setTimeout(()=>out({type:'snapshot',sessions:[]}),300); process.stdin.setEncoding('utf8'); process.stdin.on('data',data=>{for(const l of data.trim().split('\\n')){const m=JSON.parse(l);out({type:'error',message:m.type});}}); keep();`) }));
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`), got: { type: string; message?: string }[] = [];
+    ws.on('message', b => got.push(JSON.parse(String(b)))); cleanup.push(() => ws.terminate());
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'client.hello', thread: [] })); ws.send(JSON.stringify({ type: 'snapshot.request' }));
+    await until(() => got.length === 3, 5_000);
+    expect(got.map(m => m.message ?? m.type)).toEqual(['snapshot', 'client.hello', 'snapshot.request']);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+  });
+  it('the daemon\'s SSH route keeps what the front sends while the agents\' environment is read', async () => {
+    let release!: () => void; const ready = new Promise<void>(r => { release = r; });
+    const seen: string[] = [];
+    const ssh: typeof serveSsh = (ws, alias, o) => serveSsh(ws, alias, { ...o, spawn: () => remote(`out({type:'snapshot',sessions:[]}); process.stdin.setEncoding('utf8'); process.stdin.on('data',data=>{for(const l of data.trim().split('\\n')){const m=JSON.parse(l);out({type:'error',message:m.type});}}); keep();`) });
+    const srv = await startServer({ store: new Store(), tmux: { setOption: async () => {} } as unknown as Tmux, port: 0, ssh, agentEnv: async () => { await ready; return process.env; } });
+    cleanup.push(() => srv.close());
+    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ssh/server`, { headers: authHeaders() });
+    ws.on('message', b => { const m = JSON.parse(String(b)) as { type: string; message?: string }; seen.push(m.message ?? m.type); }); cleanup.push(() => ws.terminate());
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'client.hello', thread: [] }));
+    await new Promise(r => setTimeout(r, 50)); release();
+    await until(() => seen.length === 2, 5_000);
+    expect(seen).toEqual(['snapshot', 'client.hello']);
+  });
   it('serveSsh drops a remote frame it does not know after the snapshot, logs it once, and stays OPEN', async () => {
     const { wss, port } = await wsServer(), logged: string[] = [];
     wss.on('connection', ws => serveSsh(ws, 'server', { log: line => logged.push(line), spawn: () => remote(`out({type:'snapshot',sessions:[]}); out({type:'future.thing'}); out({type:'future.thing',x:1}); console.log('not json'); out({type:'error',message:'after'}); keep();`) }));
