@@ -5,7 +5,7 @@ import type { Mockup, MockupFile } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 import type { Tab } from '../workspace/model';
 import { MockupsContext, useMockupActions } from './actions';
-import { metaParts, parseMockupRef, showable, stepIn, type MockupOrigin } from './model';
+import { metaParts, parseMockupRef, remoteOrigin, showable, stepIn, type MockupOrigin } from './model';
 import { keepList, knownList, moveMockup } from './open';
 import { useSessionMockups } from './useMockups';
 
@@ -69,7 +69,7 @@ export function MockupPreview({ tab, client }: MockupPreviewProps): JSX.Element 
   const path = parsed?.path ?? '';
   const { list, ready, again } = useOriginList(client, origin);
   const { store } = useContext(MockupsContext);
-  const act = useMockupActions();
+  const act = useMockupActions(remoteOrigin(origin));
   const listed = list.find(m => m.path === path);
   const [gone, setGone] = useState(false);
   const [view, setView] = useState<View>({ kind: 'page' });

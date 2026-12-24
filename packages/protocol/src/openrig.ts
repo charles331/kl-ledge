@@ -872,7 +872,7 @@ export const OpenRigCardDetailSchema = z.object({
   /** The person's « Vu » on the card's news (`openrig.newsSeen`, or the phone's), read from OpenRig's journals: one entry per gesture, with
    *  the news it closed, oldest first. Absent from an older daemon and when there is none. */
   seen: z.array(z.object({ at: z.string(), ids: z.array(z.string()) })).optional(),
-  /** The mockups the card's rows give as evidence (2A, first in Deliverables), in their order; their proofs stay in `proofs`. Absent when none. */
+  /** The mockups the card's rows give as evidence (2A, first in Deliverables), in their order, then those their texts cite (no `ref`); their proofs stay in `proofs`. Absent when none. */
   mockups: z.array(MockupSchema).max(MOCKUPS_MAX).optional().catch(undefined),
   error: z.string().optional()
 });

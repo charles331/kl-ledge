@@ -2589,7 +2589,7 @@ export const en: Messages = {
     fromSession: 'From this session', fromProject: 'From the project · docs/mockups/', recent: 'most recent', seeAll: 'See all',
     source: { session: 'written in this session', project: 'from the project', evidence: (seat: string) => `evidence from ${seat}` },
     kind: { html: 'HTML', png: 'PNG', canvas: 'CANVAS' },
-    browser: 'Browser', copy: 'Copy path', openBrowser: 'Open in the browser',
+    openLedge: 'Open in Ledge', browser: 'Browser', copy: 'Copy path', openBrowser: 'Open in the browser',
     copied: (p: string) => `Path copied: ${p}`,
     shots: (n: number) => pluralEn(n, '1 screenshot', `${n} screenshots`),
     page: 'Page', shotsTab: (n: number) => `Screenshots · ${n}`, shotOf: (i: number, n: number) => `${i} / ${n}`,

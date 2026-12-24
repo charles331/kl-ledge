@@ -2216,13 +2216,14 @@ describe('Missions › the mission card’s mockups (ouvrir les maquettes, card 
   const panel = () => screen.getByRole('complementary');
   const PROOFS = [{ kind: 'branch', label: 'docs/export-historique', ref: 'branch:docs/export-historique' }, { kind: 'evidence', label: HTML.ref, ref: HTML.ref }, { kind: 'evidence', label: GONE.ref, ref: GONE.ref }, { kind: 'evidence', label: 'docs/rapport.md', ref: 'docs/rapport.md' }];
 
-  it('« ▣ 2 » on the card opens its panel on Livrables, where the mockups come first and leave « Preuve »', async () => {
+  it('the board’s card shows no « ▣ »; its panel says « ▣ 2 » on Livrables, where the mockups come first and leave « Preuve »', async () => {
     const m = show();
-    const badge = within(cardOf('Exporter l’historique')).getByRole('button', { name: '2 maquettes' });
-    expect(badge).toHaveTextContent('▣ 2');
-    await userEvent.click(badge);
+    expect(cardOf('Exporter l’historique')).not.toHaveTextContent('▣');
+    await userEvent.click(hitOf('Exporter l’historique'));
     m.detail({ proofs: PROOFS, mockups: [HTML, GONE] });
-    expect(within(panel()).getByRole('tab', { name: 'Livrables' })).toHaveAttribute('aria-selected', 'true');
+    const tab = within(panel()).getByRole('tab', { name: 'Livrables' });
+    expect(tab).toHaveTextContent('▣ 2');
+    await userEvent.click(tab);
     const page = within(panel()).getByRole('tabpanel');
     expect(within(page).getAllByRole('heading').map(h => h.textContent)).toEqual(['Maquettes', 'Branche', 'Preuve']);
     const mk = within(page).getByRole('region', { name: 'Maquettes' });
@@ -2240,9 +2241,9 @@ describe('Missions › the mission card’s mockups (ouvrir les maquettes, card 
   });
   it('a daemon without `mockups`: no « ▣ », and Livrables as before', async () => {
     const m = show({ daemon: { ...caps, mockups: undefined } });
-    expect(within(cardOf('Exporter l’historique')).queryByRole('button', { name: /maquette/ })).toBeNull();
     await userEvent.click(hitOf('Exporter l’historique'));
     m.detail({ proofs: PROOFS, mockups: [HTML] });
+    expect(panel()).not.toHaveTextContent('▣');
     await userEvent.click(within(panel()).getByRole('tab', { name: 'Livrables' }));
     const page = within(panel()).getByRole('tabpanel');
     expect(within(page).getAllByRole('heading').map(h => h.textContent)).toEqual(['Branche', 'Preuve']);
@@ -2262,12 +2263,5 @@ describe('Missions › the mission card’s mockups (ouvrir les maquettes, card 
     expect(mk).toHaveTextContent('sur PC du bureau');
     for (const b of within(mk).queryAllByRole('button', { name: /ledge-export-historique\.html/ })) await userEvent.click(b);
     expect(openMockup).not.toHaveBeenCalled();
-  });
-  it('a card with no mockups has no « ▣ »', () => {
-    const f = fake();
-    render(<LangProvider lang="fr"><OpenRigView projects={null} notify={() => {}} client={f.client} machines={[machine({ daemon: caps })]} machine="local" section="missions"
-      sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onTab={vi.fn()} onLaunch={vi.fn()} answer={vi.fn() as never} /></LangProvider>);
-    f.board([card('n0', { title: 'Sans maquette' })]);
-    expect(cardOf('Sans maquette').querySelector('.kc-mk')).toBeNull();
   });
 });

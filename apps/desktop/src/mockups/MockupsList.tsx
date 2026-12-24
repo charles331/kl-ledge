@@ -24,7 +24,7 @@ export interface MockupsListProps {
 export function MockupsList({ origin, items, more, onAll, from, current, machine }: MockupsListProps): JSX.Element {
   const c = useI18n().t.mockups;
   const { store } = useContext(MockupsContext);
-  const act = useMockupActions();
+  const act = useMockupActions(machine !== undefined);
   const mine = items.filter(m => m.source === 'session'), project = items.filter(m => m.source !== 'session');
   const row = (m: Mockup) => (
     <MockupRow key={m.path} mockup={m} selected={m.path === current} onOpen={() => { if (store) openMockup(store, origin, m, items, from); }}

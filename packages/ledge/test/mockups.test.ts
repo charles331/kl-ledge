@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ThreadItem } from '@ledge/protocol';
-import { CARD_MOCKUPS_BYTES, cardMockups, createMockupDates, createMockupKeys, evidenceCount, evidencePath, mockupsRoot, sessionMockups, writtenMockups, type MockupDates, type MockupKeys } from '../src/daemon/mockups.js';
+import { CARD_MOCKUPS_BYTES, cardMockups, citedMockups, createMockupDates, createMockupKeys, evidenceCount, evidencePath, mockupsRoot, sessionMockups, writtenMockups, type CardRow, type MockupDates, type MockupKeys } from '../src/daemon/mockups.js';
 
 const ORIGINS = new Set(['http://tauri.localhost']);
 let dir: string, repo: string, mockups: string, outside: string;
@@ -144,9 +144,24 @@ describe('the mockup route', () => {
     expect((await get('/mockupx/a')).status).toBe(401);
   });
 
-  it('finds the nearest docs/mockups folder', () => {
+  it('serves a page of a mission’s own mockups folder with the images beside it, and nothing outside it', async () => {
+    const slice = join(dir, 'missions', 'm1', 'slices', '01');
+    mkdirSync(join(slice, 'mockups'), { recursive: true });
+    writeFileSync(join(slice, 'mockups', 'index.html'), '<img src="general.png">');
+    writeFileSync(join(slice, 'mockups', 'general.png'), 'g');
+    writeFileSync(join(slice, 'secret.html'), 's');
+    const url = pathOf(keys.urlOf(join(slice, 'mockups', 'index.html')));
+    expect((await get(url)).status).toBe(200);
+    expect((await get(url.replace('index.html', 'general.png'))).status).toBe(200);
+    expect((await get(url.replace('index.html', '../secret.html'))).status).toBe(404);
+    expect((await get(url.replace('index.html', '%2e%2e/secret.html'))).status).toBe(404);
+  });
+
+  it('finds the nearest docs/mockups folder, else the nearest mockups one', () => {
     expect(mockupsRoot('/r/docs/mockups/a/b.html')).toBe('/r/docs/mockups');
-    expect(mockupsRoot('/r/mockups/b.html')).toBeUndefined();
+    expect(mockupsRoot('/r/docs/mockups/lot/mockups/b.html')).toBe('/r/docs/mockups');
+    expect(mockupsRoot('/r/mockups/a/b.html')).toBe('/r/mockups');
+    expect(mockupsRoot('/r/other/b.html')).toBeUndefined();
   });
 });
 
@@ -264,6 +279,76 @@ describe('a card’s mockups', () => {
     expect(list[0]!.shots).toHaveLength(3);
     expect(list[2]!.path).toBe('docs/mockups/unmerged.html');
     expect(list[4]!.url).toMatch(/\/README\.html$/);
+  });
+
+  it('reads the paths a text cites: files and folders under mockups, never a URL nor the whole folder', () => {
+    const said = citedMockups('Spec : `/w/lot-6/docs/specs/s.md`. **Maquette** : `docs/mockups/lot-6/` (captures `docs/mockups/lot-6/captures/*.png`), voir [x](docs/mockups/x.html#s2), docs/mockups/y.html:12. '
+      + 'https://github.com/a/b/blob/main/docs/mockups/z.html docs/mockups/ docs/mockups/*.html rapport.html docs/notes.md /tmp/maquette-a.html', false);
+    expect(said.paths).toEqual(['docs/mockups/lot-6/', 'docs/mockups/lot-6/captures/', 'docs/mockups/x.html', 'docs/mockups/y.html', '/tmp/maquette-a.html']);
+    expect(said.bases.slice(0, 4)).toEqual(['/w/lot-6/docs/specs/s.md', '/w/lot-6/docs/specs', '/w/lot-6/docs', '/w/lot-6']);
+  });
+
+  it('lists the mockups a request only cites in its text, from the worktree it names (Hold lot 6, 2026-12-24)', async () => {
+    const wt = join(dir, 'lot-6-spec'), lot = join(wt, 'docs', 'mockups', 'lot-6');
+    mkdirSync(join(lot, 'captures'), { recursive: true });
+    mkdirSync(join(wt, 'docs', 'specs'), { recursive: true });
+    for (const f of ['Parametres.dc.html', 'captures/general.png', 'captures/tc.png']) writeFileSync(join(lot, f), 'x');
+    writeFileSync(join(wt, 'docs', 'specs', 'lot-6.md'), '#');
+    const ref = join(wt, 'docs', 'specs', 'lot-6.md');
+    const text = `- **Spec** : \`${ref}\`.\n- **Maquette** : \`docs/mockups/lot-6/\` dans le même worktree. Rien dans docs/mockups/absente.html.`;
+    const list = await cardMockups([{ seat: 'pilot-lead@hold', by: 'pilot-lead@hold', ref, text }], () => [], { keys, dates: noGit, home: dir });
+    // What opens, and not the canvas that does not; a cited path that leads nowhere is not a missing mockup.
+    expect(list.map(m => [m.name, m.seat, m.missing ?? false])).toEqual([['general.png', 'pilot-lead@hold', false], ['tc.png', 'pilot-lead@hold', false]]);
+    expect(list.every(m => m.url && m.ref === undefined)).toBe(true);
+    // The same mockup in another worktree of the project: once.
+    const copy = join(dir, 'lot-6-code', 'docs', 'mockups', 'lot-6', 'captures');
+    mkdirSync(copy, { recursive: true });
+    for (const f of ['general.png', 'neuve.png']) writeFileSync(join(copy, f), 'x');
+    const two = await cardMockups([{ seat: 'a@b', text }, { seat: 'c@d', text: `Suite dans \`${copy}\`` }], () => [], { keys, dates: noGit, home: dir });
+    expect(two.map(m => m.name)).toEqual(['general.png', 'neuve.png', 'tc.png']);
+    // Revised in the other worktree: both, the latest row's first, never the old one alone.
+    writeFileSync(join(copy, 'general.png'), 'revised');
+    const revised = await cardMockups([{ seat: 'a@b', text }, { seat: 'c@d', text: `Corrigée : \`${join(copy, 'general.png')}\`` }], () => [], { keys, dates: noGit, home: dir });
+    expect(revised.map(m => m.path)).toEqual([join(copy, 'general.png'), join(lot, 'captures', 'general.png'), join(lot, 'captures', 'tc.png')]);
+    // Cited again as evidence: once, as the evidence.
+    const both = await cardMockups([{ seat: 'a@b', text }, { seat: 'a@b', ref: join(lot, 'captures', 'tc.png'), text: '' }], () => [wt], { keys, dates: noGit, home: dir });
+    expect(both.map(m => [m.name, !!m.ref])).toEqual([['tc.png', true], ['general.png', false]]);
+  });
+
+  it('lists a mission’s own mockups folder, cited or given as evidence, and never what `..` leads to', async () => {
+    const slice = join(dir, 'm2', 'slices', '01');
+    mkdirSync(join(slice, 'mockups'), { recursive: true });
+    for (const f of ['mockups/index.html', 'mockups/a.png', 'secret.html']) writeFileSync(join(slice, f), 'x');
+    const of = (row: Partial<CardRow>) => cardMockups([{ seat: 'a@b', by: 'ux@b', ...row }], () => [], { keys, dates: noGit, home: dir }).then(l => l.map(m => [m.name, m.seat]));
+    const both = [['index.html', 'ux@b'], ['a.png', 'ux@b']];
+    expect(await of({ text: 'La voici : `~/m2/slices/01/mockups/`' })).toEqual(both);
+    expect(await of({ text: `${slice}/mockups/*.png` })).toEqual(both);
+    expect(await of({ ref: `${slice}/mockups/` })).toEqual(both);
+    expect(await of({ text: '~/m2/slices/01/mockups/../' })).toEqual([]);
+    expect(await of({ text: `tout est dans ${mockups}/` })).toEqual([]);
+  });
+
+  it('keeps a cited folder’s canvas that has screenshots', async () => {
+    const lot = join(dir, 'cv', 'docs', 'mockups', 'lot');
+    mkdirSync(lot, { recursive: true });
+    for (const f of ['Canv.dc.html', 'Canv.png', 'other.png', 'Seule.dc.html']) writeFileSync(join(lot, f), 'x');
+    expect((await cardMockups([{ seat: 'a@b', text: lot }], () => [], { keys, dates: noGit, home: dir })).map(m => m.name)).toEqual(['Canv.dc.html', 'other.png']);
+  });
+
+  it('stays quick on a long run of dots and on many rows that cite missing files', async () => {
+    const t = Date.now();
+    expect(citedMockups(`/${'.'.repeat(80_000)}a docs/mockups/x.html \`docs/mockups/réglages v2.html\``, false).paths).toEqual(['docs/mockups/réglages v2.html', 'docs/mockups/x.html', 'docs/mockups/réglages']);
+    const text = [...Array.from({ length: 4 }, (_, i) => `/w/a/b/c/d${i}/e.md`), ...Array.from({ length: 40 }, (_, i) => `docs/mockups/none-${i}.html`)].join(' ');
+    let asked = 0;
+    const list = await cardMockups(Array.from({ length: 100 }, (_, i) => ({ seat: 'a@b', text: text.replaceAll('none', `none-${i}`) })), () => { asked++; return []; }, { keys, dates: noGit, home: dir });
+    expect([list, asked]).toEqual([[], 100]);
+    expect(Date.now() - t).toBeLessThan(4000);
+  });
+
+  it('finds relative evidence from its author’s folders too, when the seat it went to has none', async () => {
+    const list = await cardMockups([{ ref: 'docs/mockups/ledge-x.html', seat: 'lead@r', by: 'ux@r' }], seat => (seat === 'ux@r' ? [repo] : []), { keys, dates: noGit, home: dir });
+    expect(list[0]).toMatchObject({ path: join(mockups, 'ledge-x.html'), seat: 'lead@r' });
+    expect(list[0]!.missing).toBeUndefined();
   });
 });
 

@@ -46,7 +46,7 @@ import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './p
 import { readOrigin } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
-import { cardMockups, createMockupDates, createMockupKeys, sessionMockups } from './mockups.js';
+import { cardMockups, createMockupDates, createMockupKeys, sessionMockups, type CardRow } from './mockups.js';
 import { createModels, type Models } from './models.js';
 import { agySlashRefusal, claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
@@ -488,7 +488,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   const mockupsHome = opts.home ?? process.env.HOME ?? '';
   /** The folders a seat's sessions work in, where a row's relative evidence is looked for: where each works now, then where it started. */
   const seatDirs = (seat: string): string[] => [...new Set(store.all().filter(x => x.rig?.seat === seat && !isArchived(x)).flatMap(x => [x.workdir, x.cwd].filter((d): d is string => !!d)))];
-  const cardMockupsOf = (evidence: ReadonlyArray<{ ref: string; seat: string }>) => cardMockups(evidence, seatDirs, { keys: mockupKeys, dates: mockupDates, home: mockupsHome });
+  const cardMockupsOf = (rows: readonly CardRow[]) => cardMockups(rows, seatDirs, { keys: mockupKeys, dates: mockupDates, home: mockupsHome });
   const board: BoardService = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, workedAt: seat => map.workedAt(seat), denied: deniedAt, proofState: (ref, seat) => knownRequest(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs, mockups: cardMockupsOf });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id), missionOfRow: id => board.missionOfRow(id), teamOf: id => board.teamOf(id), ownRow: id => board.ownRow(id), refresh: () => board.read(), missed: () => board.missed() });
   // `rig` as the person, never as a seat, and on this machine's OpenRig, whatever host `rig host select` chose for the command line:

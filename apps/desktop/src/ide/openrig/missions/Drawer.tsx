@@ -25,7 +25,7 @@ export type Tab = (typeof TABS)[number];
  * write bar stays below. Opening it asks the card's detail (`openrig.card`), and a push that changes the card asks it again. Keyed by the
  * card: another card starts afresh, a push on the same one keeps the tab, the opened tasks and what was being typed.
  */
-export function Drawer({ client, machine, card, asks, answer, perTask, news = false, sessionOf, openSeat, seats, show, openMockup, machineLabel, onClose }: {
+export function Drawer({ client, machine, card, asks, answer, perTask, news = false, sessionOf, openSeat, seats, openMockup, machineLabel, onClose }: {
   client: DaemonClient; machine: string; card: BoardCard; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
   /** The daemon acts on one task and speaks to a chosen agent (`daemon.openrigTasks`); an older one only on the card, to its holder. */ perTask: boolean;
@@ -33,7 +33,6 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
   sessionOf(seat: string): Session | undefined;
   /** Opens a seat's session, when Ledge follows it. */ openSeat(seat: string): (() => void) | undefined;
   /** The machine's running seats. */ seats: readonly string[];
-  /** A tab to show, asked from the board (« ▣ n » opens Livrables); `n` changes with each ask, the panel staying the same. */ show?: { tab: Tab; n: number } | undefined;
   /** Opens a mockup of Livrables in its preview tab (`daemon.mockups`); without it, Livrables lists none. */ openMockup?: ((m: Mockup, list: readonly Mockup[]) => void) | undefined;
   /** The machine's name, for a remote card's mockups. */ machineLabel?: string | undefined;
   onClose(): void;
@@ -80,8 +79,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
     client.send({ type: 'openrig.newsSeen', requestId, machineId: machine, card: card.id, ids });
     return undefined;
   }, [news, detail]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [tab, setTab] = useState<Tab>(show?.tab ?? 'activity');
-  useEffect(() => { if (show) setTab(show.tab); }, [show?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [tab, setTab] = useState<Tab>('activity');
   const [allTasks, setAllTasks] = useState(false);
   const [openTasks, setOpenTasks] = useState<ReadonlySet<string>>(new Set());
   const ids = useId();
@@ -105,6 +103,8 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
     setTab(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-tab=${next}]`)?.focus();
   };
+  // « ▣ n » is said here, on the tab that lists them, and never on the board's cards (the owner, 2026-12-24).
+  const mockupCount = openMockup ? detail?.mockups?.length ?? 0 : 0;
   const toggleTask = (id: string) => setOpenTasks(was => { const now = new Set(was); if (!now.delete(id)) now.add(id); return now; });
 
   // Said on each tab. Nothing is called empty before it was read, nor when the read failed or is partial.
@@ -152,7 +152,8 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
       <div className="orb-dtabs" role="tablist" aria-label={m.tabsLabel} onKeyDown={tabKeys}>
         {TABS.map(k => (
           <button key={k} type="button" role="tab" id={`${ids}${k}`} data-tab={k} aria-selected={tab === k} aria-controls={`${ids}${k}-page`} tabIndex={tab === k ? 0 : -1}
-            className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{m.tabs[k]}</button>
+            aria-description={k === 'deliverables' && mockupCount > 0 ? m.mockups(mockupCount) : undefined} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{m.tabs[k]}
+            {k === 'deliverables' && mockupCount > 0 && <span className="orb-mk" aria-hidden="true" title={m.mockups(mockupCount)}>▣ {mockupCount}</span>}</button>
         ))}
       </div>
       {TABS.map(k => (
@@ -264,7 +265,7 @@ function Deliverables({ detail, openMockup, remote }: { detail: CardDetail; open
   const mockups = openMockup ? detail.mockups ?? [] : [];
   const cited = new Set(mockups.map(x => x.ref).filter((r): r is string => r !== undefined));
   const [picked, setPicked] = useState<string | null>(null);
-  const act = useMockupActions();
+  const act = useMockupActions(remote !== undefined);
   return (
     <>
       {mockups.length > 0 && openMockup && (
@@ -272,7 +273,7 @@ function Deliverables({ detail, openMockup, remote }: { detail: CardDetail; open
           <h4>{m.mockupsTitle}</h4>
           {mockups.map(x => (
             <MockupRow key={x.ref ?? x.path} mockup={x} machine={remote} selected={picked === x.path} onOpen={() => { setPicked(x.path); openMockup(x, mockups); }}
-              onBrowser={() => { void act.browser(x); }} onCopy={() => { void act.copy(x); }} />
+              openInLedge onCopy={() => { void act.copy(x); }} />
           ))}
         </section>
       )}

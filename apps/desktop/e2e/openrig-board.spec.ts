@@ -909,7 +909,7 @@ for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] 
   });
 }
 
-// Ouvrir les maquettes, card 3 · A (docs/mockups/ledge-ouvrir-maquettes.html): « ▣ 2 » on a card opens it on Livrables, the mockups first.
+// Ouvrir les maquettes, card 3 · A (docs/mockups/ledge-ouvrir-maquettes.html): the board's card shows no « ▣ »; its panel says « ▣ 2 » on Livrables, the mockups first.
 const MK = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const MOCKUPS = [
   { path: '/home/me/ledge/docs/mockups/ledge-export-historique.html', name: 'ledge-export-historique.html', kind: 'html', source: 'evidence', seat: 'dev@ledge-dev', ref: 'docs/mockups/ledge-export-historique.html', url: 'http://127.0.0.1:47831/mockup/k/ledge-export-historique.html', at: MK(12) },
@@ -917,15 +917,18 @@ const MOCKUPS = [
 ];
 const MK_DETAIL = { l2: { thread: [], history: [], mockups: MOCKUPS, proofs: [{ kind: 'branch', label: 'docs/export-historique', ref: 'branch:docs/export-historique' }, ...MOCKUPS.map(m => ({ kind: 'evidence', label: m.ref, ref: m.ref }))] } };
 for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
-  test(`mockups on a mission card: « ▣ 2 » opens Livrables, ${lang}, ${theme}`, async ({ page }) => {
+  test(`mockups on a mission card: « ▣ 2 » only in its panel, ${lang}, ${theme}`, async ({ page }) => {
     await boot(page, { theme, lang, mockups: true, cards: { l2: { mockups: 2 } }, details: MK_DETAIL });
     const c = cardOf(page, 'Bloc de code qui dépasse à 1280 px');
-    const badge = c.locator('.kc-mk');
-    await expect(badge).toHaveText('▣ 2');
+    await expect(c).not.toContainText('▣');
     await shot(page, c, `mk-card-${lang}-${theme}`);
-    await badge.click();
-    await expect(drawer(page).getByRole('tab', { selected: true })).toHaveText(lang === 'fr' ? 'Livrables' : /Deliverables/);
+    await c.getByRole('button', { name: /^(Détails|Details)/ }).click();
+    const tab = drawer(page).getByRole('tab', { name: lang === 'fr' ? 'Livrables' : 'Deliverables' });
+    await expect(tab.locator('.orb-mk')).toHaveText('▣ 2');
+    await tab.click();
     await expect(drawer(page).getByRole('region', { name: lang === 'fr' ? 'Maquettes' : 'Mockups' })).toBeVisible();
+    await drawer(page).locator('.mk-row').first().hover();
+    await expect(drawer(page).getByRole('button', { name: lang === 'fr' ? 'Ouvrir dans Ledge' : 'Open in Ledge' }).first()).toBeVisible();
     await shot(page, drawer(page), `mk-livrables-${lang}-${theme}`);
   });
 }

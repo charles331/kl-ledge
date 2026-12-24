@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Mockup } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
 import { MESSAGES } from '../src/i18n/messages';
-import { metaParts, mockupRef, parseMockupRef, showable, stepIn, whenText } from '../src/mockups/model';
+import { MockupsContext, useMockupActions } from '../src/mockups/actions';
+import { metaParts, mockupRef, parseMockupRef, remoteOrigin, showable, stepIn, whenText } from '../src/mockups/model';
 import { MockupRow } from '../src/mockups/MockupRow';
 
 afterEach(cleanup);
@@ -65,6 +66,30 @@ describe('the preview tab’s ref', () => {
   });
 });
 
+describe('« Copier le chemin »', () => {
+  const Copy = ({ remote }: { remote?: boolean }) => { const act = useMockupActions(remote); return <button type="button" onClick={() => act.copy(HTML)}>go</button>; };
+  it('copies the absolute path as Windows opens it, and the Linux one for another machine’s file', async () => {
+    const share = (p: string) => `\\\\wsl.localhost\\Ubuntu${p.replaceAll('/', '\\')}`;
+    const writeText = vi.fn(async () => {}), notify = vi.fn();
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    (window as unknown as { __ledgeWindowsPath?: unknown }).__ledgeWindowsPath = share;
+    try {
+      const ui = (remote: boolean) => <LangProvider lang="fr"><MockupsContext.Provider value={{ notify, store: null }}><Copy remote={remote} /></MockupsContext.Provider></LangProvider>;
+      const { rerender } = render(ui(false));
+      fireEvent.click(screen.getByRole('button', { name: 'go' }));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('\\\\wsl.localhost\\Ubuntu\\w\\ledge\\docs\\mockups\\ledge-export-historique.html'));
+      await waitFor(() => expect(notify).toHaveBeenLastCalledWith(`Chemin copié : ${share(HTML.path)}`));
+      rerender(ui(true));
+      fireEvent.click(screen.getByRole('button', { name: 'go' }));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(HTML.path));
+    } finally { delete (window as unknown as { __ledgeWindowsPath?: unknown }).__ledgeWindowsPath; vi.unstubAllGlobals(); }
+  });
+  it('knows another machine’s session or card from this PC’s', () => {
+    expect([{ kind: 'session', id: 'local:s1' }, { kind: 'session', id: 's1' }, { kind: 'card', machine: 'local', card: 'c' }].map(o => remoteOrigin(o as never))).toEqual([false, false, false]);
+    expect([{ kind: 'session', id: 'nas:s1' }, { kind: 'card', machine: 'nas', card: 'c' }].map(o => remoteOrigin(o as never))).toEqual([true, true]);
+  });
+});
+
 describe('MockupRow', () => {
   const row = (m: Mockup, p: Partial<Parameters<typeof MockupRow>[0]> = {}) => {
     const onOpen = vi.fn(), onBrowser = vi.fn(), onCopy = vi.fn();
@@ -83,6 +108,18 @@ describe('MockupRow', () => {
     fireEvent.click(el);
     fireEvent.keyDown(el, { key: 'Enter' });
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+  it('on a mission card, offers « Ouvrir dans Ledge » in place of the browser, but not on a missing file nor another machine’s', () => {
+    const { onOpen } = row(HTML, { onBrowser: undefined, openInLedge: true });
+    expect(screen.queryByRole('button', { name: 'Navigateur' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir dans Ledge' }));
+    expect(onOpen).toHaveBeenCalledOnce();
+    cleanup();
+    row(GONE, { onBrowser: undefined, openInLedge: true });
+    expect(screen.queryByRole('button', { name: 'Ouvrir dans Ledge' })).toBeNull();
+    cleanup();
+    row({ ...HTML, url: undefined }, { onBrowser: undefined, openInLedge: true, machine: 'NAS' });
+    expect(screen.queryByRole('button', { name: 'Ouvrir dans Ledge' })).toBeNull();
   });
   it('gives a canvas no « Navigateur », and marks it « TOILE »', () => {
     const { el } = row(DC);

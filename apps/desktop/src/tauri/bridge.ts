@@ -236,6 +236,14 @@ export async function openFolder(path: string): Promise<string | null> {
   return invoke('open_folder', { path }).then(() => null, (e: unknown) => (typeof e === 'string' && e ? e : 'spawn'));
 }
 
+/** A path on this PC's daemon as Windows opens it: `/home/x` → `\\wsl.localhost\<distro>\home\x`. The path itself when it has no such
+ *  form (already a Windows path, a relative one), when WSL gave no distribution name, or out of Tauri (`window.__ledgeWindowsPath` answers
+ *  when a test set it). */
+export async function windowsPath(path: string): Promise<string> {
+  if (!isTauri()) return (window as unknown as { __ledgeWindowsPath?: (path: string) => string }).__ledgeWindowsPath?.(path) ?? path;
+  return invoke<string | null>('windows_path', { path }).then(p => p ?? path, () => path);
+}
+
 /** Whether Ledge launches at Windows login. `null` when it is not offered (browser, `tauri dev`). */
 export async function getAutostart(): Promise<boolean | null> {
   if (!isTauri()) return null;

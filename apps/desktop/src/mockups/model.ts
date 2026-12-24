@@ -1,3 +1,4 @@
+import { splitId } from '@ledge/fleet/machines';
 import type { Mockup } from '@ledge/protocol';
 import type { Messages } from '../i18n/messages';
 
@@ -20,6 +21,9 @@ export function parseMockupRef(ref: string): { origin: MockupOrigin; path: strin
   if (typeof o.m === 'string' && o.m && typeof o.c === 'string' && o.c) return { origin: { kind: 'card', machine: o.m, card: o.c }, path: o.p };
   return null;
 }
+
+/** Whether an origin's files are on another machine than this PC's own daemon. */
+export const remoteOrigin = (o: MockupOrigin): boolean => (o.kind === 'card' ? o.machine : splitId(o.id)?.machine ?? 'local') !== 'local';
 
 /** Whether the preview can show the page itself: a served html or png (a canvas, a missing file, another machine's file cannot). */
 export const showable = (m: Mockup): boolean => !!m.url && !m.missing && m.kind !== 'canvas';

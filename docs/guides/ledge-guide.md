@@ -248,7 +248,7 @@ Y renvoyer l'utilisateur pour retrouver une maquette sans la chercher.
 
 #### Aperçu d'une maquette (`mockup`)
 
-Une maquette en page vivante, servie par le daemon sur 127.0.0.1 : ‹ › passe à la maquette suivante de la liste, « Page | Captures » montre ses captures, « Ouvrir dans le navigateur » l'ouvre dans le navigateur de Windows. Une toile `.dc.html` ne s'ouvre pas seule (son lecteur `support.js` n'est dans aucun dépôt) : l'aperçu le dit et propose son export, ses captures ou son dossier. On l'ouvre d'un clic sur une maquette, dans une session ou dans les Livrables d'une carte de mission.
+Une maquette en page vivante, servie par le daemon sur 127.0.0.1 : ‹ › passe à la maquette suivante de la liste, « Page | Captures » montre ses captures, « Ouvrir dans le navigateur » l'ouvre dans le navigateur de Windows. Une toile `.dc.html` ne s'ouvre pas seule (son lecteur `support.js` n'est dans aucun dépôt) : l'aperçu le dit et propose son export, ses captures ou son dossier. On l'ouvre d'un clic sur une maquette, dans une session ou dans les Livrables d'une carte de mission. « Copier le chemin » donne le chemin absolu tel que Windows l'ouvre (`\\wsl.localhost\…`).
 
 Y renvoyer l'utilisateur pour consulter une maquette sans demander à un agent de l'ouvrir dans Chrome.
 
@@ -311,7 +311,7 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
   - un agent sans activité, ou qui n'a pas commencé : « Réveiller X » ;
   - une fois la réponse partie, « La reprise n'est pas encore confirmée. » reste jusqu'à ce que l'agent reprenne.
 - **« Activité » :** « En ce moment » (qui travaille, à quoi), « Historique » (tâches confiées, messages, questions et réponses, autorisations données ou refusées avec leur commande, tâches rattachées), et « Voir toutes les tâches (N) ». Une tâche se déplie ; son menu ⋯ propose « Réassigner… », « Annuler la tâche… » et, pour une attente prévue, « Lever l'attente… ».
-- **« Livrables » :** « Compte rendu » (ce que l'agent a écrit à la fin), puis la pull request, les vérifications, la branche et les preuves ; « non vérifié » marque ce que Ledge n'a pas pu contrôler.
+- **« Livrables » :** « Compte rendu » (ce que l'agent a écrit à la fin), puis la pull request, les vérifications, la branche et les preuves ; « non vérifié » marque ce que Ledge n'a pas pu contrôler. Les maquettes viennent en tête, et l'onglet en porte le nombre (« ▣ n ») : celles données en preuve, et celles dont le chemin est écrit dans le texte d'une tâche de la mission. Un clic, ou « Ouvrir dans Ledge », les ouvre dans l'aperçu.
 - **« Demande » :** la demande initiale, ses compléments et les réponses de l'utilisateur : ce qu'il a répondu aux questions, et chaque commande qu'il a autorisée ou refusée. Une autorisation réglée dans la session ou le terminal de l'agent, sans passer par OpenRig, n'y est pas : OpenRig ne garde pas qui a répondu.
 - **Écrire à un agent :** en bas du panneau, on choisit le destinataire parmi les agents de la mission et le message part dans son terminal. Un agent arrêté sur une autorisation n'est pas proposé.
 - **« Relancer » :** en bas d'une carte livrée ou archivée, une nouvelle demande liée à celle-ci, dans la même mission.

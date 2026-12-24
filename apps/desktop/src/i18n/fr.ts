@@ -2781,7 +2781,7 @@ export const fr = {
     fromSession: 'De cette session', fromProject: 'Du projet · docs/mockups/', recent: 'les plus récentes', seeAll: 'Voir toutes',
     source: { session: 'écrite dans cette session', project: 'du projet', evidence: (seat: string) => `preuve de ${seat}` },
     kind: { html: 'HTML', png: 'PNG', canvas: 'TOILE' },
-    browser: 'Navigateur', copy: 'Copier le chemin', openBrowser: 'Ouvrir dans le navigateur',
+    openLedge: 'Ouvrir dans Ledge', browser: 'Navigateur', copy: 'Copier le chemin', openBrowser: 'Ouvrir dans le navigateur',
     copied: (p: string) => `Chemin copié : ${p}`,
     shots: (n: number) => (n === 1 ? '1 capture' : `${n} captures`),
     page: 'Page', shotsTab: (n: number) => `Captures · ${n}`, shotOf: (i: number, n: number) => `${i} / ${n}`,

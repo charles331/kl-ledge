@@ -80,9 +80,6 @@
 .kc.col-mine .kc-sl { color: var(--b-coral); } .kc:is(.blocked, .stalled) .kc-sl { color: var(--warning); } .kc.working .kc-sl { color: var(--success); }
 .kc:is(.held, .held-back, .unclaimed, .col-delivered) .kc-sl { color: var(--b-ink2); }
 .kc-upd { position: relative; z-index: 1; cursor: pointer; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
-/* « ▣ n », the card's mockups (ouvrir les maquettes, card 3 · A): above the stretched button, it opens the card on Livrables. */
-.orb .kc-mk { position: relative; z-index: 1; cursor: pointer; height: 16px; padding: 0 5px; border: 0; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; letter-spacing: 0; }
-.orb .kc-mk:focus-visible { outline: 2px solid var(--focus, var(--info)); outline-offset: 1px; }
 .kc-t { font-size: 14px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kc.col-delivered .kc-t { font-weight: 500; -webkit-line-clamp: 3; }
 .kc.denied .kc-t, .kc.canceled .kc-t { text-decoration: line-through; }
@@ -140,6 +137,8 @@
 .orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
 .orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
 .orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+/* « ▣ n » on Livrables: how many mockups the panel lists. */
+.orb-mk { margin: -3px 0 -3px 6px; padding: 0 5px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; display: inline-block; vertical-align: 1px; }
 .orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
 .orb-scroll { flex: 1; min-height: 0; overflow: auto; }
 /* The three tabs (mockup #mission .page). */

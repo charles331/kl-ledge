@@ -8,7 +8,7 @@ import type { NavAction } from '../../../nav/state';
 import { sessionOfSeat } from '../../../openrig/model';
 import { Archive } from './Archive';
 import { Card, useAge, type CardAttach } from './Card';
-import { Drawer, type Tab } from './Drawer';
+import { Drawer } from './Drawer';
 import { useErrorText, useReadError } from './errorText';
 import { GateCard } from './GateCard';
 import { boardColumns, keepAttaching, NEW_MISSION, runningSeats, seatName, shownColumns, urgencyFrom, type Attaching } from './model';
@@ -30,7 +30,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
   sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The daemon sees news in OpenRig (`daemon.openrigNews`). */ news?: boolean;
-  /** The daemon lists mockups (`daemon.mockups`): « ▣ n » and Livrables' mockups, opened with this. */ mockups?: ((card: string, m: Mockup, list: readonly Mockup[]) => void) | undefined; /** The card the navigation names, or a row it shows. */ card?: string | undefined; /** The task it was named for: its card may have another id by now. */ row?: string | undefined; dispatch(a: NavAction): void;
+  /** The daemon lists mockups (`daemon.mockups`): Livrables' mockups, opened with this. */ mockups?: ((card: string, m: Mockup, list: readonly Mockup[]) => void) | undefined; /** The card the navigation names, or a row it shows. */ card?: string | undefined; /** The task it was named for: its card may have another id by now. */ row?: string | undefined; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -131,9 +131,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     }, () => setChoosing(null));
   };
   const toggleArchive = (on: boolean) => { setNamed(null); setArchiving(on); setOpen(null); setNotSaved(false); setSaid(null); };
-  // « ▣ n » opens the card on Livrables: the tab rides along, counted so that the same card asked again still switches.
-  const [showTab, setShowTab] = useState<{ tab: Tab; n: number } | undefined>(undefined);
-  const openCard = (id: string, tab?: Tab) => { setNamed(null); setOpen(id); setSaid(null); setEntered(n => n + 1); setShowTab(was => tab ? { tab, n: (was?.n ?? 0) + 1 } : undefined); };
+  const openCard = (id: string) => { setNamed(null); setOpen(id); setSaid(null); setEntered(n => n + 1); };
   /** Closes the panel and gives the focus back to its card, when that is still shown. */
   const closeCard = () => {
     const from = [...root.current?.querySelectorAll<HTMLElement>('[data-card]') ?? []].find(e => e.dataset.card === open);
@@ -282,7 +280,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
           <div role="row" className="orb-cells">
             {columns.map(c => (
               <div key={c} role="gridcell" className={`orb-cell c-${c}`}>
-                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} onMockups={mockups ? () => openCard(x.id, 'deliverables') : undefined} openSeat={openSeat(x.holder?.seat)} attach={attachOf(x)} />)}
+                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x.holder?.seat)} attach={attachOf(x)} />)}
               </div>
             ))}
           </div>
@@ -290,7 +288,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       </div>
       </div>
       {shown && <Drawer key={panel.current?.key} client={client} machine={machine} card={shown} asks={asks} answer={answer} perTask={canAttach} news={news}
-        sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} show={showTab} machineLabel={label} openMockup={mockups && ((m, list) => mockups(shown.id, m, list))} onClose={closeCard} />}
+        sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} machineLabel={label} openMockup={mockups && ((m, list) => mockups(shown.id, m, list))} onClose={closeCard} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

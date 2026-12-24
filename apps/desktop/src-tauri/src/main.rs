@@ -359,6 +359,7 @@ fn main() {
             editor::editors_available,
             editor::open_in_editor,
             folder::open_folder,
+            folder::windows_path,
             voice::voice_status,
             voice::voice_probe,
             voice::voice_configure,

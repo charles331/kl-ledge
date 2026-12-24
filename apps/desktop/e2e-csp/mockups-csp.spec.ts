@@ -98,7 +98,7 @@ test('a session: « ▣ n » in the IDE, the list beside, the live preview and i
   await shot(page, 'csp-5-export');
 });
 
-test('a mission card: « ▣ 1 » opens Livrables, and its mockup opens the live preview', async ({ page }) => {
+test('a mission card: no « ▣ » on the board, « ▣ 1 » on Livrables, and its mockup opens the live preview', async ({ page }) => {
   await production(page, []);
   await seedAtelier(page);
   const board = BOARD();
@@ -111,10 +111,12 @@ test('a mission card: « ▣ 1 » opens Livrables, and its mockup opens the live
   await page.goto('/');
   await page.getByRole('navigation', { name: /^(Barre d’activité|Activity bar)$/ }).getByRole('button', { name: /^(Rigs OpenRig|OpenRig rigs)$/ }).click();
   await page.getByRole('navigation', { name: /^(Sections d’OpenRig|OpenRig sections)$/ }).getByRole('button', { name: /^Missions/ }).click();
-  const badge = page.locator('.orb .kc .kc-mk');
-  await expect(badge).toHaveText('▣ 1');
-  await badge.click();
+  const card = page.locator('.orb .kc[data-card="l2"]');
+  await expect(card).not.toContainText('▣');
+  await card.getByRole('button', { name: /^(Détails|Details)/ }).click();
   const drawer = page.locator('.orb-drawer');
+  await expect(drawer.locator('.orb-mk')).toHaveText('▣ 1');
+  await drawer.getByRole('tab', { name: /^(Livrables|Deliverables)$/ }).click();
   await expect(drawer.getByRole('region', { name: /^(Maquettes|Mockups)$/ })).toBeVisible();
   await shot(page, 'csp-6-card');
   await drawer.locator('.mk-row', { hasText: 'ledge-csp-check.html' }).click();

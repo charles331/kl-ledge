@@ -70,9 +70,9 @@ export interface CardAttach {
  * nobody took for LATE_MS turns amber and says since when; a delivered one says its result (docs/mockups/ledge-suivi-demandes.html). The card is a container: a button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
  * `openSeat` opens the holder's session, when Ledge knows it. `attach` absent: this machine cannot attach a task.
  */
-export function Card({ card, selected, onOpen, onMockups, openSeat, attach }: {
+export function Card({ card, selected, onOpen, openSeat, attach }: {
   card: BoardCard; selected: boolean; onOpen(): void;
-  /** Opens the card on Livrables, from « ▣ n » (ouvrir les maquettes, card 3 · A). */ onMockups?: (() => void) | undefined; openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
+  openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -113,9 +113,6 @@ export function Card({ card, selected, onOpen, onMockups, openSeat, attach }: {
           {denied && <DeniedMark />}
           {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
           {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}
-          {onMockups && card.mockups !== undefined && card.mockups > 0 && (
-            <button type="button" className="kc-mk" aria-label={m.mockups(card.mockups)} onClick={onMockups}><span aria-hidden="true">▣</span> {card.mockups}</button>
-          )}
           {card.loose && (attach
             ? <button ref={badge} type="button" className="kc-loose" aria-expanded={form !== null} title={m.attach.tip} disabled={attach.busy} onClick={attach.toggle}>{m.attach.badge} <span aria-hidden="true">▾</span></button>
             : <span className="kc-loose">{m.attach.badge}</span>)}

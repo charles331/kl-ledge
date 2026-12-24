@@ -166,7 +166,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.board`, `openrig.card`, `openrig.request`, `openrig.unblock`, `openrig.note` and `openrig.gate.setup`: the Missions board and the gate (#162). */ openrigBoard: z.boolean().optional(),
   /** Answers `openrig.newsSeen` and `openrig.resultSeen`, and sends `operator.state.results` (suivi des demandes, 2A/3A); without it a front sends neither. */ openrigNews: z.boolean().optional(),
   /** Sends the gate's `person` (its delivery class) and answers `openrig.personClass` (8B); without it a front offers no switch to B. */ openrigPersonClass: z.boolean().optional(),
-  /** Answers `mockups.list`, serves `/mockup/<key>/…`, and sends `BoardCard.mockups` and the card detail's `mockups`; without it a front shows no « ▣ ». */ mockups: z.boolean().optional(),
+  /** Answers `mockups.list`, serves `/mockup/<key>/…`, and sends `BoardCard.mockups` and the card detail's `mockups`; without it a front shows no mockups. */ mockups: z.boolean().optional(),
   /** Answers `openrig.attach`, and reads `row` on `openrig.unblock` and `openrig.note` and `to` on the latter (#217); without it a front sends none of them. */ openrigTasks: z.boolean().optional(),
   /** Answers `openrig.archive` and `openrig.archiveAfter`, and says its delay in `openrig.boardChanged`: the board's archive. */ openrigArchive: z.boolean().optional(),
   /** Answers `openrig.infra` and `openrig.log`: « OpenRig › Infrastructure » (#164). */ openrigInfra: z.boolean().optional(),
