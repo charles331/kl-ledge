@@ -208,8 +208,12 @@ export function rigEnv(base: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv 
 export const stripAnsi = (s: string): string => s.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_]/g, '');
 
 export const execRun = (env: () => Promise<NodeJS.ProcessEnv>, platform?: NodeJS.Platform): RigRun => async (args, timeoutMs) => {
+  const notFound = { code: null, stdout: '', stderr: 'rig: command not found' };
+  // No `rig` on native Windows (findRig): said before the environment is read, since reading it there runs reg.exe, which an
+  // antivirus may block and report at each of the daemon's polls (Kaspersky, 2026-12-24).
+  if ((platform ?? process.platform) === 'win32') return notFound;
   const base = await env(), dir = findRig(base, undefined, undefined, platform);
-  if (!dir) return { code: null, stdout: '', stderr: 'rig: command not found' };
+  if (!dir) return notFound;
   return new Promise(res => {
     execFile(join(dir, 'rig'), args, { env: rigEnv(base, dir), timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = !err ? 0 : (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : typeof err.code === 'number' ? err.code : 1;

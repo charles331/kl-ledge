@@ -198,6 +198,13 @@ launches('a launch longer than its limit', () => {
     const failed = bench({ specs: { a: { name: 'team', path } }, up: { code: 2, stderr: 'preflight failed' } });
     expect(await failed.rig.launch(launch({ specId: 'a' }))).toMatchObject({ ok: false, error: 'preflight failed' });
   });
+  // On native Windows the user's environment comes from reg.exe, which Kaspersky blocked and reported at every poll.
+  it('execRun on native Windows answers « not found » without reading the environment', async () => {
+    const env = vi.fn(async () => ({ ...process.env }));
+    const run = execRun(env, 'win32');
+    expect(await run(['status', '--json'], 1000)).toEqual({ code: null, stdout: '', stderr: 'rig: command not found' });
+    expect(env).not.toHaveBeenCalled();
+  });
   linuxOnly('shebang')('execRun says when it stopped waiting, and only then', async () => {
     const bin = join(root, 'bin'); put(join(bin, 'rig'), '#!/bin/sh\n[ "$1" = slow ] && exec sleep 5\nexit 3\n');
     chmodSync(join(bin, 'rig'), 0o755);
