@@ -1,0 +1,8 @@
+{
+  "ledgePack": 1,
+  "name": "Mon pack",
+  "palette": {
+    "dark": { "base": "#14222e", "coral": "#4fc3d9" },
+    "light": { "base": "#eef6f9", "coral": "#0f7f97" }
+  }
+}

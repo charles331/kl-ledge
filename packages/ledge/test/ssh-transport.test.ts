@@ -156,6 +156,33 @@ describe('SSH application transport', () => {
     await until(() => got.length === 1); expect(got).toEqual([{ type: 'snapshot.request' }]);
     input.end(); await done;
   });
+  it('bridge: this machine\'s packs never cross it, either way, and its snapshot does not offer them', async () => {
+    const { wss, port } = await wsServer(), input = new PassThrough(), output = new PassThrough();
+    const got: unknown[] = []; let text = ''; output.on('data', b => { text += String(b); });
+    wss.on('connection', ws => {
+      ws.send(JSON.stringify({ type: 'snapshot', sessions: [], daemon: { version: '0.88.0', install: 'npm', systemd: true, packs: true } }));
+      ws.send(JSON.stringify({ type: 'packs.listed', rid: 'r', dir: '/home/me/.ledge/packs', packs: [] }));
+      ws.send(JSON.stringify({ type: 'error', message: 'after' }));
+      ws.on('message', b => got.push(JSON.parse(String(b))));
+    });
+    const done = bridge({ input, output, port });
+    await until(() => text.includes('after'));
+    expect(text).not.toContain('packs');
+    input.write('{"type":"packs.list","rid":"r"}\n{"type":"packs.image","rid":"r","pack":"port","file":"boat.png"}\n{"type":"snapshot.request"}\n');
+    await until(() => got.length === 1); expect(got).toEqual([{ type: 'snapshot.request' }]);
+    input.end(); await done;
+  });
+  it('serveSsh: a peer\'s packs never reach the front, the front\'s asks never reach the peer', async () => {
+    const { wss, port } = await wsServer();
+    wss.on('connection', ws => serveSsh(ws, 'server', { spawn: () => remote(`out({type:'snapshot',sessions:[],daemon:{version:'0.88.0',install:'npm',systemd:true,packs:true}}); out({type:'packs.listed',rid:'r',dir:'/d',packs:[]}); process.stdin.setEncoding('utf8'); process.stdin.on('data',data=>{for(const l of data.trim().split('\\n'))out({type:'error',message:JSON.parse(l).type})})`) }));
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`), got: { type: string; message?: string; daemon?: Record<string, unknown> }[] = [];
+    ws.on('message', b => got.push(JSON.parse(String(b)))); cleanup.push(() => ws.terminate());
+    await until(() => got.length >= 1);
+    expect(got[0]!.daemon).not.toHaveProperty('packs');
+    ws.send(JSON.stringify({ type: 'packs.list', rid: 'r' })); ws.send(JSON.stringify({ type: 'snapshot.request' }));
+    await until(() => got.some(m => m.type === 'error'));
+    expect(got.map(m => m.type)).toEqual(['snapshot', 'error']); expect(got[1]?.message).toBe('snapshot.request');
+  });
   it('serveSsh: the peer\'s browsers never reach the front, the front\'s browser messages never reach the peer', async () => {
     const { wss, port } = await wsServer();
     wss.on('connection', ws => serveSsh(ws, 'server', { spawn: () => remote(`out({type:'snapshot',sessions:[],daemon:{version:'0.41.0',install:'npm',systemd:true,browserLive:true}}); out({type:'browser.live',id:'s',state:'live',tabs:1,url:'http://localhost/secret'}); out({type:'browser.frame',id:'s',data:'/9j/x',at:'2026-11-03T16:00:00.000Z',live:true}); process.stdin.setEncoding('utf8'); process.stdin.on('data',data=>{for(const l of data.trim().split('\\n')){const m=JSON.parse(l);out({type:'error',message:m.type});}}); keep();`) }));
