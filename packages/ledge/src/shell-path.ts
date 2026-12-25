@@ -1,5 +1,7 @@
-import { win32 } from 'node:path';
+import { join, win32 } from 'node:path';
 import { execFile } from 'node:child_process';
+import { readFile, stat } from 'node:fs/promises';
+import { paths } from './paths.js';
 import { log } from './log.js';
 
 /** The command that prints a login shell's environment, NUL-separated: `env` is a program, so any shell runs it alike. */
@@ -42,42 +44,72 @@ export function loginShellEnv(opts: { shell?: string; timeoutMs?: number; comman
   });
 }
 
-/** The string values of one `reg query <key>` output: `    NAME    REG_SZ    value` (names may hold spaces). */
-type RegValues = Record<string, { type: string; value: string }>;
-export function parseRegQuery(out: string): RegValues {
-  const values: RegValues = {};
-  for (const line of out.split(/\r?\n/)) {
-    const m = /^ {4}(.+?) {4}(REG_SZ|REG_EXPAND_SZ)(?: {4}(.*))?$/.exec(line);
-    if (m) values[m[1]!] = { type: m[2]!, value: m[3] ?? '' };
+/** The string values of one registry key, by name: what `windowsRegistryEnv` builds the environment from. */
+export type RegValues = Record<string, { type: 'REG_SZ' | 'REG_EXPAND_SZ'; value: string }>;
+/** The three keys Windows builds a new process's environment from: the machine's
+ *  (HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment), the logon's (HKCU\Volatile Environment: USERNAME,
+ *  USERPROFILE, APPDATA… where the machine's USERNAME is SYSTEM) and the user's (HKCU\Environment). */
+export type RegistrySnapshot = { machine: RegValues; logon: RegValues; user: RegValues };
+
+/** The file Ledge Desktop writes the three keys to (`crates/ledge-native/src/regenv.rs`), in the Ledge folder. */
+export const REGISTRY_FILE = 'registry-env.json';
+const SOURCES = ['machine', 'logon', 'user'] as const;
+
+/** One key's values from the file: string types only; anything else is left out. */
+function regValues(x: unknown): RegValues {
+  const out: RegValues = {};
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return out;
+  for (const [name, v] of Object.entries(x as Record<string, unknown>)) {
+    const o = v as { type?: unknown; value?: unknown } | null;
+    if (o && (o.type === 'REG_SZ' || o.type === 'REG_EXPAND_SZ') && typeof o.value === 'string') out[name] = { type: o.type, value: o.value };
   }
-  return values;
+  return out;
 }
 
-const MACHINE_ENV = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
-/** What Windows sets at logon (USERNAME, USERPROFILE, APPDATA…), over the machine's: there USERNAME is SYSTEM. */
-const LOGON_ENV = 'HKCU\\Volatile Environment';
-const USER_ENV = 'HKCU\\Environment';
-
-/** `reg query <key>` under the UTF-8 code page: reg.exe writes in the console's code page, an OEM one on many PCs,
- *  which would garble a non-ASCII value. */
-export function regCommand(key: string): { file: string; args: string[] } {
-  return { file: 'cmd', args: ['/d', '/s', '/c', `chcp 65001 >nul & reg query "${key}"`] };
+/** The registry snapshot in a file's text, or null when it is not one (another version, not JSON). */
+export function parseRegistryFile(text: string): RegistrySnapshot | null {
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { return null; }
+  if (!j || typeof j !== 'object' || (j as { version?: unknown }).version !== 1) return null;
+  const o = j as Record<string, unknown>;
+  return { machine: regValues(o.machine), logon: regValues(o.logon), user: regValues(o.user) };
 }
-const regQuery = (key: string) => new Promise<string>((resolve, reject) => {
-  const { file, args } = regCommand(key);
-  execFile(file, args, { windowsHide: true, timeout: 5000, windowsVerbatimArguments: true }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
-});
 
 /**
- * Windows: the environment a new process of the user gets, read where Windows keeps it: the machine's, then the
- * logon's, then the user's (each wins over the one before); `Path` is the machine's and the user's joined, then the
- * folders only `base` has (Desktop's Git, the agents it installed). `%NAME%` is expanded against `base` then these
- * values, as Windows does (`Path` last); an unknown one is kept as written. A source reg.exe cannot read is skipped,
- * and said in the log.
+ * Reads the registry snapshot Desktop keeps in `file`, again only when the file changed (its modification time and size):
+ * no process is started. Null when there is none (a daemon started without Desktop) or it cannot be read: the daemon then
+ * keeps its own environment. Said once in the log each time that changes; the values are never logged.
  */
-export async function windowsRegistryEnv(run: (key: string) => Promise<string> = regQuery, base: NodeJS.ProcessEnv = process.env): Promise<Record<string, string>> {
-  const read = (key: string) => run(key).then(parseRegQuery, (e: Error) => { log(`registry environment: ${key} not read (${e.message.split('\n')[0]})`); return {} as RegValues; });
-  const [machine, logon, user] = await Promise.all([read(MACHINE_ENV), read(LOGON_ENV), read(USER_ENV)]);
+export function registryFileReader(file: () => string, fs: { stat(p: string): Promise<{ mtimeMs: number; size: number }>; readFile(p: string, enc: 'utf8'): Promise<string> } = { stat, readFile }): () => Promise<RegistrySnapshot | null> {
+  let seen: { stamp: string; snap: RegistrySnapshot | null } | null = null;
+  let said = '';
+  const say = (what: string) => { if (what !== said) { said = what; if (what) log(`registry environment: ${what}`); } };
+  return async () => {
+    const path = file();
+    const st = await fs.stat(path).catch(() => null);
+    if (!st) { seen = null; say(`${REGISTRY_FILE} not found, the daemon's own environment is used`); return null; }
+    const stamp = `${st.mtimeMs}:${st.size}`;
+    if (seen?.stamp !== stamp) {
+      const snap = await fs.readFile(path, 'utf8').then(parseRegistryFile, () => null);
+      seen = { stamp, snap };
+    }
+    say(seen.snap ? '' : `${REGISTRY_FILE} not readable, the daemon's own environment is used`);
+    return seen.snap;
+  };
+}
+
+const readRegistryFile = registryFileReader(() => join(paths().dir, REGISTRY_FILE));
+
+/**
+ * Windows: the environment a new process of the user gets, from the three keys Windows keeps it in (Desktop's snapshot,
+ * `registryFileReader`): the machine's, then the logon's, then the user's (each wins over the one before); `Path` is the
+ * machine's and the user's joined, then the folders only `base` has (Desktop's Git, the agents it installed). `%NAME%` is
+ * expanded against `base` then these values, as Windows does (`Path` last); an unknown one is kept as written. With no
+ * snapshot, `base`'s Path and the agents' folders only.
+ */
+export async function windowsRegistryEnv(read: () => Promise<RegistrySnapshot | null> = readRegistryFile, base: NodeJS.ProcessEnv = process.env): Promise<Record<string, string>> {
+  const snap = await read().catch(() => null);
+  const { machine, logon, user } = snap ?? { machine: {}, logon: {}, user: {} };
   const sources = [machine, logon, user];
   const isPath = (k: string) => k.toUpperCase() === 'PATH';
   const lookup = new Map<string, string>();

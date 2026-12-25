@@ -633,6 +633,42 @@ describe('multi-machine connections', () => {
     expect(listings().at(-1)).toMatchObject({ requestId: 'c2', id: 'local:nova' });
     expect(got.filter(m => m.type === 'error')).toEqual([]);
   });
+  it('routes mockups.list to the session\'s machine; another machine\'s mockups keep their paths, not their URLs; offline and outdated', () => {
+    const { client, local, server, got } = setup();
+    const listings = () => got.filter(m => m.type === 'mockups.listing');
+    const mk = { path: '/r/docs/mockups/x.html', name: 'x.html', kind: 'html' as const, source: 'project' as const, url: 'http://127.0.0.1:47831/mockup/k/x.html', shots: [{ path: '/r/docs/mockups/x-s1.png', name: 'x-s1.png', url: 'http://127.0.0.1:47831/mockup/k/x-s1.png' }] };
+    client.send({ type: 'mockups.list', requestId: 'm1', id: 'server:otto' });
+    client.send({ type: 'mockups.list', requestId: 'm2', id: 'local:nova', all: true });
+    expect(server.sent).toEqual([{ type: 'mockups.list', requestId: 'm1', id: 'otto' }]);
+    expect(local.sent).toEqual([{ type: 'mockups.list', requestId: 'm2', id: 'nova', all: true }]);
+    local.emit({ type: 'mockups.listing', requestId: 'm1', id: 'otto', items: [mk], more: 0 }); // not the machine asked
+    expect(listings()).toEqual([]);
+    server.emit({ type: 'mockups.listing', requestId: 'm1', id: 'otto', items: [mk], more: 2 });
+    expect(listings()).toEqual([{ type: 'mockups.listing', requestId: 'm1', id: 'server:otto', more: 2, items: [{ path: mk.path, name: 'x.html', kind: 'html', source: 'project', shots: [{ path: mk.shots[0]!.path, name: 'x-s1.png' }] }] }]);
+    local.emit({ type: 'mockups.listing', requestId: 'm2', id: 'nova', items: [mk], more: 0 });
+    expect(listings().at(-1)).toEqual({ type: 'mockups.listing', requestId: 'm2', id: 'local:nova', items: [mk], more: 0 });
+    client.send({ type: 'mockups.list', requestId: 'm3', id: 'server:otto' });
+    server.emit({ type: 'error', message: 'invalid message', request: 'mockups.list' });
+    expect(listings().at(-1)).toEqual({ type: 'mockups.listing', requestId: 'm3', id: 'server:otto', items: [], more: 0, error: 'outdated' });
+    client.send({ type: 'mockups.list', requestId: 'm4', id: 'server:otto' });
+    server.set('unreachable');
+    client.send({ type: 'mockups.list', requestId: 'm5', id: 'server:otto' });
+    expect(listings().slice(-2).map(m => m.type === 'mockups.listing' && [m.requestId, m.error])).toEqual([['m4', 'offline'], ['m5', 'offline']]);
+    expect(got.filter(m => m.type === 'error')).toEqual([]);
+  });
+  it('a card\'s mockups from another machine keep their paths, not their URLs', () => {
+    const { client, local, server, got } = setup();
+    const mk = { path: '/r/x.html', name: 'x.html', kind: 'html' as const, source: 'evidence' as const, seat: 'design-ux@r', ref: 'x.html', url: 'http://127.0.0.1:47831/mockup/k/x.html' };
+    const detail = (requestId: string) => ({ type: 'openrig.cardDetail' as const, requestId, id: 'c', thread: [], proofs: [], history: [], mockups: [mk] });
+    const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.88.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigBoard: true, mockups: true } } as ServerMessage;
+    server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); local.emit(newer);
+    client.send({ type: 'openrig.card', requestId: 'd1', id: 'c', machineId: 'server' });
+    client.send({ type: 'openrig.card', requestId: 'd2', id: 'c', machineId: 'local' });
+    server.emit(detail('d1'));
+    local.emit(detail('d2'));
+    const details = got.filter(m => m.type === 'openrig.cardDetail');
+    expect(details.map(m => m.type === 'openrig.cardDetail' && [m.machineId, m.mockups?.[0]?.url])).toEqual([['server', undefined], ['local', mk.url]]);
+  });
   it('routes OpenRig asks to their machine, tags each answer with it, answers offline and outdated', () => {
     const { client, local, server, got } = setup();
     const rig = () => got.filter(m => m.type === 'openrig.state' || m.type === 'openrig.done');

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendAttach, setArchiveAfter, useOpenRigArchive, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { COORDINATOR_SEAT, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
+import type { Mockup } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { sessionOfSeat } from '../../../openrig/model';
@@ -25,10 +26,11 @@ const NAMED_MS = 30_000;
  * task do. An unreachable or offline board keeps the
  * last one read, « hors ligne ».
  */
-export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, news = false, card, row, dispatch }: {
+export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, news = false, mockups, card, row, dispatch }: {
   client: DaemonClient; machine: string; label: string; board: OpenRigBoardState; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The daemon sees news in OpenRig (`daemon.openrigNews`). */ news?: boolean; /** The card the navigation names, or a row it shows. */ card?: string | undefined; /** The task it was named for: its card may have another id by now. */ row?: string | undefined; dispatch(a: NavAction): void;
+  sessions: readonly Session[]; state: OpenRigState | null; canAttach: boolean; /** The daemon sees news in OpenRig (`daemon.openrigNews`). */ news?: boolean;
+  /** The daemon lists mockups (`daemon.mockups`): Livrables' mockups, opened with this. */ mockups?: ((card: string, m: Mockup, list: readonly Mockup[]) => void) | undefined; /** The card the navigation names, or a row it shows. */ card?: string | undefined; /** The task it was named for: its card may have another id by now. */ row?: string | undefined; dispatch(a: NavAction): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -286,7 +288,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       </div>
       </div>
       {shown && <Drawer key={panel.current?.key} client={client} machine={machine} card={shown} asks={asks} answer={answer} perTask={canAttach} news={news}
-        sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} onClose={closeCard} />}
+        sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} machineLabel={label} openMockup={mockups && ((m, list) => mockups(shown.id, m, list))} onClose={closeCard} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

@@ -240,6 +240,18 @@ Les fichiers modifiés par une session, avec un diff par fichier. On l'ouvre par
 
 Y renvoyer l'utilisateur pour lire ce qu'un agent a modifié.
 
+#### Maquettes (`mockups`)
+
+Les maquettes d'une session : d'abord les fichiers `.html` et `.png` qu'elle a écrits sous un `docs/mockups/`, puis les plus récentes du dossier `docs/mockups/` de son projet (« Voir toutes »). Les captures d'une maquette sont regroupées sous elle. On l'ouvre par le `▣ n` de la barre du bas de la session, qui n'apparaît que s'il y a des maquettes ; il s'ouvre à côté, dans un groupe lié. Hors de l'IDE, la même liste est l'onglet « ▣ Maquettes » du panneau de droite.
+
+Y renvoyer l'utilisateur pour retrouver une maquette sans la chercher.
+
+#### Aperçu d'une maquette (`mockup`)
+
+Une maquette en page vivante, servie par le daemon sur 127.0.0.1 : ‹ › passe à la maquette suivante de la liste, « Page | Captures » montre ses captures, « Ouvrir dans le navigateur » l'ouvre dans le navigateur de Windows. Une toile `.dc.html` ne s'ouvre pas seule (son lecteur `support.js` n'est dans aucun dépôt) : l'aperçu le dit et propose son export, ses captures ou son dossier. On l'ouvre d'un clic sur une maquette, dans une session ou dans les Livrables d'une carte de mission. « Copier le chemin » donne le chemin absolu tel que Windows l'ouvre (`\\wsl.localhost\…`).
+
+Y renvoyer l'utilisateur pour consulter une maquette sans demander à un agent de l'ouvrir dans Chrome.
+
 #### Terminal (`terminal`)
 
 Un terminal en onglet : celui d'un agent (attaché, on peut y taper), la capture d'un siège (lecture seule) ou un shell. Le « + ▾ » du panneau du bas ouvre un shell : WSL, PowerShell, l'invite de commandes, Git Bash, Ledge (les CLI `ledge` et `rig`) ou SSH vers une machine. Un terminal se glisse du panneau du bas vers un groupe, ou hors de la fenêtre, et revient en le déposant sur le panneau du bas.
@@ -299,7 +311,7 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
   - un agent sans activité, ou qui n'a pas commencé : « Réveiller X » ;
   - une fois la réponse partie, « La reprise n'est pas encore confirmée. » reste jusqu'à ce que l'agent reprenne.
 - **« Activité » :** « En ce moment » (qui travaille, à quoi), « Historique » (tâches confiées, messages, questions et réponses, autorisations données ou refusées avec leur commande, tâches rattachées), et « Voir toutes les tâches (N) ». Une tâche se déplie ; son menu ⋯ propose « Réassigner… », « Annuler la tâche… » et, pour une attente prévue, « Lever l'attente… ».
-- **« Livrables » :** « Compte rendu » (ce que l'agent a écrit à la fin), puis la pull request, les vérifications, la branche et les preuves ; « non vérifié » marque ce que Ledge n'a pas pu contrôler.
+- **« Livrables » :** « Compte rendu » (ce que l'agent a écrit à la fin), puis la pull request, les vérifications, la branche et les preuves ; « non vérifié » marque ce que Ledge n'a pas pu contrôler. Les maquettes viennent en tête, et l'onglet en porte le nombre (« ▣ n ») : celles données en preuve, et celles dont le chemin est écrit dans le texte d'une tâche de la mission. Un clic, ou « Ouvrir dans Ledge », les ouvre dans l'aperçu.
 - **« Demande » :** la demande initiale, ses compléments et les réponses de l'utilisateur : ce qu'il a répondu aux questions, et chaque commande qu'il a autorisée ou refusée. Une autorisation réglée dans la session ou le terminal de l'agent, sans passer par OpenRig, n'y est pas : OpenRig ne garde pas qui a répondu.
 - **Écrire à un agent :** en bas du panneau, on choisit le destinataire parmi les agents de la mission et le message part dans son terminal. Un agent arrêté sur une autorisation n'est pas proposé.
 - **« Relancer » :** en bas d'une carte livrée ou archivée, une nouvelle demande liée à celle-ci, dans la même mission.

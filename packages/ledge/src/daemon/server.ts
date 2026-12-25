@@ -46,6 +46,7 @@ import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './p
 import { readOrigin } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
+import { cardMockups, createMockupDates, createMockupKeys, sessionMockups, type CardRow } from './mockups.js';
 import { createModels, type Models } from './models.js';
 import { agySlashRefusal, claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
@@ -481,7 +482,15 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   /** The Missions card that shows a task, or a question to the person, from the board's last read. */
   const cardOf = (rowId: string): string | undefined => board.cardShowing(rowId);
   const map: MapService = opts.map ?? createMap({ state: () => openrig.state(), http: fetchHttpIn(3000), path: join(openrigDir, 'last-map.json'), cardOf, missionOf: id => { const on = cardOf(id); return on === undefined ? undefined : board.missionOf(on); }, background: resting, denied: deniedAt, acts: () => board.standing(), ...(opts.home ? { home: opts.home } : {}) });
-  const board: BoardService = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, workedAt: seat => map.workedAt(seat), denied: deniedAt, proofState: (ref, seat) => knownRequest(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs });
+  // Ouvrir les maquettes: their read keys and dates; the port is the server's once it listens.
+  let servedPort = 0;
+  const mockupKeys = createMockupKeys({ port: () => servedPort, allowOrigin: originAllowed });
+  const mockupDates = createMockupDates();
+  const mockupsHome = opts.home ?? process.env.HOME ?? '';
+  /** The folders a seat's sessions work in, where a row's relative evidence is looked for: where each works now, then where it started. */
+  const seatDirs = (seat: string): string[] => [...new Set(store.all().filter(x => x.rig?.seat === seat && !isArchived(x)).flatMap(x => [x.workdir, x.cwd].filter((d): d is string => !!d)))];
+  const cardMockupsOf = (rows: readonly CardRow[]) => cardMockups(rows, seatDirs, { keys: mockupKeys, dates: mockupDates, home: mockupsHome });
+  const board: BoardService = opts.board ?? createBoard({ state: async () => map.saw(await openrig.state()), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: resting, workedAt: seat => map.workedAt(seat), denied: deniedAt, proofState: (ref, seat) => knownRequest(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs, mockups: cardMockupsOf });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id), missionOfRow: id => board.missionOfRow(id), teamOf: id => board.teamOf(id), ownRow: id => board.ownRow(id), refresh: () => board.read(), missed: () => board.missed() });
   // `rig` as the person, never as a seat, and on this machine's OpenRig, whatever host `rig host select` chose for the command line:
   // the API's calls go there too. A stop may take longer than a read.
@@ -619,7 +628,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   const commands = opts.commands ?? createCommands({ env: agentEnv, ...(opts.claudeBin ? { claudeBin: opts.claudeBin } : {}) });
   const models = opts.models ?? createModels({ env: agentEnv, omp: async () => ompChoices(await omp.catalog(opts.home ?? homedir())) });
   const token = await ensureDaemonToken();
-  const httpServer = createServer(unauthorized);
+  // Plain HTTP is no daemon API, but for the mockups' keyed read-only route.
+  const httpServer = createServer((req, res) => { if (!mockupKeys.serve(req, res)) unauthorized(req, res); });
   const sockets = new Set<Socket>();
   httpServer.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   const wss = new WebSocketServer({
@@ -642,6 +652,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   });
   wss.on('error', e => log(`daemon server error: ${e.message}`));
   const port = (httpServer.address() as { port: number }).port;
+  servedPort = port;
 
   const machinesFile = opts.machinesFile ?? paths().machines;
   /** The machines list shared by every local front; copied so state never aliases DEFAULT_MACHINES. */
@@ -1062,7 +1073,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, packs: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, packs: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, mockups: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1922,6 +1933,17 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         const session = msg.sessionId ? store.get(msg.sessionId) : undefined;
         if (msg.sessionId && !session) return reply({ type: 'document.error', requestId: msg.requestId, path: msg.path, code: 'session_missing' });
         return reply(await readDocument(msg, { cwd: session?.cwd, workdir: session?.workdir, home: opts.home ?? process.env.HOME ?? '' }));
+      }
+      case 'mockups.list': {
+        const ses = store.get(msg.id);
+        if (!ses) return reply({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, items: [], more: 0, error: 'unknown session' });
+        try {
+          const r = await sessionMockups(ses, history?.items(msg.id) ?? [], { keys: mockupKeys, dates: mockupDates }, { ...(msg.all ? { all: true } : {}) });
+          return reply({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, ...r });
+        } catch (e) {
+          log(`mockups.list failed: ${(e as Error).message}`);
+          return reply({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, items: [], more: 0, error: 'read_failed' });
+        }
       }
       case 'repos.inspect': return reply({ type: 'repos.info', requestId: msg.requestId, repos: await inspectRepos(msg.paths, { home: opts.home }) });
       // Lot 11: home, then the parents of the recent and live folders outside it. Answered even when it fails: an `error` for
@@ -2919,7 +2941,16 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       const parsed = SshAliasSchema.safeParse(path.slice(5));
       if (!parsed.success) { ws.close(1008, 'Invalid SSH alias'); remoteClients.delete(ws); return; }
       const alias = parsed.data;
-      void agentEnv().then(env => { if (ws.readyState === WebSocket.OPEN) (opts.ssh ?? serveSsh)(ws, alias, { env }); })
+      // The front speaks as soon as its socket opens (`client.hello`): what it sends while the agents' environment is read is kept
+      // and handed to the link, which holds it until the remote is ready.
+      const early: [WebSocket.RawData, boolean][] = [], keep = (d: WebSocket.RawData, binary: boolean) => { if (early.length < 32) early.push([d, binary]); };
+      ws.on('message', keep);
+      void agentEnv().then(env => {
+        ws.off('message', keep);
+        if (ws.readyState !== WebSocket.OPEN) return;
+        (opts.ssh ?? serveSsh)(ws, alias, { env });
+        for (const [d, binary] of early) ws.emit('message', d, binary);
+      })
         .catch(e => { send(ws, { type: 'error', message: (e as Error).message }); ws.close(1011); });
       return;
     }

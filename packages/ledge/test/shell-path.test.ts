@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { envCommand, loginShellEnv, parseEnv } from '../src/shell-path.js';
-import { parseRegQuery, windowsRegistryEnv, userEnv, regCommand, overlayEnv } from '../src/shell-path.js';
+import { parseRegistryFile, registryFileReader, windowsRegistryEnv, userEnv, overlayEnv, type RegistrySnapshot, type RegValues } from '../src/shell-path.js';
+import { readFileSync } from 'node:fs';
 import { linuxOnly } from './platform.js';
 
 describe('envCommand', () => {
@@ -35,67 +36,81 @@ describe('loginShellEnv', () => {
 });
 
 describe('the user environment on Windows (registry)', () => {
-  const HKCU = [
-    '', 'HKEY_CURRENT_USER\\Environment',
-    '    Path    REG_EXPAND_SZ    C:\\Users\\u\\node;%USERPROFILE%\\bin',
-    '    TEMP    REG_EXPAND_SZ    %USERPROFILE%\\AppData\\Local\\Temp',
-    '    IntelliJ IDEA    REG_SZ    C:\\Program Files\\JetBrains\\bin',
-    '    Weird    REG_EXPAND_SZ    %NOPE%\\x',
-    '    Count    REG_DWORD    0x1',
-    '    Empty    REG_SZ    ',
-    '',
-  ].join('\r\n');
-  const HKLM = [
-    '', 'HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
-    '    Path    REG_EXPAND_SZ    %SystemRoot%\\system32;C:\\Program Files\\Git\\cmd',
-    '    TEMP    REG_EXPAND_SZ    %SystemRoot%\\TEMP',
-    '    JAVA_HOME    REG_SZ    C:\\jdk',
-    '',
-  ].join('\r\n');
-  const run = async (key: string) => (key.startsWith('HKCU') ? HKCU : HKLM);
-
-  it('parses reg query: names with spaces, string types only', () => {
-    expect(parseRegQuery(HKCU)).toEqual({
-      Path: { type: 'REG_EXPAND_SZ', value: 'C:\\Users\\u\\node;%USERPROFILE%\\bin' },
-      TEMP: { type: 'REG_EXPAND_SZ', value: '%USERPROFILE%\\AppData\\Local\\Temp' },
-      'IntelliJ IDEA': { type: 'REG_SZ', value: 'C:\\Program Files\\JetBrains\\bin' },
-      Weird: { type: 'REG_EXPAND_SZ', value: '%NOPE%\\x' },
-      Empty: { type: 'REG_SZ', value: '' },
-    });
-  });
+  const sz = (value: string) => ({ type: 'REG_SZ' as const, value }), ex = (value: string) => ({ type: 'REG_EXPAND_SZ' as const, value });
+  const USER: RegValues = {
+    Path: ex('C:\\Users\\u\\node;%USERPROFILE%\\bin'),
+    TEMP: ex('%USERPROFILE%\\AppData\\Local\\Temp'),
+    'IntelliJ IDEA': sz('C:\\Program Files\\JetBrains\\bin'),
+    Weird: ex('%NOPE%\\x'),
+    Empty: sz(''),
+  };
+  const MACHINE: RegValues = {
+    Path: ex('%SystemRoot%\\system32;C:\\Program Files\\Git\\cmd'),
+    TEMP: ex('%SystemRoot%\\TEMP'),
+    JAVA_HOME: sz('C:\\jdk'),
+  };
+  const snap = (s: Partial<RegistrySnapshot>) => async (): Promise<RegistrySnapshot> => ({ machine: {}, logon: {}, user: {}, ...s });
+  const read = snap({ machine: MACHINE, user: USER });
 
   it('machine then user, the user winning, Path joined, %VAR% expanded, an unknown one kept', async () => {
-    const env = await windowsRegistryEnv(run, { USERPROFILE: 'C:\\Users\\u', SystemRoot: 'C:\\WINDOWS' });
+    const env = await windowsRegistryEnv(read, { USERPROFILE: 'C:\\Users\\u', SystemRoot: 'C:\\WINDOWS' });
     expect(env.Path).toBe('C:\\WINDOWS\\system32;C:\\Program Files\\Git\\cmd;C:\\Users\\u\\node;C:\\Users\\u\\bin;C:\\Users\\u\\.local\\bin'); // + Claude Code's per-user folder
     expect(env.TEMP).toBe('C:\\Users\\u\\AppData\\Local\\Temp');
     expect(env.JAVA_HOME).toBe('C:\\jdk');
     expect(env.Weird).toBe('%NOPE%\\x');
+    expect(env['IntelliJ IDEA']).toBe('C:\\Program Files\\JetBrains\\bin');
   });
 
   it('keeps the daemon\'s own Path folders after the registry\'s (what Desktop adds: its Git, the agents it installed)', async () => {
-    const env = await windowsRegistryEnv(run, { USERPROFILE: 'C:\\Users\\u', SystemRoot: 'C:\\WINDOWS', Path: 'C:\\Ledge\\git\\cmd;C:\\WINDOWS\\system32;C:\\Ledge\\codex' });
+    const env = await windowsRegistryEnv(read, { USERPROFILE: 'C:\\Users\\u', SystemRoot: 'C:\\WINDOWS', Path: 'C:\\Ledge\\git\\cmd;C:\\WINDOWS\\system32;C:\\Ledge\\codex' });
     expect(env.Path).toBe('C:\\WINDOWS\\system32;C:\\Program Files\\Git\\cmd;C:\\Users\\u\\node;C:\\Users\\u\\bin;C:\\Ledge\\git\\cmd;C:\\Ledge\\codex;C:\\Users\\u\\.local\\bin');
   });
 
   it('takes the logon values (Volatile Environment) over the machine ones: USERNAME is the user, not SYSTEM', async () => {
-    const VOL = ['', 'HKEY_CURRENT_USER\\Volatile Environment', '    USERNAME    REG_SZ    u', '    USERPROFILE    REG_SZ    C:\\Users\\u', ''].join('\r\n');
-    const M = ['', 'HKEY_LOCAL_MACHINE\\...', '    USERNAME    REG_SZ    SYSTEM', '    HOMEDIR    REG_EXPAND_SZ    C:\\Users\\%USERNAME%', ''].join('\r\n');
-    const env = await windowsRegistryEnv(async k => (k.includes('Volatile') ? VOL : k.startsWith('HKLM') ? M : ''), {});
+    const env = await windowsRegistryEnv(snap({ logon: { USERNAME: sz('u'), USERPROFILE: sz('C:\\Users\\u') }, machine: { USERNAME: sz('SYSTEM'), HOMEDIR: ex('C:\\Users\\%USERNAME%') } }), {});
     expect(env.USERNAME).toBe('u');
     expect(env.HOMEDIR).toBe('C:\\Users\\u');
   });
 
   it('expands a REG_EXPAND_SZ that references another one', async () => {
-    const U = ['', 'HKEY_CURRENT_USER\\Environment', '    JAVA_HOME    REG_EXPAND_SZ    %USERPROFILE%\\jdk', '    Path    REG_EXPAND_SZ    %JAVA_HOME%\\bin', ''].join('\r\n');
-    const env = await windowsRegistryEnv(async k => (k === 'HKCU\\Environment' ? U : ''), { USERPROFILE: 'C:\\Users\\u' });
+    const env = await windowsRegistryEnv(snap({ user: { JAVA_HOME: ex('%USERPROFILE%\\jdk'), Path: ex('%JAVA_HOME%\\bin') } }), { USERPROFILE: 'C:\\Users\\u' });
     expect(env.JAVA_HOME).toBe('C:\\Users\\u\\jdk');
     expect(env.Path).toBe('C:\\Users\\u\\jdk\\bin;C:\\Users\\u\\.local\\bin');
   });
 
-  it('asks reg.exe under the UTF-8 code page, whatever the PC\'s OEM one', () => {
-    const { file, args } = regCommand('HKCU\\Environment');
-    expect(file).toBe('cmd');
-    expect(args.join(' ')).toMatch(/chcp 65001 >nul & reg query "HKCU\\Environment"/);
+  it('with no snapshot (no Desktop), the daemon\'s own Path and the agents\' folders, as when a key could not be read', async () => {
+    const env = await windowsRegistryEnv(async () => null, { USERPROFILE: 'C:\\Users\\u', Path: 'C:\\WINDOWS;C:\\Ledge\\git' });
+    expect(env).toEqual({ Path: 'C:\\WINDOWS;C:\\Ledge\\git;C:\\Users\\u\\.local\\bin' });
+  });
+
+  it('Desktop\'s file: version 1, string types only; anything else is no snapshot', () => {
+    const text = JSON.stringify({ version: 1, machine: MACHINE, logon: {}, user: { ...USER, Count: { type: 'REG_DWORD', value: '1' }, Bad: { type: 'REG_SZ', value: 3 } } });
+    expect(parseRegistryFile(text)).toEqual({ machine: MACHINE, logon: {}, user: USER });
+    expect(parseRegistryFile(JSON.stringify({ version: 2, machine: MACHINE }))).toBeNull();
+    expect(parseRegistryFile('not json')).toBeNull();
+  });
+
+  it('reads the file again only when it changed, never starts a process, and says once that it is missing', async () => {
+    const files = new Map<string, { text: string; mtimeMs: number }>();
+    let reads = 0;
+    const fs = {
+      stat: async (p: string) => { const f = files.get(p); if (!f) throw new Error('ENOENT'); return { mtimeMs: f.mtimeMs, size: f.text.length }; },
+      readFile: async (p: string) => { reads++; return files.get(p)!.text; },
+    };
+    const reader = registryFileReader(() => 'C:\\l\\registry-env.json', fs);
+    expect(await reader()).toBeNull();
+    files.set('C:\\l\\registry-env.json', { text: JSON.stringify({ version: 1, machine: MACHINE, logon: {}, user: {} }), mtimeMs: 1 });
+    expect((await reader())?.machine).toEqual(MACHINE);
+    expect((await reader())?.machine).toEqual(MACHINE);
+    expect(reads).toBe(1);
+    files.set('C:\\l\\registry-env.json', { text: JSON.stringify({ version: 1, machine: {}, logon: {}, user: USER }), mtimeMs: 2 });
+    expect((await reader())?.user).toEqual(USER);
+    expect(reads).toBe(2);
+  });
+
+  it('nothing in the daemon runs reg.exe any more', () => {
+    const src = readFileSync(new URL('../src/shell-path.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/reg(\.exe)?['" ]+query|\breg query\b/i);
   });
 
   it('overlayEnv: on Windows a variable is replaced whatever its case (PATH and Path are one); elsewhere case counts', () => {

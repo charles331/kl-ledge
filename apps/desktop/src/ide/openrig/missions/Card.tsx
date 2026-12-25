@@ -71,7 +71,8 @@ export interface CardAttach {
  * `openSeat` opens the holder's session, when Ledge knows it. `attach` absent: this machine cannot attach a task.
  */
 export function Card({ card, selected, onOpen, openSeat, attach }: {
-  card: BoardCard; selected: boolean; onOpen(): void; openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
+  card: BoardCard; selected: boolean; onOpen(): void;
+  openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;

@@ -30,6 +30,8 @@ export interface SessionBarProps {
   notify(text: string): void;
   /** « +N −N »: the session's Changes beside it, in a linked group. */
   onChanges(): void;
+  /** « ▣ n » (ouvrir les maquettes, card 9): the session's mockups, their list's linked group's colour when it is open, and opening it beside. */
+  mockups?: { count: number; link: Link | null; open(): void } | null;
   /** Where the agent's screen runs (« wsl », « ssh · host »), while the tab is on its Terminal view; else null. */
   terminal?: string | null;
   /** « N sous-agents »: how many, and showing them in the sidebar. */
@@ -62,7 +64,7 @@ const k = (n: number) => `${Math.round(n / 1000)}k`;
  * (what the session page's heading said: an IDE tab has none), « Interrompre » while the agent works, and « +N −N », which
  * opens the Changes beside. Never a usage limit: the status bar says those. It narrows with its group (ide.css @container).
  */
-export function SessionBar({ client, session, project, files, besideLink, notify, onChanges, terminal = null, kids = 0, onShowKids, browser = null, onBrowser, pr = null, onPr, prUnknown = null, prMachine = '', onPrUnknown, inField = false }: SessionBarProps): JSX.Element {
+export function SessionBar({ client, session, project, files, besideLink, notify, onChanges, mockups = null, terminal = null, kids = 0, onShowKids, browser = null, onBrowser, pr = null, onPr, prUnknown = null, prMachine = '', onPrUnknown, inField = false }: SessionBarProps): JSX.Element {
   const { t } = useI18n();
   const tb = t.session.browser;
   const relief = session.handover && !reliefDone(session.handover) ? session.handover : null;
@@ -141,6 +143,12 @@ export function SessionBar({ client, session, project, files, besideLink, notify
             <DiffGlyph />
             {plus > 0 && <span className="a">+{plus}</span>}
             {minus > 0 && <span className="d">−{minus}</span>}
+          </button>
+        )}
+        {mockups && mockups.count > 0 && (
+          <button type="button" className={cls('dchip', mockups.link && 'on')} title={t.mockups.pill(mockups.count)} onClick={mockups.open}>
+            {mockups.link && <span className={`lk lk-${mockups.link}`} aria-hidden="true" />}
+            <span aria-hidden="true">▣</span><span>{mockups.count}</span>
           </button>
         )}
       </span>

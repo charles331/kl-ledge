@@ -16,6 +16,7 @@ import type { ShellsAvailable } from './term/shells';
 // Last, over every other sheet: the « Atelier » skin (issue #28), scoped to :root[data-skin="atelier"].
 import './styles/atelier-skin.css';
 import './styles/atelier-tree.css';
+import './styles/mockups.css';
 
 purgeObsolete();
 

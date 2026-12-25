@@ -2209,6 +2209,7 @@ export const en: Messages = {
         nobody: 'nobody is working on it', waitsRow: 'Waits for', wakeAt: (time: string) => `wake-up at ${time}`,
         acts: { waits: 'waits for you', works: 'working', prompt: 'at the prompt', waiting: 'waiting', silent: 'no activity', ended: 'finished' },
         details: 'Details ›', updates: (n: number) => `${n} ${n > 1 ? 'updates' : 'update'}`,
+        mockups: (n: number) => `${n} ${n > 1 ? 'mockups' : 'mockup'}`, mockupsTitle: 'Mockups',
         drawer: (title: string) => `Card: ${title}`, close: 'Close',
         tabs: { activity: 'Activity', deliverables: 'Deliverables', request: 'Request' }, tabsLabel: 'Details',
         lead: (who: string) => `Lead · ${who}`, looseBy: (who: string) => `No mission · created by ${who}`,
@@ -2581,5 +2582,32 @@ export const en: Messages = {
       tool: (tool: string) => `Tool not found on this PC: ${tool}.`, model: (tool: string, model: string) => `Unknown model for ${tool}: ${model}.`
     },
     why: { cwd: (dir: string) => `folder not found: ${dir}`, tool: (tool: string) => `tool missing: ${tool}`, timeout: 'not typed within 30 min (session busy)' },
+  },
+  mockups: {
+    tab: 'Mockups',
+    listTitle: (session: string) => `▣ Mockups · ${session}`, pill: (n: number) => `Mockups: ${n} · beside, in a linked group`,
+    fromSession: 'From this session', fromProject: 'From the project · docs/mockups/', recent: 'most recent', seeAll: 'See all',
+    source: { session: 'written in this session', project: 'from the project', evidence: (seat: string) => `evidence from ${seat}` },
+    kind: { html: 'HTML', png: 'PNG', canvas: 'CANVAS' },
+    openLedge: 'Open in Ledge', browser: 'Browser', copy: 'Copy path', openBrowser: 'Open in the browser',
+    copied: (p: string) => `Path copied: ${p}`,
+    shots: (n: number) => pluralEn(n, '1 screenshot', `${n} screenshots`),
+    page: 'Page', shotsTab: (n: number) => `Screenshots · ${n}`, shotOf: (i: number, n: number) => `${i} / ${n}`,
+    prevMockup: 'Previous mockup', nextMockup: 'Next mockup', prevShot: 'Previous screenshot', nextShot: 'Next screenshot',
+    notAlone: 'does not open alone',
+    canvasTitle: 'This canvas does not open alone',
+    canvasBody: 'It needs its reader, support.js, which is not in the repository. Ledge cannot show it.',
+    canvasShots: (n: number) => pluralEn(n, '1 screenshot next to it:', `${n} screenshots next to it:`),
+    seeShots: 'See the screenshots', openFolder: 'Open the folder', openExport: 'Open the export', exportNext: 'An HTML export sits next to it.',
+    folderFailed: (reason: string) => `The folder couldn’t open: ${reason}`,
+    missing: 'Not found', missingWhy: 'moved or deleted',
+    on: (machine: string) => `on ${machine}`, elsewhere: (machine: string) => `It is on ${machine}: Ledge can’t show it here.`,
+    goneTitle: 'Not found', goneBody: 'This mockup was moved or deleted.',
+    browserFailed: (reason: string) => `The browser couldn’t open: ${reason}`,
+    windowsSilent: 'Windows isn’t answering.',
+    when: {
+      now: 'just now', minutes: (n: number) => `${n} min ago`,
+      today: (time: string) => `today, ${time}`, yesterday: (time: string) => `yesterday, ${time}`, day: (day: string, time: string) => `${day}, ${time}`
+    }
   }
 };

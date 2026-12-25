@@ -137,6 +137,8 @@
 .orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
 .orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
 .orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+/* « ▣ n » on Livrables: how many mockups the panel lists. */
+.orb-mk { margin: -3px 0 -3px 6px; padding: 0 5px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; display: inline-block; vertical-align: 1px; }
 .orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
 .orb-scroll { flex: 1; min-height: 0; overflow: auto; }
 /* The three tabs (mockup #mission .page). */

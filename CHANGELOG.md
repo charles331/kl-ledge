@@ -4,6 +4,31 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.88.1 - 2026-12-24
+
+### Corrections
+
+- **Les maquettes d'une mission sont là dès la première demande.** Livrables liste aussi les maquettes, ou le dossier de maquettes, dont le chemin est écrit dans le texte d'une tâche, et celles des demandes qui te sont adressées. Avant, seules les preuves déclarées des tâches entre agents comptaient.
+- **Une maquette HTML rangée dans le dossier de sa mission s'affiche avec ses images.** Elles manquaient.
+- **« ▣ n » quitte les cartes du tableau Missions.** Le nombre de maquettes se lit dans le détail de la carte, sur l'onglet Livrables.
+- **« Ouvrir dans Ledge » remplace « Navigateur » sur une maquette de la carte.** Elle s'ouvre dans l'aperçu de Ledge, qui garde « Ouvrir dans le navigateur ».
+- **« Copier le chemin » donne le chemin absolu de Windows** (`\\wsl.localhost\…`), à coller dans l'Explorateur ou un navigateur. Le fichier d'une autre machine garde son chemin.
+- **Sur Windows sans WSL, Ledge ne lance plus `reg.exe`.** Des antivirus le signalaient, parfois chaque minute. Ledge Desktop lit lui-même l'environnement dans le registre.
+
+## 0.88.0 - 2026-12-23
+
+### Nouveautés
+
+- **Ouvrir les maquettes depuis Ledge.** Une session qui a des maquettes a un onglet « ▣ Maquettes » : d'abord celles qu'elle a écrites, puis les plus récentes de `docs/mockups/` du projet, avec « Voir toutes ». Dans l'IDE, la pastille « ▣ n » de la barre de la session ouvre cette liste à côté.
+- **« ▣ n » sur une carte de mission**, quand ses lignes donnent des maquettes en preuve. Un clic ouvre Livrables, où les maquettes viennent en tête.
+- **L'aperçu dans Ledge.** Une maquette s'ouvre dans un onglet, avec ‹ › pour passer à la suivante, ses captures, « Copier le chemin » et « Ouvrir dans le navigateur ». Une toile `.dc.html` est signalée « ne s'ouvre pas seule » et propose son export, ses captures ou son dossier.
+- **« Diviser en bas ».** Un groupe d'éditeurs se divise aussi vers le bas, d'un niveau : par le bouton de sa barre, le menu d'un onglet ou la palette. Ctrl Alt ↑ / ↓ déplace l'onglet dans la colonne, et un onglet lâché sur le bas d'un groupe ouvre un groupe dessous.
+
+### Corrections
+
+- **Une mise à jour ne se dit plus « échouée » pendant que le service redémarre.** L'arrêt de `systemctl restart` par le redémarrage lui-même était lu comme un échec.
+- **Une version publiée juste après une mise à jour s'installe.** La mise à jour interroge le registre npm au lieu de sa liste de versions en cache, qui répondait « No matching version found ».
+
 ## 0.87.0 - 2026-12-23
 
 ### Nouveautés

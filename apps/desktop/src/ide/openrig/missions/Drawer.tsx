@@ -2,6 +2,9 @@ import { memo, useEffect, useId, useRef, useState, type JSX, type KeyboardEvent,
 import type { DaemonClient } from '@ledge/fleet';
 import { useCardDetail, type CardDetail } from '@ledge/fleet/openrigBoard';
 import { CARD_REPORTS_MAX, type BoardCard, type CardReport, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type Session } from '@ledge/protocol';
+import type { Mockup } from '@ledge/protocol';
+import { MockupRow } from '../../../mockups/MockupRow';
+import { useMockupActions } from '../../../mockups/actions';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useClock, useFact, useKindLabel } from './Card';
@@ -13,7 +16,7 @@ import { Now, Tasks } from './Tasks';
 import { RelaunchBar, WriteBar } from './WriteBar';
 
 const TABS = ['activity', 'deliverables', 'request'] as const;
-type Tab = (typeof TABS)[number];
+export type Tab = (typeof TABS)[number];
 
 /**
  * A card's panel (#217; docs/mockups/ledge-missions-answer.html): its state, title, lead and last word, then what it needs from the person
@@ -22,14 +25,17 @@ type Tab = (typeof TABS)[number];
  * write bar stays below. Opening it asks the card's detail (`openrig.card`), and a push that changes the card asks it again. Keyed by the
  * card: another card starts afresh, a push on the same one keeps the tab, the opened tasks and what was being typed.
  */
-export function Drawer({ client, machine, card, asks, answer, perTask, news = false, sessionOf, openSeat, seats, onClose }: {
+export function Drawer({ client, machine, card, asks, answer, perTask, news = false, sessionOf, openSeat, seats, openMockup, machineLabel, onClose }: {
   client: DaemonClient; machine: string; card: BoardCard; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
   /** The daemon acts on one task and speaks to a chosen agent (`daemon.openrigTasks`); an older one only on the card, to its holder. */ perTask: boolean;
   /** The daemon sees news in OpenRig (`daemon.openrigNews`): opening the panel sends « Vu » for the news it shows. */ news?: boolean;
   sessionOf(seat: string): Session | undefined;
   /** Opens a seat's session, when Ledge follows it. */ openSeat(seat: string): (() => void) | undefined;
-  /** The machine's running seats. */ seats: readonly string[]; onClose(): void;
+  /** The machine's running seats. */ seats: readonly string[];
+  /** Opens a mockup of Livrables in its preview tab (`daemon.mockups`); without it, Livrables lists none. */ openMockup?: ((m: Mockup, list: readonly Mockup[]) => void) | undefined;
+  /** The machine's name, for a remote card's mockups. */ machineLabel?: string | undefined;
+  onClose(): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -97,6 +103,8 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
     setTab(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-tab=${next}]`)?.focus();
   };
+  // « ▣ n » is said here, on the tab that lists them, and never on the board's cards (the owner, 2026-12-24).
+  const mockupCount = openMockup ? detail?.mockups?.length ?? 0 : 0;
   const toggleTask = (id: string) => setOpenTasks(was => { const now = new Set(was); if (!now.delete(id)) now.add(id); return now; });
 
   // Said on each tab. Nothing is called empty before it was read, nor when the read failed or is partial.
@@ -114,7 +122,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
           live={live} forms={perTask ? forms : undefined} seats={seats} />
       </>
     ),
-    deliverables: detail && (detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && <p>{m.noOuts}</p>),
+    deliverables: detail && (detail.proofs.length > 0 || (openMockup && detail.mockups?.length) ? <Deliverables detail={detail} openMockup={openMockup} remote={machine !== 'local' ? machineLabel ?? machine : undefined} /> : whole && <p>{m.noOuts}</p>),
     // A daemon older than the tasks does not say what was asked: that is not « no request ».
     request: detail && (detail.request ? <Request request={detail.request} /> : whole && <><h4>{m.firstRequest}</h4><p>{!detail.tasks ? errorText('outdated') : card.loose ? m.noRequestLoose : m.noRequest}</p></>)
   };
@@ -144,7 +152,8 @@ export function Drawer({ client, machine, card, asks, answer, perTask, news = fa
       <div className="orb-dtabs" role="tablist" aria-label={m.tabsLabel} onKeyDown={tabKeys}>
         {TABS.map(k => (
           <button key={k} type="button" role="tab" id={`${ids}${k}`} data-tab={k} aria-selected={tab === k} aria-controls={`${ids}${k}-page`} tabIndex={tab === k ? 0 : -1}
-            className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{m.tabs[k]}</button>
+            aria-description={k === 'deliverables' && mockupCount > 0 ? m.mockups(mockupCount) : undefined} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{m.tabs[k]}
+            {k === 'deliverables' && mockupCount > 0 && <span className="orb-mk" aria-hidden="true" title={m.mockups(mockupCount)}>▣ {mockupCount}</span>}</button>
         ))}
       </div>
       {TABS.map(k => (
@@ -240,7 +249,8 @@ function Result({ report }: { report: CardReport }): JSX.Element {
 }
 
 /** « Livrables »: the requests, the checks, the branches and the other proofs, each with its state in words when it has one. */
-function Deliverables({ detail }: { detail: CardDetail }): JSX.Element {
+function Deliverables({ detail, openMockup, remote }: { detail: CardDetail; openMockup?: ((m: Mockup, list: readonly Mockup[]) => void) | undefined;
+  /** The card's machine, when it is not this one: its mockups have no URL here, and the row says « · sur {machine} » (design-ux, 20:02Z). */ remote?: string | undefined }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const groups = { pr: ['pr'], checks: ['ci', 'review'], branch: ['branch'], evidence: ['evidence'] } as const;
@@ -251,10 +261,24 @@ function Deliverables({ detail }: { detail: CardDetail }): JSX.Element {
     const label = p.kind === 'pr' ? (/^PR\b/i.test(p.label) ? p.label : m.pr(`${/^\d+$/.test(p.label) ? '#' : ''}${p.label}`)) : p.kind === 'ci' || p.kind === 'review' ? `${m.checks[p.kind]} · ${p.label}` : p.label;
     return state ? `${label} · ${m.proofStates[state]}` : label;
   };
+  // Ouvrir les maquettes, card 3 · A: the cited mockups come first, and their proofs leave « Preuves » so as not to show twice.
+  const mockups = openMockup ? detail.mockups ?? [] : [];
+  const cited = new Set(mockups.map(x => x.ref).filter((r): r is string => r !== undefined));
+  const [picked, setPicked] = useState<string | null>(null);
+  const act = useMockupActions(remote !== undefined);
   return (
     <>
+      {mockups.length > 0 && openMockup && (
+        <section aria-label={m.mockupsTitle}>
+          <h4>{m.mockupsTitle}</h4>
+          {mockups.map(x => (
+            <MockupRow key={x.ref ?? x.path} mockup={x} machine={remote} selected={picked === x.path} onOpen={() => { setPicked(x.path); openMockup(x, mockups); }}
+              openInLedge onCopy={() => { void act.copy(x); }} />
+          ))}
+        </section>
+      )}
       {(Object.keys(groups) as Array<keyof typeof groups>).map(g => {
-        const rows = detail.proofs.filter(p => (groups[g] as readonly string[]).includes(p.kind));
+        const rows = detail.proofs.filter(p => (groups[g] as readonly string[]).includes(p.kind) && !(p.kind === 'evidence' && cited.has(p.ref)));
         return rows.length > 0 && (
           <section key={g} aria-label={m.outs[g]}>
             <h4>{m.outs[g]}</h4>

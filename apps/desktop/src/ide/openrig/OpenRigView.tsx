@@ -3,6 +3,7 @@ import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, Projects, ServerMessage, Session } from '@ledge/protocol';
+import type { Mockup } from '@ledge/protocol';
 import { useI18n } from '../../i18n/lang';
 import { type NavAction, type OpenRigSection, type TeamRef } from '../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../openrig/install';
@@ -28,6 +29,7 @@ export interface OpenRigViewProps {
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[]; projects: Projects | null;
   /** A toast; `settings`: with the button that opens the editor's setting. */ notify(text: string, settings?: boolean): void;
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
+  /** Opens a card's mockup in its preview tab, with the card's list for ‹ › (ouvrir les maquettes, card 3 · A). */ openMockup?: ((card: string, m: Mockup, list: readonly Mockup[]) => void) | undefined;
   /** Sends an answer to the machine that holds the ask (the app's « À toi » answers, with their wait); a direct send when absent. */
   answer?(machineId: string, qitemId: string, answer: HumanAnswer): Promise<OpenRigAnswered>;
 }
@@ -47,7 +49,7 @@ const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string,
   client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
 });
 
-export function OpenRigView({ client, machines, machine, section, role, seat, card, row, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
+export function OpenRigView({ client, machines, machine, section, role, seat, card, row, team, sessions, asks, output, projects, notify, dispatch, onTab, onLaunch, answer, openMockup }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -109,7 +111,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, ca
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
-      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} news={shown?.daemon?.openrigNews === true} card={card} row={row} dispatch={dispatch} />;
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} canAttach={shown?.daemon?.openrigTasks === true} news={shown?.daemon?.openrigNews === true} mockups={shown?.daemon?.mockups === true ? openMockup ?? (() => undefined) : undefined} card={card} row={row} dispatch={dispatch} />;
     }
     if (!state) return null;
     return <Overview state={state} machine={machine} label={label} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />;

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { CardRow } from '../src/daemon/mockups.js';
 import { CARD_REPORT_MAX, CARD_REPORTS_MAX, OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
 import { CHAIN_MAX, createBoard, HANDOFF_MAX, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
@@ -25,12 +26,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; denied?: (seat: string) => BoardDenied | undefined; archiveAfter?: number | (() => number); proofState?: BoardDeps['proofState'] }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; denied?: (seat: string) => BoardDenied | undefined; archiveAfter?: number | (() => number); proofState?: BoardDeps['proofState']; mockups?: BoardDeps['mockups'] }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.proofState ? { proofState: o.proofState } : {}), ...(o.denied ? { denied: o.denied } : {}),
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.proofState ? { proofState: o.proofState } : {}), ...(o.denied ? { denied: o.denied } : {}), ...(o.mockups ? { mockups: o.mockups } : {}),
     ...(o.archiveAfter ? { archiveAfter: typeof o.archiveAfter === 'function' ? o.archiveAfter : () => o.archiveAfter as number } : {})
   });
   return { ...f, board };
@@ -2026,6 +2027,50 @@ describe('#217 board: a mission\'s detail', () => {
     ]);
     expect(asked).toContainEqual(['12', BACK]);
     expect((await boardOf({ rows }).board.detail('a')).proofs.find(p => p.label === '13')!.state).toBe('unverified');
+  });
+
+  it('ouvrir les maquettes: « ▣ n » counts the distinct mockup evidence of the card\'s rows; its panel lists them, each with its seat', async () => {
+    const rows = [
+      row('a', PERSON, BACK, 'in-progress', '17:00', { tags: M1, evidenceRef: 'docs/mockups/ledge-x.html' }),
+      row('b', LEAD, QA, 'in-progress', '17:10', { tags: M1, evidenceRef: 'docs/mockups/ledge-x.html#s2' }),
+      row('c', LEAD, QA, 'in-progress', '17:20', { tags: M1, evidenceRef: 'https://github.com/o/r/pull/15' }),
+      row('d', LEAD, BACK, 'in-progress', '17:30', { tags: M1, evidenceRef: 'docs/mockups/autre.png' })
+    ];
+    const asked: CardRow[][] = [];
+    const mockups: BoardDeps['mockups'] = async ev => { asked.push([...ev]); return [{ path: '/r/docs/mockups/ledge-x.html', name: 'ledge-x.html', kind: 'html', source: 'evidence', seat: BACK, ref: 'docs/mockups/ledge-x.html' }]; };
+    const { board } = boardOf({ rows, mockups });
+    const read = await board.read();
+    expect(card(read.cards, 'a')?.mockups).toBe(2);
+    const d = await board.detail('a');
+    expect(d.mockups?.map(m => m.name)).toEqual(['ledge-x.html']);
+    expect(asked[0]).toEqual(expect.arrayContaining([expect.objectContaining({ ref: 'docs/mockups/ledge-x.html', seat: BACK }), expect.objectContaining({ ref: 'docs/mockups/ledge-x.html#s2', seat: QA, by: LEAD }), expect.objectContaining({ ref: 'docs/mockups/autre.png', seat: BACK })]));
+    // Without the mockups, a card says none.
+    const plain = boardOf({ rows });
+    expect(card((await plain.board.read()).cards, 'a')?.mockups).toBeUndefined();
+    expect((await plain.board.detail('a')).mockups).toBeUndefined();
+  });
+
+  it('ouvrir les maquettes: a row of another mission that this work waits on gives none', async () => {
+    const rows = [
+      row('a', PERSON, BACK, 'blocked', '17:00', { tags: M1, blockedOn: 'x' }),
+      row('x', QA, BACK, 'in-progress', '17:10', { tags: ['mission:autre'], body: 'docs/mockups/autre/m2.html' })
+    ];
+    const asked: CardRow[][] = [];
+    await boardOf({ rows, mockups: async r => { asked.push([...r]); return []; } }).board.detail('a');
+    expect(JSON.stringify(asked)).not.toContain('m2.html');
+  });
+
+  it('ouvrir les maquettes: a row without evidence gives its text, and a request to the person is its author\'s', async () => {
+    const rows = [
+      row('a', PERSON, BACK, 'in-progress', '17:00', { tags: M1 }),
+      row('b', LEAD, PERSON, 'pending', '17:10', { tags: M1, summary: 'Valider la maquette', body: 'Voir docs/mockups/lot-6/' })
+    ];
+    rows.push(row('n', LEAD, PERSON, 'done', '17:20', { tags: M1, humanIntent: 'update', evidenceRef: '/m/mockups/index.html', summary: 'La voici' }));
+    const asked: CardRow[][] = [];
+    await boardOf({ rows, mockups: async r => { asked.push([...r]); return []; } }).board.detail('a');
+    expect(asked[0]).toContainEqual({ seat: LEAD, by: LEAD, text: 'Valider la maquette\nVoir docs/mockups/lot-6/' });
+    // News sent to the person, whose evidence no card listed.
+    expect(asked[0]).toContainEqual({ seat: LEAD, by: LEAD, ref: '/m/mockups/index.html', text: 'La voici' });
   });
 
   it('a `pr:` tag of several lines names no request: it is left out, and the mission can still be read', async () => {
