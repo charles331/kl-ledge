@@ -30,7 +30,7 @@ export function ActivityBar({ layout, onLayout, onTab, activeTab, badge, prsFail
       <Icon d={d} size={18} />
     </button>
   );
-  const mark = badge.perm ? <span className="ide-badge">{badge.perm}</span> : badge.ask ? <span className="ide-badge amber">{badge.ask}</span> : null;
+  const mark = badge.perm ? <span className="ide-badge approval">{badge.perm}</span> : badge.ask ? <span className="ide-badge amber">{badge.ask}</span> : null;
   return (
     // Its Atelier and Réglages open previews (spec 2026-11-26-preview-tabs §5.2).
     <nav className="ide-activity" aria-label={t.ide.activityLabel} onClickCapture={e => noteClick(e.nativeEvent)}>

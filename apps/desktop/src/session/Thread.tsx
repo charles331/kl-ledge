@@ -635,7 +635,7 @@ function Foot({ run, waiting, wait, thinking, seedKey, now }: {
   const { t, lang } = useI18n();
   const th = t.session.thread;
   if (waiting) return (
-    <li className="cw-foot waiting" role="status">
+    <li className="cw-foot waiting" data-waits={waiting.kind} role="status">
       <span className="cw-foot-mark" aria-hidden="true"><i /></span>
       <span className="cw-foot-text">{th.waits[waiting.kind](waiting.asker)} {th.resumes}</span>
     </li>

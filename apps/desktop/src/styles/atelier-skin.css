@@ -94,9 +94,9 @@
 :root[data-skin="atelier"] .ide-lay { border-radius: 10px; background: var(--at-line); }
 
 /* ---------- 3 · Inside the panels ---------- */
-/* A request waiting for the person: the card takes the coral's tint, its primary button the coral itself. */
+/* A request waiting for the person: the card takes the approval's tint, its primary button the coral itself. */
 :root[data-skin="atelier"] .pending-card { border-radius: var(--radius-lg); }
-:root[data-skin="atelier"] .pending-card.approval { border-color: color-mix(in srgb, var(--at-coral) 45%, transparent); background: color-mix(in srgb, var(--at-coral) 10%, var(--at-pane)); box-shadow: none; }
+:root[data-skin="atelier"] .pending-card.approval { border-color: color-mix(in srgb, var(--approval) 45%, transparent); background: color-mix(in srgb, var(--approval) 10%, var(--at-pane)); box-shadow: none; }
 :root[data-skin="atelier"] .ide-palette, :root[data-skin="atelier"] .ide-lk-menu, :root[data-skin="atelier"] .ide-lay-menu { border-radius: var(--radius-lg); }
 
 /* The thread: what the person wrote in a coral-tinted bubble, a run of actions gathered in one soft block right of the rail. */

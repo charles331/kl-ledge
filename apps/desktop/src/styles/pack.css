@@ -3,11 +3,13 @@
 :root {
   /* The colour of an approval, everywhere it is told: the brand's coral, and Ledge's own red under a pack, whose accent may be as amber as a question. */
   --approval: var(--sidebar-primary);
+  /* The same in words: under a pack, nearer the ink so it can be read on the pane. */
+  --approval-text: var(--approval);
   --pack-zone-cut: 14% 9.5%; --pack-table-cut: 0 14%; --pack-plaque-cut: 0 5%; --pack-clouds-w: 1200px; --pack-clouds-h: 900px;
 }
-:root[data-pack] { --approval: #d23c43; --pack-cap: linear-gradient(color-mix(in oklab, var(--at-pane), var(--at-card)) 0 0); --pack-blend: darken; }
+:root[data-pack] { --approval: #d23c43; --approval-text: color-mix(in oklab, var(--approval) 60%, var(--at-ink)); --pack-cap: linear-gradient(color-mix(in oklab, var(--at-pane), var(--at-card)) 0 0); --pack-blend: darken; }
 :root[data-pack][data-theme="light"] { --pack-cap: linear-gradient(var(--at-side) 0 0); --pack-blend: lighten; }
-:root[data-pack][data-skin="atelier"] .st-time.t-approval .at-tag { background: var(--approval); color: #fff; }
+:root[data-pack][data-skin="atelier"] .ide-badge.approval, :root[data-pack][data-skin="atelier"] .st-time.t-approval .at-tag { background: var(--approval); color: #fff; }
 /* Behind text, an image is hardly paler than the skin's own pane (never darker than its list, in the light theme): a dark image is untouched, a white one
    comes down to a ground the text can be read on. */
 :root[data-pack-frame] .ide { background: var(--pack-cap), var(--pack-frame) center / 420px auto var(--at-bench); background-blend-mode: var(--pack-blend), normal; }
