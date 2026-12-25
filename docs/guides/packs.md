@@ -48,15 +48,15 @@ Deux réglages plus riches :
 
 ## Quand ça ne marche pas
 
-| Ce que dit Ledge | Que faire |
+| Ce que dit Ledge (et son code) | Que faire |
 |---|---|
-| Son dossier doit avoir un nom en minuscules, chiffres et tirets | Renommer le dossier : minuscules, chiffres et tirets |
-| Il n'y a pas de pack.json | Mettre `pack.json` directement dans le dossier du pack |
-| Son pack.json est mal écrit, ou un champ n'est pas valable | Corriger le champ indiqué. Sans champ indiqué, le JSON est mal écrit : souvent une virgule en trop ou un guillemet manquant |
-| Le texte serait illisible | Foncer le fond de `dark`, ou éclaircir celui de `light` |
-| Il demande une version plus récente | Mettre Ledge à jour |
-| Une image manque | Vérifier le nom de l'image, majuscules comprises |
-| Un fichier n'est pas une image | Réenregistrer l'image en PNG, WebP ou JPEG |
-| Une image est trop lourde ou trop grande, ou toutes ensemble | Réduire l'image, ou la passer en WebP |
-| Son dossier n'a pas pu être lu | Vérifier les droits de lecture du fichier |
+| Son dossier doit avoir un nom en minuscules, chiffres et tirets (`bad_folder`) | Renommer le dossier : minuscules, chiffres et tirets |
+| Il n'y a pas de pack.json (`no_manifest`) | Mettre `pack.json` directement dans le dossier du pack |
+| Son pack.json est mal écrit, ou un champ n'est pas valable (`bad_manifest`) | Corriger le champ indiqué. Sans champ indiqué, le JSON est mal écrit : souvent une virgule en trop ou un guillemet manquant |
+| Le texte serait illisible (`hard_to_read`) | Foncer le fond de `dark`, ou éclaircir celui de `light` |
+| Il demande une version plus récente (`newer`) | Mettre Ledge à jour |
+| Une image manque (`missing_image`) | Vérifier le nom de l'image, majuscules comprises |
+| Un fichier n'est pas une image (`not_image`) | Réenregistrer l'image en PNG, WebP ou JPEG |
+| Une image est trop lourde ou trop grande, ou toutes ensemble (`image_too_large`, `image_too_wide`, `pack_too_large`) | Réduire l'image, ou la passer en WebP |
+| Son dossier n'a pas pu être lu (`unreadable`) | Vérifier les droits de lecture du fichier |
 | Champs ignorés (`atelier.flor`) | Le pack marche, mais ce champ n'existe pas : corriger son orthographe |
