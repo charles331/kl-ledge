@@ -159,7 +159,7 @@ body.ide-resizing { cursor: col-resize; user-select: none; }
 .ide-wl-row.pri { box-shadow: inset 2px 0 0 var(--primary); }
 .ide-wl-keys { display: inline-flex; gap: 3px; }
 .ide-wl-rec .tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted-foreground); }
-.ide-wl-rec .tab-dot.d-approval { background: var(--sidebar-primary); }
+.ide-wl-rec .tab-dot.d-approval { background: var(--approval); }
 .ide-wl-rec .tab-dot.d-question { background: var(--warning); }
 .ide-wl-rec .tab-dot.d-working { background: var(--info); }
 .ide-wl-rec b { font-weight: 500; white-space: nowrap; }
@@ -250,7 +250,7 @@ body.ide-resizing-y { cursor: row-resize; user-select: none; }
 /* The state dot (mockup `.dot`): 8 px, a halo round a request, a slow pulse while it works (unless motion is reduced).
    Colours of the notch's dots (settings.css `.preview-notch .d-*`); the other states stay muted. */
 .ide-tab .tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted-foreground); }
-.ide-tab .tab-dot.d-approval { background: var(--sidebar-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sidebar-primary) 20%, transparent); }
+.ide-tab .tab-dot.d-approval { background: var(--approval); box-shadow: 0 0 0 3px color-mix(in srgb, var(--approval) 20%, transparent); }
 .ide-tab .tab-dot.d-question { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); }
 .ide-tab .tab-dot.d-working { background: var(--info); }
 @media (prefers-reduced-motion: no-preference) { .ide-tab .tab-dot.d-working { animation: ide-pulse 1.6s ease-in-out infinite; } }

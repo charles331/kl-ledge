@@ -2,14 +2,15 @@
 
 Un pack change l'apparence de Ledge avec des couleurs et des images. C'est un dossier : un fichier `pack.json` et des images à côté. Il ne contient jamais de code.
 
-> Pour l'instant, Ledge lit et vérifie les packs. Les écrans qui permettent de les choisir et de les voir viendront ensuite.
+Il se choisit dans Ledge Desktop, Réglages › Apparence › Pack. L'île et le téléphone gardent l'apparence de Ledge.
 
 ## Commencer
 
 1. Copier le dossier [`pack-modele`](pack-modele/) dans `~/.ledge/packs/`, sur la machine où tourne Ledge.
 2. Le renommer : minuscules, chiffres et tirets seulement (`mon-pack`).
 3. Changer le nom et les deux couleurs dans `pack.json`. C'est déjà un pack complet.
-4. Ajouter des images une par une. Tout est facultatif : ce qui manque garde l'apparence de Ledge.
+4. Dans Réglages › Apparence, cliquer sur « Actualiser », puis choisir le pack. « Ouvrir le dossier des packs » mène au bon endroit.
+5. Ajouter des images une par une, et « Actualiser » à chaque fois. Tout est facultatif : ce qui manque garde l'apparence de Ledge.
 
 ## Les couleurs
 
@@ -49,13 +50,13 @@ Deux réglages plus riches :
 
 | Ce que dit Ledge | Que faire |
 |---|---|
-| `bad_folder` | Renommer le dossier : minuscules, chiffres et tirets |
-| `no_manifest` | Mettre `pack.json` directement dans le dossier du pack |
-| `bad_manifest` | Corriger le champ indiqué. Sans champ indiqué, le JSON est mal écrit : souvent une virgule en trop ou un guillemet manquant |
-| `hard_to_read` | Foncer le fond de `dark`, ou éclaircir celui de `light` |
-| `newer` | Mettre Ledge à jour |
-| `missing_image` | Vérifier le nom de l'image, majuscules comprises |
-| `not_image` | Réenregistrer l'image en PNG, WebP ou JPEG |
-| `image_too_large`, `image_too_wide`, `pack_too_large` | Réduire l'image, ou la passer en WebP |
-| `unreadable` | Vérifier les droits de lecture du fichier |
+| Son dossier doit avoir un nom en minuscules, chiffres et tirets | Renommer le dossier : minuscules, chiffres et tirets |
+| Il n'y a pas de pack.json | Mettre `pack.json` directement dans le dossier du pack |
+| Son pack.json est mal écrit, ou un champ n'est pas valable | Corriger le champ indiqué. Sans champ indiqué, le JSON est mal écrit : souvent une virgule en trop ou un guillemet manquant |
+| Le texte serait illisible | Foncer le fond de `dark`, ou éclaircir celui de `light` |
+| Il demande une version plus récente | Mettre Ledge à jour |
+| Une image manque | Vérifier le nom de l'image, majuscules comprises |
+| Un fichier n'est pas une image | Réenregistrer l'image en PNG, WebP ou JPEG |
+| Une image est trop lourde ou trop grande, ou toutes ensemble | Réduire l'image, ou la passer en WebP |
+| Son dossier n'a pas pu être lu | Vérifier les droits de lecture du fichier |
 | Champs ignorés (`atelier.flor`) | Le pack marche, mais ce champ n'existe pas : corriger son orthographe |

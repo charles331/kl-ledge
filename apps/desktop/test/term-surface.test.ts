@@ -75,6 +75,15 @@ it('one xterm with a capped scrollback, in a host marked as the terminal', () =>
   expect(t.open).toHaveBeenCalledWith(s.host);
 });
 
+it('draws on a clear ground only while a pack puts a picture behind the text', () => {
+  const { s, t } = surface();
+  expect(t.options.allowTransparency).toBe(false);
+  s.setTheme({ background: '#00000000' });
+  expect(t.options.allowTransparency).toBe(true);
+  s.setTheme({ background: '#101112' });
+  expect(t.options.allowTransparency).toBe(false);
+});
+
 it('Ctrl V pastes the clipboard as one paste; an empty clipboard sends the raw byte', async () => {
   const { s, t } = surface();
   const input = vi.fn();

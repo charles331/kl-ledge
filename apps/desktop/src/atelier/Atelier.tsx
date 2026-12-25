@@ -160,6 +160,8 @@ export function Atelier({ nav, dispatch, sessions, projects, order, projectIdOf,
     </div>
     <div className="overview-scroll atelier" id="view-panel-atelier" role="region" aria-label={t.side.atelier} ref={view.scrollRef}>
       <div ref={view.floorRef} className="atelier-floor">
+        {/* A pack's clouds: shown by pack.css when it brings some, still when the Atelier is paused or motion is reduced. */}
+        <div className={`pack-sky${nav.paused || reduced ? ' still' : ''}`} aria-hidden="true"><i /></div>
         <div ref={view.shellRef} className={`office-shell ${nav.paused ? 'office-paused' : ''} ${reduced ? 'office-reduced' : ''}`}>
           <MessageLayer sessions={sessions} clock={clock} paused={nav.paused} reduced={reduced} dispatch={dispatch} tasks={tasks} />
           <LedgeDesk count={activeCount(sessions)} requests={requests} paused={nav.paused} onRequests={() => onRequests?.()} />

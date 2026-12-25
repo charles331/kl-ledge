@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { applyAccent, loadAccent, parseAccent, saveAccent } from '@ledge/ui/accent';
-import { applySkin } from '@ledge/ui/skin';
+import { applySkin, DEFAULT_PALETTE } from '@ledge/ui/skin';
+import { applyPack, packPalette, usePack } from '@ledge/ui/pack';
 
 const KEY = 'desktop.theme';
 export type Theme = 'dark' | 'light';
@@ -41,14 +42,14 @@ export const SKIN_ON = true;
 /** Whether the IDE wears the « Atelier » skin (a few components draw differently under it, the explorer's waiting tag). */
 export function useSkin(): boolean { return SKIN_ON; }
 /** Mounted once by the App: mirrors the theme on the root element for the shared tokens and paints the accent for it, then the
- *  skin's tokens (@ledge/ui/skin), which fold the accent in. */
+ *  skin's tokens (@ledge/ui/skin), which fold the accent in, and the pack's images (@ledge/ui/pack). */
 export function useAppearance(): void {
-  const t = useTheme(); const a = useAccent();
+  const t = useTheme(); const a = useAccent(); const pack = usePack();
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = t;
-    if (SKIN_ON) { applyAccent(a, t); applySkin({ theme: t, accent: a }, root); } else { applySkin(null, root); applyAccent(a, t); }
-  }, [t, a]);
+    if (SKIN_ON) { applyAccent(a, t); applySkin({ theme: t, accent: a, palette: packPalette(pack, DEFAULT_PALETTE) }, root); applyPack(pack, t, root); } else { applySkin(null, root); applyAccent(a, t); }
+  }, [t, a, pack]);
 }
 /** The notch is another window on the same storage: its Ctrl Alt T only reaches this one as a `storage` event. */
 if (typeof window !== 'undefined') {

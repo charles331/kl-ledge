@@ -24,13 +24,17 @@ export function outsideWindow(e: Pick<DragEvent, 'clientX' | 'clientY'>, w: Pick
   return e.clientX < 0 || e.clientY < 0 || e.clientX > w.innerWidth || e.clientY > w.innerHeight;
 }
 
-/** The root element's look (theme, accent, language) copied onto a popout's root, and kept in step: the shared tokens hang
+/** The attributes a root's look hangs on: the theme's, and whatever a pack set (`data-pack-…`). */
+const LOOK = ['data-theme', 'data-skin', 'style', 'class', 'lang'];
+const lookOf = (el: Element): string[] => el.getAttributeNames().filter(n => n === 'data-pack' || n.startsWith('data-pack-'));
+
+/** The root element's look (theme, accent, pack, language) copied onto a popout's root, and kept in step: the shared tokens hang
  *  on `data-theme` and the accent's custom properties on `style`. Dockview copies the style sheets itself. */
 export function mirrorRoot(target: Document, source: Document = document): () => void {
   const from = source.documentElement;
   const to = target.documentElement;
   const copy = () => {
-    for (const name of ['data-theme', 'data-skin', 'style', 'class', 'lang']) {
+    for (const name of new Set([...LOOK, ...lookOf(from), ...lookOf(to)])) {
       const v = from.getAttribute(name);
       if (v === null) to.removeAttribute(name); else if (to.getAttribute(name) !== v) to.setAttribute(name, v);
     }
@@ -38,7 +42,7 @@ export function mirrorRoot(target: Document, source: Document = document): () =>
   copy();
   if (typeof MutationObserver === 'undefined') return () => {};
   const mo = new MutationObserver(copy);
-  mo.observe(from, { attributes: true, attributeFilter: ['data-theme', 'data-skin', 'style', 'class', 'lang'] });
+  mo.observe(from, { attributes: true });
   return () => mo.disconnect();
 }
 

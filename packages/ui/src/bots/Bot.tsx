@@ -6,6 +6,7 @@ import { materialFor } from './material';
 import { seedHash, type BotState } from './poseFor';
 import { useBotMotion, useBotNod, BOT_MOTION, useBotVisibility } from './useBotMotion';
 import { useUiCopy } from '../i18n/copy';
+import { mascotOf, usePack } from '../pack';
 
 export interface BotProps {
   tool: Tool;
@@ -102,6 +103,7 @@ export const Bot = memo(BotSvg);
 /** Bot's drawing; memo keeps the rows whose session did not change (all its props are plain values) from drawing again (#126). */
 function BotSvg({ tool, state, pose, size, shownSize, theme, seed, readOnly = false, frozen = false, paused = false, reducedMotion, askKey, nodKey, className }: BotProps): JSX.Element {
   const ref = useRef<SVGSVGElement>(null);
+  const picture = mascotOf(usePack(), tool, seed, state === 'working');
   const gradientId = `bot-shell-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const prefs = useDefaultMotionPreferences();
   const osReduced = useOsReducedMotion();
@@ -162,7 +164,8 @@ function BotSvg({ tool, state, pose, size, shownSize, theme, seed, readOnly = fa
       aria-label={label}
       width={size}
       height={size}
-      viewBox={simplified ? HEAD_VIEWBOX[tool] : FULL_VIEWBOX}
+      viewBox={simplified && !picture ? HEAD_VIEWBOX[tool] : FULL_VIEWBOX}
+      data-pack={picture ? '' : undefined}
       data-tool={tool}
       data-state={state}
       data-eyes={expr.eyes}
@@ -191,6 +194,7 @@ function BotSvg({ tool, state, pose, size, shownSize, theme, seed, readOnly = fa
             <g className="signature">
               <g className="touch">
                 <g className="pose">
+                  {picture ? <image href={picture} {...(size >= 48 ? { x: -40, y: 4, width: 176, height: 88 } : { x: -6, y: 24, width: 108, height: 54 })} /> : <>
                   <path className="shell" d={SHELLS[tool]} fill={`url(#${gradientId})`} />
                   {tool === 'cursor' && (
                     <g className="facets">
@@ -220,6 +224,7 @@ function BotSvg({ tool, state, pose, size, shownSize, theme, seed, readOnly = fa
                     </g>
                   </g>
                   {tool === 'claude' ? <rect className="arm" x="75" y="56" width="8" height="12" rx="2" /> : <ellipse className="arm" cx="79" cy="63" rx="5" ry="8" />}
+                  </>}
                 </g>
               </g>
             </g>

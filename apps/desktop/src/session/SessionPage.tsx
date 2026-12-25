@@ -4,6 +4,7 @@ import { useContextNear, type DaemonClient } from '@ledge/fleet';
 import { SessionMeta } from '../usage/SessionMeta';
 import { isArchived, isOmpSeat, liveHelpers, type Helper, type Session, type ThreadItem, taskClosed, latestTodos } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import { backdropOf, usePack } from '@ledge/ui/pack';
 import { useI18n } from '../i18n/lang';
 import type { Decisions } from '../fleet/decisions';
 import { whenOf, type Wait } from '../list/time';
@@ -118,6 +119,8 @@ const VIEWS: ReadonlyArray<{ view: SessionView; icon: readonly string[] }> = [{ 
  *  the agent's work plan; or, on Terminal, the agent's own screen alone. Mounted again for each agent (Workspace's key), so
  *  what belongs to a page (unfolded actions, the pane's tabs, the work plan unfolded) starts over; the view does not. */
 export function SessionPage(p: SessionPageProps): JSX.Element {
+  const pack = usePack();
+  const backdrop = useMemo(() => backdropOf(pack, p.session.tool, p.session.id) as CSSProperties | undefined, [pack, p.session.tool, p.session.id]);
   const { session, helper, items, memory } = p;
   const { t, lang } = useI18n();
   const th = t.session.thread;
@@ -549,7 +552,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   );
   return (
     <DocumentsOpen.Provider value={documents}>
-    <section className="conversation session-page" data-session={session.id} data-helper={helper?.id}>
+    <section className="conversation session-page" style={backdrop} data-backdrop={backdrop ? '' : undefined} data-session={session.id} data-helper={helper?.id}>
       {!p.ide && <div className="pane-heading">
         <div className="view-switch" role="tablist" aria-label={t.session.views.label}>
           {VIEWS.map(({ view: v, icon }) => { const gone = v === 'terminal' && seat === 'stopped'; return (

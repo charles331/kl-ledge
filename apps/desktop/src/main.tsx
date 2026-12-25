@@ -17,6 +17,7 @@ import type { ShellsAvailable } from './term/shells';
 import './styles/atelier-skin.css';
 import './styles/atelier-tree.css';
 import './styles/mockups.css';
+import './styles/pack.css';
 
 purgeObsolete();
 

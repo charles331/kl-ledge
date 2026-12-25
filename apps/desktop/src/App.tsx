@@ -28,6 +28,7 @@ const onThisPc = (id: string): boolean => (splitId(id)?.machine ?? 'local') === 
 import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl, setTrayLabels, whenWindowShown } from './tauri/bridge';
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
+import { usePacksLink } from './packs/store';
 import { initialNav, navReducer, reconcile, type NavAction, type NavState, type OpenRigSection, type SectionId } from './nav/state';
 import { ASKS_MACHINE, askMachine, openRequests } from './asks/model';
 import { loadOverview, saveOverview } from './nav/overview';
@@ -247,6 +248,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // Issue #9: the Desktop's version goes with a report (the daemon does not know it).
   const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
   useEffect(() => { void appVersion().then(setDesktopVersion, () => {}); }, []);
+  usePacksLink(fleetClient, machines.find(m => m.id === 'local')?.daemon?.packs === true);
   // What OpenRig's rigs ask the person (the Rigs view's « Demandes »), on every machine whose daemon reads them
   // (docs/mockups/ledge-requests-all-machines.html). A machine that drops stays followed: its asks are kept, marked partial.
   const localMachine = machines.find(m => m.id === 'local');

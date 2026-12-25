@@ -5,6 +5,7 @@ import { seedHash } from './poseFor';
 import { useBotMotion, useBotNod, useBotVisibility, BOT_MOTION } from './useBotMotion';
 import { useOsReducedMotion } from '../motionPreferences';
 import { MOTION, ms } from '../motion';
+import { iconOf, usePack } from '../pack';
 import { useUiCopy } from '../i18n/copy';
 
 /** Provider mark: the approved logo shape, separate from the session mascot (`Bot`). */
@@ -38,6 +39,7 @@ export function LogoBot({ tool, state, size, theme, seed, reducedMotion = false,
   const enabled = !small && !reduced && !frozen && !readonly && !paused;
   const h = seedHash(seed);
   const copy = useUiCopy();
+  const icon = iconOf(usePack(), tool);
   useBotVisibility(ref);
   useBotMotion(ref, { seed, state, askKey, nodKey, enabled, gazeReach: GAZE_REACH });
   useBotNod(ref, nodKey, enabled, state, askKey);
@@ -66,6 +68,7 @@ export function LogoBot({ tool, state, size, theme, seed, reducedMotion = false,
     </linearGradient></defs>
     <ellipse className="ground" cx="48" cy="90" rx="25" ry="3" />
     <g className="hop"><g className="body"><g className="arrival"><g className="signature"><g className="touch"><g className="pose">
+      {icon ? <image href={icon} x="10" y="10" width="76" height="76" /> : <>
       <path className="shell" d={SHELLS[tool]} fill={`url(#${id})`} />
       {tool === 'cursor' && <g className="logo-facets">
         <path className="cube-top" d="M43 13Q48 10 53 13L77 27Q80 29 81 32L48 49L15 32Q16 29 19 27Z" />
@@ -83,6 +86,7 @@ export function LogoBot({ tool, state, size, theme, seed, reducedMotion = false,
         </g></g>
       </g>
       {tool === 'claude' ? <rect className="arm" x="75" y="56" width="8" height="12" rx="2" /> : <ellipse className="arm" cx="79" cy="63" rx="5" ry="8" />}
+      </>}
     </g></g></g></g></g></g>
   </svg>;
 }

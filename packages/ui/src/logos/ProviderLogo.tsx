@@ -1,5 +1,6 @@
 import { useId, type JSX } from 'react';
 import type { Session } from '@ledge/protocol';
+import { iconOf, usePack, type PackTool } from '../pack';
 import { GEMINI_WASHES, PROVIDER_MARKS } from './providers';
 
 /** The company behind a harness: the mark an agent wears in the IDE and on the island. */
@@ -19,6 +20,7 @@ export function providerOf(tool: Session['tool']): Provider {
 /** A provider's name, as its logo's title and under an agent tile (the launch modal). */
 export const PROVIDER_TITLES: Record<Provider, string> = { anthropic: 'Anthropic', openai: 'OpenAI', cursor: 'Cursor', omp: 'omp', google: 'Google' };
 
+const TOOL_OF: Record<Provider, PackTool> = { anthropic: 'claude', openai: 'codex', cursor: 'cursor', omp: 'omp', google: 'agy' };
 const OMP = 'M10 14h44v9H43v33h-9V23h-9v22h-9V23H10z';
 
 /** The logo of a tool's provider: Claude's spark in its orange (as the mockup's `logo()`), Gemini's in its colours, OpenAI's and Cursor's marks in
@@ -27,6 +29,8 @@ const OMP = 'M10 14h44v9H43v33h-9V23h-9v22h-9V23H10z';
 export function ProviderLogo({ provider, size = 14 }: { provider: Provider; size?: number }): JSX.Element {
   // React 19's ids are « «r0» »-like, older ones « :r0: »: the colons are dropped so the id reads cleanly in url(#…).
   const grad = `omp-pi-${useId().replace(/:/g, '')}`;
+  const icon = iconOf(usePack(), TOOL_OF[provider]);
+  if (icon) return <span className="logo" title={PROVIDER_TITLES[provider]}><img className="pack-icon" src={icon} width={size} height={size} alt="" /></span>;
   return (
     <span className="logo" title={PROVIDER_TITLES[provider]}>
       {provider === 'omp' ? (

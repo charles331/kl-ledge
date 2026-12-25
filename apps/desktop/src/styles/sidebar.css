@@ -79,7 +79,7 @@
 .st-agent.done{opacity:.6}
 .st-agent.off .st-main strong{color:var(--muted-foreground)}
 .st-time{font:11px 'Geist Mono',monospace;color:var(--muted-foreground);flex:none;margin-top:6px}
-.st-time.t-approval{color:var(--sidebar-primary)}.st-time.t-question{color:var(--warning)}.st-time.t-error{color:var(--danger-text)}
+.st-time.t-approval{color:var(--approval)}.st-time.t-question{color:var(--warning)}.st-time.t-error{color:var(--danger-text)}
 .st-kids{flex:none;margin-top:5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;border:1px solid var(--input);display:grid;place-items:center;font:500 10px 'Geist Mono',monospace;color:var(--muted-foreground)}
 .st-acts{position:absolute;right:4px;top:4px;display:none;gap:1px;padding:1px;border-radius:var(--radius-sm);background:var(--sidebar-accent)}
 .st-project .st-acts,.st-branch .st-acts,.st-agent.helper .st-acts{top:2px}

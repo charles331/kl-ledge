@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { qualify, splitId } from '@ledge/fleet';
 import { LEDGE_GIVER, transmissions, type Session, type Task, type TaskTransmission } from '@ledge/protocol';
 import { Icon } from '@ledge/ui/ui/icons';
+import { packMessage, packWears, usePack } from '@ledge/ui/pack';
+import { useTheme } from '../shell/theme';
 import { useI18n } from '../i18n/lang';
 import type { NavAction } from '../nav/state';
 import { SHELL_ICONS } from '../shell/icons';
@@ -12,6 +14,8 @@ import { SHELL_ICONS } from '../shell/icons';
 export const BUBBLE_MS = 5000;
 const TRAVEL_MS = 1300;
 const RING_MS = 1600;
+/** A pack's own flying thing takes longer: it is there to be watched (pack.css times its smoke and its flash on it). */
+const PACK_TRAVEL_MS = 2200;
 
 type Sent = NonNullable<Session['lastMessage']>;
 
@@ -93,6 +97,9 @@ function Wire({ from, to, kind, label, head, text, onOpen, still, layer }: {
   layer: RefObject<HTMLDivElement | null>;
 }): JSX.Element | null {
   const [geo, setGeo] = useState<Geo | null>(null);
+  const pack = usePack(), theme = useTheme();
+  const flying = kind === 'message' && packWears(pack, theme) ? packMessage(pack) : null;
+  const travel = flying ? PACK_TRAVEL_MS : TRAVEL_MS;
 
   // Follows the two ends while the bubble shows (zoom, pan and the tables' layout move them); the shell's CSS zoom is divided out.
   useLayoutEffect(() => {
@@ -131,26 +138,31 @@ function Wire({ from, to, kind, label, head, text, onOpen, still, layer }: {
       place = placeOf(shell, to);
       place?.classList.add('exchange-arrived');
       ring = setTimeout(() => place?.classList.remove('exchange-arrived'), RING_MS);
-    }, TRAVEL_MS);
+    }, travel);
     return () => {
       clearTimeout(land); clearTimeout(ring); place?.classList.remove('exchange-arrived');
       for (const end of [from, to]) placeOf(shell, end)?.classList.remove('exchange-lit');
     };
-  }, [still, layer, from, to]);
+  }, [still, layer, from, to, travel]);
 
   if (!geo) return null;
   const task = kind === 'task';
-  const fly = { offsetPath: `path('${geo.path}')` } as CSSProperties;
+  const timed = { '--pack-travel': `${PACK_TRAVEL_MS}ms` } as CSSProperties;
+  const fly = { offsetPath: `path('${geo.path}')`, ...(flying ? timed : {}) } as CSSProperties;
   return <>
     {geo.b && (
-      <svg className={`exchange-wire${task ? ' task-wire' : ''}`} aria-hidden="true">
-        <path d={geo.path} />
+      <svg className={`exchange-wire${task ? ' task-wire' : ''}`} style={flying ? timed : undefined} aria-hidden="true">
+        {flying && !still ? <><path className="pack-smoke" d={geo.path} pathLength={100} /><path className="pack-smoke core" d={geo.path} pathLength={100} /></> : <path d={geo.path} />}
       </svg>
     )}
     {geo.b && !still && (task
       ? <span className="exchange-ticket" aria-hidden="true" style={fly}>
           <svg viewBox="0 0 24 20"><path className="exchange-ticket-body" d="M1.5 1.5h15l6 6v11h-21z" /><path className="exchange-ticket-fold" d="M16.5 1.5v6h6" /><path className="exchange-ticket-lines" d="M5 10h8M5 14h12" /></svg>
         </span>
+      : flying ? <>
+          <span className="pack-missile" aria-hidden="true" style={fly}><img src={flying} alt="" /></span>
+          <span className="pack-impact" aria-hidden="true" style={{ ...timed, left: geo.b.x, top: geo.b.y + 14 }}><i /><i /></span>
+        </>
       : <span className="exchange-envelope" aria-hidden="true" style={fly}>
           <svg viewBox="0 0 26 19"><rect className="exchange-envelope-body" x="1" y="1" width="24" height="17" rx="2.5" /><path className="exchange-envelope-flap" d="M1.8 2.4 13 10.6 24.2 2.4" /></svg>
         </span>

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool, OpenRigLaunched, OpenRigSpecDuplicated, OpenRigSpecRemoved, OpenRigSpecSearched, OpenRigSpecValidated, RigLaunch, SpecDetail, SpecEntry, SpecList, OpenRigMap, OpenRigUpdateAsk, OpenRigUpdateView, SeatAnswer, SeatAsk } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, OpenRigInfra, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool, OpenRigLaunched, OpenRigSpecDuplicated, OpenRigSpecRemoved, OpenRigSpecSearched, OpenRigSpecValidated, RigLaunch, SpecDetail, SpecEntry, SpecList, OpenRigMap, OpenRigUpdateAsk, OpenRigUpdateView, SeatAnswer, SeatAsk, PackEntry } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -125,6 +125,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
   /** Ouvrir les maquettes: what `mockups.list` answers for a session (give `daemon.mockups` too); undefined, nothing answers. */
   mockups?: (ask: { id: string; all?: true }) => { items: unknown[]; more: number };
+  /** The packs of `~/.ledge/packs` (docs/guides/packs.md), read at each `packs.list`, and their images by `<pack>/<file>` (base64). Give `daemon.packs` too. */
+  packs?: { dir: string; list: PackEntry[]; images?: Record<string, { mime: 'image/png' | 'image/webp' | 'image/jpeg'; data: string }> };
   board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; /** A gesture that takes this long. */ delayMs?: number; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup' | 'attach', string>>;
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
@@ -163,6 +165,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
       let msg: ClientMessage;
       try { msg = JSON.parse(String(m)); } catch { return; }
       received.push(msg);
+      if (msg.type === 'packs.list' && extras.packs) ws.send(JSON.stringify({ type: 'packs.listed', rid: msg.rid, dir: extras.packs.dir, packs: extras.packs.list }));
+      if (msg.type === 'packs.image' && extras.packs) ws.send(JSON.stringify({ type: 'packs.image.result', rid: msg.rid, ...(extras.packs.images?.[`${msg.pack}/${msg.file}`] ?? { reason: 'missing_image' }) }));
       if (msg.type === 'mockups.list' && extras.mockups) ws.send(JSON.stringify({ type: 'mockups.listing', requestId: msg.requestId, id: msg.id, ...extras.mockups(msg) }));
       if (msg.type === 'agents.status' && extras.agents) ws.send(JSON.stringify({ type: 'agents.listing', requestId: msg.requestId, agents: extras.agents.status }));
       if (msg.type === 'agents.install' && extras.agents) {

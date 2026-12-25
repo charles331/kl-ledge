@@ -75,7 +75,7 @@
    2026-11-10). */
 .task-sheet p{margin:0;font-size:9px;line-height:12px;color:var(--card-foreground);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;hyphens:auto;-webkit-hyphens:auto;overflow-wrap:break-word}
 .task-sheet:after{content:'';position:absolute;left:8px;right:16px;bottom:7px;height:1px;background:var(--input)}
-.sheet-flag{position:absolute;top:-5px;right:7px;width:14px;height:13px;border-radius:1px;background:var(--sidebar-primary);box-shadow:1px 1px 0 color-mix(in srgb,var(--foreground) 15%,transparent)}
+.sheet-flag{position:absolute;top:-5px;right:7px;width:14px;height:13px;border-radius:1px;background:var(--approval,var(--sidebar-primary));box-shadow:1px 1px 0 color-mix(in srgb,var(--foreground) 15%,transparent)}
 .sheet-question .sheet-flag{background:var(--warning)}
 .sheet-stamp{position:absolute;right:5px;bottom:3px;width:16px;height:16px;display:grid;place-items:center;border:1.5px solid var(--success);border-radius:50%;color:var(--success);font:600 9px/1 'Geist',sans-serif;font-style:normal;transform:rotate(-12deg)}
 .sheet-done p,.sheet-offline p{color:var(--muted-foreground)}

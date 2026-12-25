@@ -1,0 +1,96 @@
+/* A pack's images, under the interface's own colours.
+   What a pack's maker has to know (docs/guides/packs.md) is here: how each stretched image is cut, and the clouds' tile. */
+:root {
+  /* The colour of an approval, everywhere it is told: the brand's coral, and Ledge's own red under a pack, whose accent may be as amber as a question. */
+  --approval: var(--sidebar-primary);
+  --pack-zone-cut: 14% 9.5%; --pack-table-cut: 0 14%; --pack-plaque-cut: 0 5%; --pack-clouds-w: 1200px; --pack-clouds-h: 900px;
+}
+:root[data-pack] { --approval: #d23c43; --pack-cap: linear-gradient(color-mix(in oklab, var(--at-pane), var(--at-card)) 0 0); --pack-blend: darken; }
+:root[data-pack][data-theme="light"] { --pack-cap: linear-gradient(var(--at-side) 0 0); --pack-blend: lighten; }
+:root[data-pack][data-skin="atelier"] .st-time.t-approval .at-tag { background: var(--approval); color: #fff; }
+/* Behind text, an image is hardly paler than the skin's own pane (never darker than its list, in the light theme): a dark image is untouched, a white one
+   comes down to a ground the text can be read on. */
+:root[data-pack-frame] .ide { background: var(--pack-cap), var(--pack-frame) center / 420px auto var(--at-bench); background-blend-mode: var(--pack-blend), normal; }
+:root[data-pack-explorer] .ide-explorer { background: var(--pack-cap), var(--pack-explorer) center / cover var(--at-side); background-blend-mode: var(--pack-blend), normal; }
+:root[data-pack-thread] .ide-pane .session-page, :root[data-pack-backdrops] .ide-pane .session-page[data-backdrop] { background: var(--pack-cap), var(--pack-thread) center / cover var(--at-pane); background-blend-mode: var(--pack-blend), normal; }
+:root[data-pack-terminal] { --term-bg: #00000000 !important; --term-cursor-accent: var(--at-well); }
+:root[data-pack-terminal] [data-terminal] { background: var(--pack-cap), var(--pack-terminal) center / cover var(--at-well); background-blend-mode: var(--pack-blend), normal; }
+/* A vehicle stands on the rug, not on a chair. */
+:root[data-pack-mascots] .office-chair, :root[data-pack-no-chairs] .office-chair { display: none; }
+
+.pack-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.pack-pick { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; cursor: pointer; background: var(--card); }
+.pack-pick:hover { border-color: var(--input); }
+.pack-pick.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.pack-pick:focus-within:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.pack-pick input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pack-shot { height: 104px; display: flex; align-items: center; justify-content: center; gap: 6px; background: #1c1a17 center / cover; }
+.pack-shot img { width: 46%; height: auto; }
+.pack-name { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px 10px; }
+.pack-name strong { font-size: 13px; font-weight: 500; }
+.pack-name small { font-size: 11.5px; color: var(--muted-foreground); }
+.pack-refused { margin: 0; font-size: 12px; line-height: 18px; color: var(--danger-text); }
+.pack-refused strong { font-weight: 600; }
+.pack-ignored { color: var(--muted-foreground); }
+.pack-tools { display: flex; gap: 8px; }
+.pack-shot i { width: 34px; height: 34px; border-radius: 50%; }
+
+/* The Atelier's scenery. The ground scrolls and zooms with the tables (`local`: it is laid on what scrolls, not on the window). */
+:root[data-pack-floor] .overview-scroll.atelier { background: var(--pack-floor) center / cover local var(--at-pane); box-shadow: none; border-top: 0; }
+:root[data-pack-floor] .office-shell { background: none; border: 0; box-shadow: none; }
+:root[data-pack-no-walls] :is(.room-walls, .room-entrance) { display: none; }
+/* The zone and the table are cut in nine: their corners keep their shape when a table grows with its agents. Drawn from above, they
+   leave the rug's slant. */
+:root[data-pack-zone] .office-shell :is(.office-rug, .rug-labels, .plants) { transform: none; }
+:root[data-pack-zone] .plant-spot > span, :root[data-pack-zone] .rug-labels .room-menu { transform: none; }
+:root[data-pack-zone] .plant-spot.flip > span { transform: scaleX(-1); }
+:root[data-pack-zone] .office-shell .office-rug { background: none; box-shadow: none; border-radius: 0; border: 60px solid transparent; border-image: var(--pack-zone) var(--pack-zone-cut) fill / 60px / 26px stretch; }
+/* The project's colour, lost with the walls: its plaque wears it. */
+:root[data-pack-no-walls] .room-plaque { border-color: var(--project); box-shadow: 0 0 0 1px var(--project), 0 4px 14px rgb(0 0 0 / .5); }
+/* The sign: its two ends keep their shape, its middle stretches with the name. The project's colour is a painted stripe under the text. */
+:root[data-pack-plaque] .room-plaque { background: none; border-color: transparent; box-shadow: none; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .55)); }
+:root[data-pack-plaque] .room-plaque::before { content: ''; position: absolute; inset: -5px -13px -6px; z-index: -1; border: 0 solid transparent; border-width: 0 14px; border-image: var(--pack-plaque) var(--pack-plaque-cut) fill / 0 14px stretch; }
+:root[data-pack-plaque] .room-plaque::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--project); pointer-events: none; }
+:root[data-pack-plaque] .room-plaque > :is(.plaque-name, .plaque-counts, .plaque-waiting, .plaque-working) { color: #f3efdf; text-shadow: 0 1px 2px rgb(0 0 0 / .85); }
+:root[data-pack-table] .office-shell .worktable { transform: none; background: none; box-shadow: none; border-radius: 0; border: 0; }
+:root[data-pack-table] .office-shell .worktable::before { left: -14px; right: -14px; top: -8px; bottom: -44px; width: auto; height: auto; opacity: 1; border-radius: 0; background: none; border: 60px solid transparent; border-width: 0 60px; border-image: var(--pack-table) var(--pack-table-cut) fill / 0 60px stretch; }
+:root[data-pack-table] .office-shell .worktable::after { display: none; }
+.pack-prop img { display: block; width: 92px; height: auto; }
+/* Names over a picture: a dark edge keeps them readable on any ground. */
+:root[data-pack-floor] .agent-seat > :is(strong, .seat-machine, .seat-meta) { color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 8px rgb(0 0 0 / .8); }
+:root[data-pack-floor] .ledge-desk > :is(strong, small) { color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 8px #000; }
+/* A state is read first: its badge stands on the pane's colour, not on the picture. */
+:root[data-pack-floor] .agent-seat > :last-child:not(.seat-meta) { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--at-pane) 72%, transparent); }
+/* The clouds, their shadow drawn in the image, between the ground and the tables. The layer is one tile wider than the floor and slides
+   by exactly one tile, so the loop has no seam; only `transform` moves, which the GPU does alone. */
+.pack-sky { display: none; }
+:root[data-pack-clouds] .atelier-floor { position: relative; min-width: 100%; min-height: 100%; }
+:root[data-pack-clouds] .atelier-floor > .office-shell { z-index: 1; }
+:root[data-pack-clouds] .pack-sky { display: block; position: absolute; inset: 0 0 -76px; overflow: hidden; pointer-events: none; }
+.pack-sky i { position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--pack-clouds-w)); right: 0; background: var(--pack-clouds) 0 0 / var(--pack-clouds-w) var(--pack-clouds-h) repeat; will-change: transform; animation: pack-drift 150s linear infinite; }
+.pack-sky.still i { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .pack-sky i { animation: none; } }
+@keyframes pack-drift { to { transform: translateX(var(--pack-clouds-w)); } }
+/* An agent's sheet: the pack's paper, in its ink. The stamps keep their colours, darker to be read on paper. */
+:root[data-pack-note] :is(.task-sheet, .sheet-note) { background: var(--pack-note) center / 100% 100% no-repeat; border-color: transparent; box-shadow: none; filter: drop-shadow(1px 3px 2px rgb(0 0 0 / .5)); }
+:root[data-pack-note] .task-sheet { width: 88px; min-height: 52px; padding: 11px 9px 9px; }
+:root[data-pack-note] .task-sheet::after { display: none; }
+:root[data-pack-note] :is(.task-sheet, .sheet-note) p { color: var(--pack-ink, #2b2416); font-family: 'Geist Mono', monospace; font-weight: 600; letter-spacing: -.03em; }
+:root[data-pack-note] .sheet-note { padding-top: 8px; }
+:root[data-pack-note] :is(.sheet-done, .sheet-offline) p { opacity: .72; }
+:root[data-pack-note] .sheet-stamp { color: color-mix(in srgb, var(--success) 55%, #06281a); border-color: currentColor; }
+/* A message: the pack's image flies along the wire, pointing where it goes, leaves its smoke behind and lands in a short flash. */
+.pack-missile { position: absolute; left: 0; top: 0; width: 96px; offset-anchor: 50% 50%; offset-rotate: auto; pointer-events: none; filter: drop-shadow(0 7px 4px rgb(0 0 0 / .45)); animation: pack-fly var(--pack-travel) cubic-bezier(.5, .05, .6, 1) both, pack-gone .12s linear var(--pack-travel) forwards; }
+.pack-missile img { display: block; width: 100%; height: auto; }
+.exchange-wire .pack-smoke { stroke: #d9d4c6; stroke-opacity: .42; stroke-width: 11; stroke-dasharray: 100 100; stroke-linecap: round; filter: blur(3px); animation: pack-trail var(--pack-travel) cubic-bezier(.5, .05, .6, 1) both, pack-gone 1.3s ease-in var(--pack-travel) forwards; }
+.exchange-wire .pack-smoke.core { stroke: #fff7e6; stroke-opacity: .6; stroke-width: 3.5; filter: blur(1px); }
+.pack-impact { position: absolute; width: 0; height: 0; pointer-events: none; }
+.pack-impact i { position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; opacity: 0; background: radial-gradient(circle, rgb(255 246 208 / .8) 0 14%, rgb(255 181 46 / .6) 32%, rgb(226 87 26 / .35) 50%, transparent 70%); animation: pack-flash .45s ease-out var(--pack-travel); }
+.pack-impact i:last-child { background: radial-gradient(circle, transparent 38%, rgb(214 206 190 / .5) 55%, transparent 70%); animation: pack-ring .9s ease-out var(--pack-travel); }
+@keyframes pack-fly { from { offset-distance: 0%; opacity: 0; scale: .4; } 10% { opacity: 1; scale: 1; } to { offset-distance: 100%; opacity: 1; scale: 1; } }
+@keyframes pack-trail { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes pack-gone { to { opacity: 0; } }
+@keyframes pack-flash { from { opacity: 1; scale: .2; } 40% { opacity: 1; } to { opacity: 0; scale: 1.25; } }
+@keyframes pack-ring { from { opacity: 1; scale: .3; } to { opacity: 0; scale: 1.7; } }
+/* What is read over the ground stands on the pane's colour. */
+:root[data-pack-floor] :is(.workspace-legend, .zoom-controls) { background: var(--at-pane); }

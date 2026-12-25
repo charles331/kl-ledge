@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Socket } from 'node:net';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
+import { mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, isRemoteProjectKey, MachineIdSchema, ProjectIdSchema, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
@@ -2753,7 +2754,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         const reason = msg.op === 'checked' ? markChecked(msg.note, now().slice(0, 10), notesDir()) : clearFlag(msg.note, notesDir());
         return reply({ type: 'brain.result', rid: msg.rid, ...(reason ? { reason } : {}), dir: notesDir(), notes: await noteInfos(notesDir()) });
       }
-      case 'packs.list': { const dir = paths().packs; return reply({ type: 'packs.listed', rid: msg.rid, dir, packs: await listPacks(dir) }); }
+      case 'packs.list': { const dir = paths().packs; await mkdir(dir, { recursive: true }).catch(() => {}); return reply({ type: 'packs.listed', rid: msg.rid, dir, packs: await listPacks(dir) }); }
       case 'packs.image': return reply({ type: 'packs.image.result', rid: msg.rid, ...await packImage(paths().packs, msg.pack, msg.file) });
       // The chat's cards and its point left Ledge (#40): an older front's message is refused by name, nothing else happens.
       case 'session.relay': case 'session.relay.cancel': case 'session.close': case 'chat.act': case 'chat.reset': case 'chat.ignore':

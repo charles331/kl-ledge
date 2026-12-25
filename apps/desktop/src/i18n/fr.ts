@@ -1,7 +1,7 @@
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import type { SectionId } from '../nav/state';
 import type { Bucket, GroupBy } from '../list/model';
-import type { DaemonInfo, OmpApproval, ProjectColor, ToolStatus, TransmissionOp, UpdateFailure, TodoStatus } from '@ledge/protocol';
+import type { DaemonInfo, OmpApproval, PackReason, ProjectColor, ToolStatus, TransmissionOp, UpdateFailure, TodoStatus } from '@ledge/protocol';
 import type { PlanDoc, ToolKind, Verb } from '../session/exchanges';
 import type { Change } from '../session/changedFiles';
 import type { FinishedNotify, SoundCategory, SoundVolume } from '@ledge/ui/sounds/preferences';
@@ -453,6 +453,25 @@ export const fr = {
       avatarFile: 'Fichier de la photo de profil', avatarChoose: 'Choisir une image…', avatarRemove: 'Retirer la photo',
       avatarSaved: 'Photo de profil', avatarRemoved: 'Photo de profil retirée',
       avatarRefused: { notImage: 'Ce fichier n’est pas une image.', tooLarge: 'Image trop lourde : 8 Mo au plus.', unreadable: 'Cette image n’a pas pu être lue.' },
+      pack: 'Pack', packHint: 'Des couleurs, des mascottes et des décors, sans code. Les couleurs des états restent celles de Ledge.',
+      packNone: 'Ledge', packNoneNote: 'L’apparence d’origine', packBoth: 'Sombre et clair', packDarkOnly: 'En clair : mascottes et icônes seulement', packLightOnly: 'En sombre : mascottes et icônes seulement',
+      packKept: 'L’apparence affichée est sa dernière version lisible.', packIgnored: (fields: string) => `Champs inconnus dans pack.json, ignorés : ${fields}`,
+      packColor: 'Couleur du pack', packColorSaved: 'Couleur de Ledge : celle du pack', accentFromPack: (name: string) => `Donnée par le pack ${name}. Choisissez-en une autre pour la remplacer.`,
+      packFolder: 'Ouvrir le dossier des packs', packRefresh: 'Actualiser', packSaved: (name: string) => `Pack ${name}`, packRefused: 'ne peut pas être utilisé :',
+      packReasons: {
+        bad_folder: () => 'son dossier doit avoir un nom en minuscules, chiffres et tirets.',
+        no_manifest: () => 'il n’y a pas de pack.json dans son dossier.',
+        bad_manifest: where => (where === 'pack.json' ? 'son pack.json est mal écrit.' : `le champ ${where} de son pack.json n’est pas valable.`),
+        hard_to_read: where => `le texte serait illisible sur la couleur ${where}.`,
+        newer: () => 'il demande une version plus récente de Ledge.',
+        missing_image: where => `l’image ${where} manque.`,
+        not_image: where => `${where} n’est pas une image PNG, WebP ou JPEG.`,
+        image_too_large: where => `l’image ${where} est trop lourde, 2 Mo au plus.`,
+        image_too_wide: where => `l’image ${where} est trop grande, 4096 pixels de côté au plus.`,
+        pack_too_large: () => 'ses images sont trop lourdes, 12 Mo au plus en tout.',
+        unreadable: () => 'son dossier n’a pas pu être lu.'
+      } as Record<PackReason, (where: string) => string>,
+      packEmpty: 'Aucun pack installé. Déposez le dossier d’un pack dans ~/.ledge/packs, puis actualisez.',
       theme: 'Thème', themeHint: 'Change aussi la matière des mascottes.',
       themes: { light: ['Clair', 'Galet'], dark: ['Sombre', 'Signal'] } as Record<'light' | 'dark', readonly [string, string]>,
       themeSaved: { light: 'Thème clair · Galet', dark: 'Thème sombre · Signal' } as Record<'light' | 'dark', string>,

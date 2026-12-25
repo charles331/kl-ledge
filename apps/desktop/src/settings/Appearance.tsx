@@ -3,8 +3,10 @@ import { DEFAULT_ACCENT, parseAccent } from '@ledge/ui/accent';
 import { ResidentMascot } from '@ledge/ui/bots/ResidentMascot';
 import { UI_SCALES, type UiScale } from '@ledge/ui/scale';
 import { Button } from '@ledge/ui/ui/Button';
+import { usePack } from '@ledge/ui/pack';
 import { SEAT_CHOICES, useSeats } from '../atelier/seats';
 import { useI18n } from '../i18n/lang';
+import { PackRow } from './PackRow';
 import { ProviderLogo } from '../ide/ProviderLogo';
 import { useMotionPreferences } from '../motionPreferences';
 import { prepareAvatar, setAvatar, useAvatar, type AvatarRefusal } from '../shell/avatar';
@@ -55,6 +57,7 @@ export function Appearance({ ctx }: { ctx: SettingsContext }): JSX.Element {
     <>
     <ProfileCard ctx={ctx} />
     <Card>
+      <PackRow ctx={ctx} />
       <Row label={a.theme} hint={a.themeHint} stack>
         <div className="theme-picks" role="radiogroup" aria-label={a.theme}>
           {THEME_CARDS.map(th => {
@@ -139,30 +142,34 @@ function AccentRow({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const theme = useTheme();
   const { reduced } = useMotionPreferences();
   const accent = useAccent();
-  const [draft, setDraft] = useState(accent ?? DEFAULT_ACCENT);
+  // Under a pack with colours for this theme, the color to fall back to is the pack's, not coral.
+  const worn = usePack();
+  const packColor = parseAccent(worn?.palette?.[theme]?.coral);
+  const factory = packColor ?? DEFAULT_ACCENT;
+  const [draft, setDraft] = useState(accent ?? factory);
   const [invalid, setInvalid] = useState(false);
-  useEffect(() => { setDraft(accent ?? DEFAULT_ACCENT); }, [accent]);
+  useEffect(() => { setDraft(accent ?? factory); }, [accent, factory]);
 
   const commit = (v: string) => {
     const ok = parseAccent(v);
     if (!ok) { setInvalid(true); return; }
     setInvalid(false); setDraft(ok);
-    if (ok === (accent ?? DEFAULT_ACCENT)) return;
-    setAccent(ok === DEFAULT_ACCENT ? null : ok);
+    if (ok === (accent ?? factory)) return;
+    setAccent(ok === factory ? null : ok);
     ctx.saved(a.accentSaved(ok));
   };
   // Escape while the field differs from the stored color (being typed, or invalid): the stored color comes back, nothing is kept.
   useEscapeLayer(() => {
-    const stored = accent ?? DEFAULT_ACCENT;
+    const stored = accent ?? factory;
     if (draft === stored && !invalid) return false;
     setDraft(stored); setInvalid(false);
     return true;
   });
   const coral = () => {
-    setDraft(DEFAULT_ACCENT); setInvalid(false);
+    setDraft(factory); setInvalid(false);
     if (accent === null) return;
     setAccent(null);
-    ctx.saved(a.coralSaved);
+    ctx.saved(packColor ? a.packColorSaved : a.coralSaved);
   };
 
   // The picker commits on its native `change` (once the color is picked), not on each `input` while it moves: one change, one notice.
@@ -178,14 +185,14 @@ function AccentRow({ ctx }: { ctx: SettingsContext }): JSX.Element {
   }, []);
 
   return (
-    <Row label={a.accent} hint={a.accentHint} error={invalid ? a.accentInvalid : null} stack>
+    <Row label={a.accent} hint={packColor ? a.accentFromPack(worn!.name) : a.accentHint} error={invalid ? a.accentInvalid : null} stack>
       {describedBy => <>
         <div className="accent-row">
-          <input ref={picker} type="color" aria-label={a.picker} value={parseAccent(draft) ?? accent ?? DEFAULT_ACCENT} onChange={e => { setDraft(e.target.value); setInvalid(false); }} />
+          <input ref={picker} type="color" aria-label={a.picker} value={parseAccent(draft) ?? accent ?? factory} onChange={e => { setDraft(e.target.value); setInvalid(false); }} />
           <input className="mono set-input hex" aria-label={a.hex} aria-describedby={describedBy} value={draft} maxLength={7} spellCheck={false} aria-invalid={invalid || undefined}
             onChange={e => { setDraft(e.target.value); setInvalid(false); }} onBlur={() => commit(draft)}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(draft); } }} />
-          <Button size="sm" variant="ghost" disabled={accent === null && draft === DEFAULT_ACCENT} onClick={coral}>{a.coral}</Button>
+          <Button size="sm" variant="ghost" disabled={accent === null && draft === factory} onClick={coral}>{packColor ? a.packColor : a.coral}</Button>
         </div>
         <div className="accent-sample" aria-hidden="true">
           <Button size="sm" variant="primary" tabIndex={-1}>{a.sample}</Button><span className="side-count">3</span>

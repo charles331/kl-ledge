@@ -26,7 +26,8 @@ export function termTheme(style: Pick<CSSStyleDeclaration, 'getPropertyValue'>):
     background: read('--term-bg'),
     foreground: read('--term-fg'),
     cursor: read('--term-cursor'),
-    cursorAccent: read('--term-bg'),
+    // The letter under a block cursor: the background's colour, or the one named when the background lets a picture through.
+    cursorAccent: read('--term-cursor-accent') ?? read('--term-bg'),
     selectionBackground: read('--term-selection')
   };
   ANSI.forEach((slot, i) => { theme[slot] = read(`--term-ansi-${i}`); });

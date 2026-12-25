@@ -105,11 +105,14 @@ export function createSurface(opts: { theme: TermTheme; onThread(): void; openUr
   const viewChanged = () => { for (const fn of views) fn(); };
   let marks: ShellMarks;
 
+  /** A pack's picture shows behind the text: only then does xterm draw on a clear ground, which costs it a little. */
+  const clear = (t: TermTheme) => t.background === '#00000000';
+
   // Capped scrollback: an agent redrawing its screen emits megabytes, memory must not follow.
   // Every link the screen prints (plain URLs, OSC 8) goes to the system browser: `window.open` opens nothing useful in the webview.
   const make = () => {
     const t = new Terminal({
-      scrollback: 5000, fontFamily: 'Geist Mono, monospace', theme: readOnly ? { ...theme, cursor: theme.background, cursorAccent: theme.foreground } : theme,
+      scrollback: 5000, allowTransparency: clear(theme), fontFamily: 'Geist Mono, monospace', theme: readOnly ? { ...theme, cursor: theme.background, cursorAccent: theme.foreground } : theme,
       linkHandler: { activate: (_, uri) => opts.openUrl(uri), allowNonHttpProtocols: false }
     });
     const f = new FitAddon();
@@ -270,7 +273,7 @@ export function createSurface(opts: { theme: TermTheme; onThread(): void; openUr
   }, true);
 
   // A read-only screen hides its cursor in the background's colour; the text under a block cursor keeps its own.
-  const applyTheme = () => { term.options.theme = readOnly ? { ...theme, cursor: theme.background, cursorAccent: theme.foreground } : theme; };
+  const applyTheme = () => { if (term.options.allowTransparency !== clear(theme)) term.options.allowTransparency = clear(theme); term.options.theme = readOnly ? { ...theme, cursor: theme.background, cursorAccent: theme.foreground } : theme; };
 
   const paste = async () => {
     const text = await navigator.clipboard.readText().catch(() => '');

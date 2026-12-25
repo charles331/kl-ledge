@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PACK_IMAGE_MAX } from '@ledge/protocol';
@@ -91,6 +91,8 @@ describe('through the daemon', () => {
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'packs.list', rid: 'a' });
     expect(await c.next('packs.listed')).toEqual({ type: 'packs.listed', rid: 'a', dir, packs: [] });
+    // Made on the first ask: « Open the packs folder » has somewhere to lead.
+    expect(existsSync(dir)).toBe(true);
     const largest = png(10, 10, PACK_IMAGE_MAX - png().length);
     pack('port', MANIFEST, { 'boat.png': largest });
     c.send({ type: 'packs.list', rid: 'b' });
