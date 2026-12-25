@@ -7,7 +7,7 @@ import { ottoThread } from './thread';
 import { ideReady } from './ide';
 import { appPolicy, OCEAN_ENTRY, oceanPacks } from './pack-fixture';
 
-/** The packs on screen (docs/guides/packs.md), under the Windows app's own rule for images. */
+/** The packs on screen (docs/mockups/ledge-packs.html), under the Windows app's own rule for images. */
 const DAEMON = { version: '0.89.0', install: 'npm', systemd: true, packs: true } as DaemonInfo;
 const S = (id: string, name: string, tool: string, state: string) => session(id, { name, tool, state, project: 'ledge', cwd: '/w/ledge', title: name } as never);
 const LIST = [S('otto', 'Otto', 'claude', 'waiting_permission'), S('nova', 'Nova', 'codex', 'working'), S('vera', 'Vera', 'claude', 'idle'), S('mila', 'Mila', 'claude', 'working'), S('hugo', 'Hugo', 'cursor', 'idle'), S('lina', 'Lina', 'omp', 'idle')];
