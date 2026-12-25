@@ -55,7 +55,7 @@ describe('a pack', () => {
   });
 
   it('is worn by the mascots and the logos on screen, and taken off them', () => {
-    const { container } = render(<><Bot tool="codex" state="idle" size={96} theme="dark" seed="x" frozen /><ProviderLogo provider="anthropic" /></>);
+    const { container } = render(<><Bot tool="codex" state="idle" pose={1} size={96} theme="dark" seed="x" frozen /><ProviderLogo provider="anthropic" /></>);
     expect(container.querySelector('image, img')).toBeNull();
     act(() => setPack(pack));
     expect(container.querySelector('.bot image, svg image')).toHaveAttribute('href', url('c'));
