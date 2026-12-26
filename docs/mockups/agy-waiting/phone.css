@@ -1,0 +1,22 @@
+@import '../../../apps/mobile/src/styles.css';
+@source '../../../apps/mobile/src';
+@source './';
+html, body, #root { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+#root { position: static !important; display: block !important; }
+body { background: transparent; color: var(--color-fg); }
+.mk-main { display: flex; flex-wrap: wrap; gap: 28px; padding: 4px; }
+.mk-fig { margin: 0; max-width: 100%; }
+.mk-fig figcaption { margin-bottom: 10px; max-width: 390px; font-size: 14px; line-height: 20px; }
+.mk-phone { width: fit-content; padding: 10px; border-radius: 48px; background: #0b0b0c; box-shadow: 0 0 0 1.5px #3a3a3f; }
+.mk-screen { position: relative; width: 375px; height: 780px; overflow: hidden; border-radius: 38px; background: var(--color-bg); transform: translateZ(0); display: flex; flex-direction: column; }
+.mk-status { flex: none; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 13px; font-weight: 600; }
+.mk-screen .app { height: auto !important; flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; max-width: none; }
+.mk-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--color-attention); border-radius: 5px; color: var(--color-attention); line-height: 20px; }
+.mk-push { margin-top: 10px; padding: 11px 14px; border-radius: 16px; background: var(--color-raised); display: flex; flex-direction: column; font-size: 14px; line-height: 20px; }
+@media (max-width: 430px) { .mk-phone { padding: 0; border-radius: 24px; } .mk-screen { width: calc(100vw - 12px); border-radius: 24px; } }
+.tui { width: 100%; } .tui figcaption { max-width: none; }
+.tui pre { margin: 0; padding: 12px; border-radius: 8px; overflow-x: auto; font: 12.5px/18px 'Geist Mono', ui-monospace, monospace; white-space: pre; width: fit-content; max-width: 100%;
+  --fg: #24201d; --dim: #6b625d; --line: #cfc6be; --red: #c2412f; --yellow: #94650c; --bar: #ece6e0; --key: #e3dcd6; --primary: #f6d9d0; background: #faf7f4; color: var(--fg); border: 1px solid var(--line); }
+:root[data-theme=dark] .tui pre { --fg: #e6e0dc; --dim: #9a918c; --line: #3a3532; --red: #f0806e; --yellow: #e0b04f; --bar: #1f1d1b; --key: #2c2926; --primary: #3a201b; background: #151312; }
+.tui .dim { color: var(--dim); } .tui .line { color: var(--line); } .tui .red { color: var(--red); } .tui .yellow { color: var(--yellow); } .tui .bold { font-weight: 700; }
+.tui .btn, .tui .key { background: var(--key); } .tui .btnp { background: var(--primary); } .tui .tb { background: var(--bar); display: inline-block; width: 100%; }

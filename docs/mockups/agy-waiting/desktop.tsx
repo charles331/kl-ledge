@@ -1,0 +1,20 @@
+// Ledge Desktop itself on the simulated daemon (./daemon.ts), its request card replaced where the terminal must answer.
+import './daemon';
+import '../../../apps/desktop/src/styles/app.css';
+import '../../../apps/desktop/src/styles/atelier-skin.css';
+import '../../../apps/desktop/src/styles/atelier-tree.css';
+import '../../../apps/desktop/src/styles/pack.css';
+import './desktop.css';
+import { createRoot } from 'react-dom/client';
+import { App } from '../../../apps/desktop/src/App';
+import { loadMessages } from '../../../apps/desktop/src/i18n/messages';
+import { bootLanguages } from '../../../apps/desktop/src/i18n/boot';
+import { setTheme } from '../../../apps/desktop/src/shell/theme';
+const { lang, theme, s = 'nova' } = (window as any).__mk;
+const put = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+const TABS = ['nova', 'iris', 'hugo'];
+put('desktop.lang', lang);
+put('ledge.ide.layout', JSON.stringify({ sideOpen: innerWidth > 700, sideWidth: 248, sideView: 'projects', bottom: false, bottomHeight: 200, right: false }));
+put('ledge.ide.workspace', JSON.stringify(JSON.stringify({ version: 1, windows: ['main'], groups: [{ id: 'g1', window: 'main', tabs: TABS.map(id => ({ kind: 'session', ref: `local:${id}` })), active: Math.max(0, TABS.indexOf(s)), link: 'violet' }], focus: 'g1', next: 2 })));
+setTheme(theme);
+void bootLanguages(loadMessages, lang).then(b => { if (b.ok) createRoot(document.getElementById('root')!).render(<App lang={b.lang} />); });
