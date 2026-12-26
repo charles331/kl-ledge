@@ -1,0 +1,6 @@
+/* What the state adds to Desktop: the sentence that sends to the terminal, in the card's own ink, and the hidden lines' mark. */
+.tc-note { margin: 8px 0 10px; font-size: 12.5px; line-height: 18px; }
+.pending-command.tc-cut { align-items: flex-start; }
+.pending-command.tc-cut code { white-space: pre-wrap; line-height: 18px; }
+.tc-gap { display: block; width: fit-content; margin-top: 4px; padding: 0 6px; border: 1px dashed color-mix(in srgb, var(--warning) 60%, transparent); border-radius: 5px; color: var(--warning); }
+.pending-command.tc-cut .tool-tag { margin-top: 1px; }
