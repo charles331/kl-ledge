@@ -128,6 +128,11 @@ describe('a daemon that starts again', () => {
     const w = restart({ state: 'waiting_permission', pending: { ...left } });
     w.step('a', BUSY); clock += 1000; act(); w.step('a', view); expect(pending()).toBeUndefined();
   });
+  it('closes a card read before it, once agy goes on and the screen too', () => {
+    const w = restart({ state: 'waiting_input', pending: { ...readCard } });
+    w.step('a', READ); w.signal('a', WORKING); clock += 1000; w.step('a', READ); expect(pending()).toBeDefined();
+    w.step('a', BUSY); expect(pending()).toBeUndefined();
+  });
   it('shows a window that opened while no daemon listened, until it closes', () => {
     const w = restart({}); w.step('a', WINDOW); clock += UNREAD_MS; w.step('a', WINDOW);
     expect(pending()?.terminal?.why).toBe('unread');
@@ -152,7 +157,7 @@ describe('the control client', () => {
     const w = make({ controlArgs: (n: string) => ['-C', n], spawn });
     for (let i = 0; i < 3; i++) { w.step('a', BUSY); w.step('c', BUSY); }
     expect(spawn).toHaveBeenCalledTimes(1);
-    procs[0]!.data('%output %1 \\033]7501;state=blocked:kind=permission:app=anti\n%output %2 other\n%output %1 gravity:msg="Approve subagent action"\\007\n');
+    procs[0]!.data('%output %1 \\033]7501;state=blocked:kind=permission:app=anti\n%output %2 other\n%output %1 gravity:msg=QXBwcm92ZSBzdWJhZ2VudCBhY3Rpb24=\\007\n');
     clock += UNREAD_MS; w.step('a', BUSY); expect(pending()?.text).toBe('Approve subagent action');
     procs[0]!.exit(); w.step('a', BUSY); clock += 6000; w.step('a', BUSY); w.step('a', BUSY);
     expect(spawn).toHaveBeenCalledTimes(2);

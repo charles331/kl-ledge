@@ -286,7 +286,8 @@ describe('agy runHook identity guard', () => {
 
       // A plain ledge command: Ledge's hook runs it outside agy's sandbox and answers in agy's own refusal format.
       const run = (line: string) => JSON.stringify({ conversationId: PARENT, cwd: dir, toolCall: { id: 't1', name: 'run_command', args: { CommandLine: line } } });
-      const auto = { agyMode: async () => 'auto' as const };
+      // The budget runs from the process's start: here that is vitest's worker, which loading alone can make too old.
+      const auto = { agyMode: async () => 'auto' as const, get startedAt() { return Date.now(); } };
       const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
       expect(ran.decision).toBe('deny');
       expect(ran.reason).toMatch(/^Exécuté par Ledge hors du sandbox \(code 0\), ne relance pas la commande :\n/);

@@ -26,6 +26,7 @@ import { answeredBy, codexAskOf, endsCodexAsk, isAsyncAsk, isCodexAsk, pendingTo
 import { claudeOpenCall, claudeOpenCommand, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
 import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
+import { spawnControl } from '../mobile/terminal.js';
 import { createAgentWaits, type AgentWaits } from './agentWaits.js';
 import { agyCommands } from './agyCommands.js';
 import { INPUT_MAX } from '../cli/hook.js';
@@ -1179,7 +1180,8 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   }
 
   const inFlight = new Set<string>();
-  const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), ...(opts.tmux.controlArgs ? { controlArgs: (n: string) => opts.tmux.controlArgs?.(n) ?? null } : {}), ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}) });
+  // tmux is asked only once an agy is there: a daemon that only runs OMP has none.
+  const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, spawn: args => (opts.tmux.spawnControl ?? spawnControl)(args) });
   /** How long a decision waits for a mode switch to stop (it stops at its next press, or its next read). */
   const MODE_SWITCH_WAIT_MS = 3000;
   /**

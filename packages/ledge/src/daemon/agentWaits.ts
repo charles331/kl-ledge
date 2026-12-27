@@ -79,7 +79,7 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     const w = of(id);
     w.told = true;
     delete w.early; delete w.seen;
-    if (sig.state !== 'blocked') { if (w.said?.read) w.ended = time(); delete w.said; settle(id, w); return; }
+    if (sig.state !== 'blocked') { if (!w.said || w.said.read) w.ended = time(); delete w.said; settle(id, w); return; }
     delete w.ended;
     const asks = sig.kind === 'permission' ? 'permission' : 'question';
     if (w.said?.text === sig.msg && w.said.asks === asks) return;

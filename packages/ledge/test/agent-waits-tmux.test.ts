@@ -18,7 +18,7 @@ afterAll(async () => { await killTestServer(socket); rmSync(dir, { recursive: tr
 
 linuxOnly('tmux')('a real tmux hands over what agy says, and shows nothing of it', async () => {
   const go = join(dir, 'go');
-  const say = (state: string) => `printf '\\033]7501;state=${state}:app=antigravity:msg="Approve subagent action"\\007'`;
+  const say = (state: string) => `printf '\\033]7501;state=${state}:app=antigravity:msg=QXBwcm92ZSBzdWJhZ2VudCBhY3Rpb24=\\007'`;
   const wait = (n: number) => `while [ ! -e ${go}${n} ]; do sleep 0.05; done`;
   await tmux.newSession({ name: 'ledge-w1', cwd: '/tmp', env: {}, command: ['sh', '-c', `echo READY; ${wait(1)}; ${say('blocked:kind=permission')}; echo ASKED; ${wait(2)}; ${say('working')}; echo WENT; cat`] });
   await until(async () => (await tmux.capture('ledge-w1', 20))?.includes('READY') ?? false);
