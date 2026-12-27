@@ -477,6 +477,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     /** Who decides: set by the phone gateway for a device (over anything the device sent); left out by a local front, which means the PC. */
     by: DecidedBySchema.optional()
   }),
+  /** « Masquer cette alerte » on an unread request (Pending `terminal.alert`): it leaves every front without a key typed; the agent's
+   *  next request shows. Another alert since is refused (`stale`). Sent only where `alert` is there, so never to an older daemon. */
+  z.object({ type: z.literal('session.alert.hide'), id: z.string(), alert: z.string().min(1).max(64) }),
   z.object({ type: z.literal('session.focus'), id: z.string() }),
   z.object({ type: z.literal('session.kill'), id: z.string() }),
   /** `restoreQueue` (OMP): also take back what waits in its queue, returned as `session.queue.restored` to put in the draft. */

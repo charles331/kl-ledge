@@ -411,6 +411,8 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
     answers: z.array(z.object({ id: z.string().max(200), selected: z.array(z.string().max(2_000)).max(100), text: z.string().max(20_000).optional() })).max(50),
     cancel: z.literal(true).optional(), expect: PhoneExpectSchema
   }),
+  /** « Masquer cette alerte » on an unread request (Pending `terminal.alert`), as the local `session.alert.hide`. No device check: no key is typed. */
+  z.object({ type: z.literal('session.alert.hide'), op: OperationIdSchema, id: sessionId, alert: z.string().min(1).max(64) }),
   z.object({ type: z.literal('session.interrupt'), op: OperationIdSchema, id: sessionId }),
   /** Ends a live session as `/exit` would, killed as a last resort; answered with its `how`. Passkey, purpose `close`, over the session. */
   z.object({ type: z.literal('session.close'), op: OperationIdSchema, id: sessionId, assertion: AssertionSchema.optional() }),

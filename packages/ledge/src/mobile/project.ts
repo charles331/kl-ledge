@@ -48,6 +48,7 @@ function toPhonePending(p: Pending, key: string, risk: PhonePending['risk'], ris
     ...(p.questions ? { questions: p.questions.map(q => ({ ...q, options: q.options.map(o => ({ ...o })) })) } : {}),
     ...pickSet(p, ['requestId']),
     ...(p.mcp ? { mcp: { ...p.mcp, ...(p.mcp.fields ? { fields: p.mcp.fields.map(f => ({ ...f })) } : {}) } } : {}),
+    ...(p.terminal ? { terminal: { ...p.terminal } } : {}),
     key, risk, riskReason,
     ...(body?.cut ? { cut: true as const } : {})
   };

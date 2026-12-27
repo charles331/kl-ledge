@@ -460,6 +460,8 @@ export function createPhoneGateway(deps: {
         // answers with a message.
         if (backendOf(s) !== 'omp-rpc' && !(s.pending.questions?.length && (adapterFor(s.tool).answerPlan || isAsyncAsk(s.pending)))) return { status: 'rejected', reason: 'not_offered' };
         return s.pending.requestId === msg.requestId ? undefined : { status: 'rejected', reason: 'stale' };
+      case 'session.alert.hide':
+        return s.pending?.terminal?.alert === msg.alert ? undefined : { status: 'rejected', reason: 'stale' };
       case 'session.interrupt':
         // The local handler returns silently without a terminal: the phone would read a no-op as applied. OMP stops over its RPC.
         return s.tmuxSession || backendOf(s) === 'omp-rpc' ? undefined : { status: 'rejected', reason: 'read_only' };
@@ -482,6 +484,7 @@ export function createPhoneGateway(deps: {
       // `by` as for a decision: it only counts when the reply answers a request.
       case 'session.reply': return { type: 'session.reply', id: msg.id, text: msg.text, ...(msg.attachments?.length ? { attachments: msg.attachments } : {}), by: decidedBy(deviceId) };
       case 'session.answer': return { type: 'session.answer', id: msg.id, requestId: msg.requestId, answers: msg.answers, ...(msg.cancel ? { cancel: true } : {}), by: decidedBy(deviceId) };
+      case 'session.alert.hide': return { type: 'session.alert.hide', id: msg.id, alert: msg.alert };
       case 'session.interrupt': return { type: 'session.interrupt', id: msg.id };
       case 'session.model': return { type: 'session.model', id: msg.id, model: msg.model, effort: msg.effort };
       case 'session.adopt': return { type: 'session.adopt', id: msg.id, ...(msg.cancel ? { cancel: true as const } : {}) };

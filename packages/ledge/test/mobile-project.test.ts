@@ -66,6 +66,13 @@ describe('toPhoneSession', () => {
     expect(toPhoneFullRequest(session({ tool: 'claude', pending: { kind: 'question', text: 'Sign in.', tool: 'docs', source: 'hook', mcp } }))?.mcp).toEqual(mcp);
   });
 
+  it('says a request is answered in the terminal, and why', () => {
+    for (const terminal of [{ why: 'unread', asks: 'permission', alert: 'a1' }, { why: 'cut', asks: 'permission', hidden: 26 }] as const) {
+      const p = toPhoneSession(session({ tool: 'agy', pending: { kind: 'question', text: 'x', source: 'pane', terminal } }), T);
+      expect(PhoneSessionSchema.parse(p).pending?.terminal).toEqual(terminal);
+    }
+  });
+
   it('carries what it is running and a forced close, and an older phone ignores both without dropping the session', () => {
     const doing = { tool: 'Bash', label: 'pnpm --filter desktop test', since: T };
     const p = toPhoneSession(session({ running: [{ id: 'old', tool: 'Read', label: 'Read a.ts', since: T }, { id: 't', ...doing }] }), T);
