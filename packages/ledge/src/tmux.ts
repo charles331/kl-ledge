@@ -113,6 +113,8 @@ export function envScript(env: Record<string, string>, unset: readonly string[] 
  */
 export const ENV_LOADER = 'exec 3<"$0" && rm -f -- "$0" && . /dev/fd/3 && exec 3<&- && exec "$@"';
 export const envLoaderCommand = (file: string, command: string[]): string[] => ['/bin/sh', '-c', ENV_LOADER, file, ...command];
+/** What tmux keeps of that command for as long as the pane lives (`#{pane_start_command}`), as a tmux pattern: no pane the user opens has it. */
+const STARTED_BY_LEDGE = '*. /dev/fd/3 && exec 3<&- && exec *';
 
 /** Where the environment files wait for their pane: the Ledge folder, closed to other users. */
 export const envDir = () => join(paths().dir, 'env');
@@ -174,25 +176,17 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
   const display = opts.display ?? (env => wslgDisplayEnv(env));
   const base = () => (socket === null ? [] : ['-L', socket, '-f', paths().tmuxConf]);
   const t = (args: string[], env?: NodeJS.ProcessEnv) => exec('tmux', [...base(), ...args], env);
-  /** The sessions followed in their agent's pane, and that pane once found, with the session it was found in. */
-  const followed = new Map<string, AgentPane & { session: string } | null>();
-  /** The agent's pane as tmux has it now. The oldest one is the agent's only when the session is first seen: gone from that same session,
-   *  it is `null` for good, never another pane, which is the user's. `undefined`: tmux did not say. */
+  /** The sessions followed in their agent's pane, and that pane once found. */
+  const followed = new Map<string, AgentPane | null>();
+  /** The agent's pane as tmux has it now: the one Ledge started, which its own start command proves, also to a daemon started since.
+   *  `null`: only others are left, the user's. `undefined`: tmux did not say. */
   const locate = async (name: string): Promise<AgentPane | null | undefined> => {
-    const r = await t(['list-panes', '-s', '-t', `=${name}`, '-F', '#{pane_id} #{window_id} #{session_id}:#{session_created}']);
+    const r = await t(['list-panes', '-s', '-t', `=${name}`, '-F', `#{pane_id} #{window_id} #{m:${STARTED_BY_LEDGE},#{pane_start_command}}`]);
     if (r.code !== 0) return undefined;
-    const rows = r.stdout.split('\n').flatMap(l => { const m = /^(%\d+) (@\d+) (\S+)$/.exec(l.trim()); return m ? [{ pane: m[1]!, window: m[2]!, session: m[3]! }] : []; });
-    if (!rows.length) return undefined;
-    const known = followed.get(name);
-    if (known && known.session === rows[0]!.session) {
-      const row = rows.find(x => x.pane === known.pane);
-      if (row) followed.set(name, row);
-      return row ?? null;
-    }
-    // tmux numbers the panes in the order they are made.
-    const first = rows.sort((x, y) => Number(x.pane.slice(1)) - Number(y.pane.slice(1)))[0]!;
-    followed.set(name, first);
-    return first;
+    const m = /^(%\d+) (@\d+) 1$/m.exec(r.stdout);
+    const found = m ? { pane: m[1]!, window: m[2]! } : null;
+    followed.set(name, found);
+    return found;
   };
   /** Runs a command on the session's pane: the active one, or its agent's. tmux refuses a pane that is not in that session. A read is
    *  then done again in a session made anew; keys never are: they were meant for the agent before. */
@@ -207,7 +201,7 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
   };
   return {
     followAgent(name) { if (!followed.has(name)) followed.set(name, null); },
-    async agentPane(name) { if (!followed.has(name)) followed.set(name, null); const p = await locate(name); return p ? { pane: p.pane, window: p.window } : null; },
+    async agentPane(name) { if (!followed.has(name)) followed.set(name, null); const p = await locate(name); return p ?? null; },
     async newSession({ name, cwd, env, unset = [], command }) {
       if (followed.has(name)) followed.set(name, null);
       // tmux gives a detached session's pane the PATH of the client that created it, over `-e`: the client carries the pane's.
