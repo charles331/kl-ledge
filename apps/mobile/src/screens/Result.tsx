@@ -40,7 +40,7 @@ export function Result({ store, title, body, item, final = false, after, childre
           {after}
           {item && (
             <div className="w-full">
-              <Notice title={headline(item)}>
+              <Notice title={item.terminal && !item.text.trim() ? undefined : headline(item)}>
                 <p className="text-muted [overflow-wrap:anywhere]">{item.repo}{item.branch && <> · <code className="font-mono text-[.9em]">{item.branch}</code></>}</p>
               </Notice>
             </div>

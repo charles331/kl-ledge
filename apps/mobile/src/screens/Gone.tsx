@@ -46,6 +46,8 @@ export function Gone({ store, stale = false, item, panel }: { store: MobileStore
     const where = last.by.kind === 'pc' ? copy.thread.event.fromPc : last.by.id === state.device?.id ? copy.thread.event.fromHere : copy.thread.event.fromDevice(last.by.name);
     return <Result store={store} title={copy.gone.titleOn(where)} body={last.decision ? copy.gone.decided(last.decision, clock(last.at)) : copy.gone.answered(clock(last.at))} item={item} />;
   }
+  // The agent does not say whether an unread request was answered, so neither does this screen (docs/mockups/ledge-agy-waiting.html).
+  if (item?.terminal?.why === 'unread') return <Result store={store} title={copy.gone.ended} body={copy.gone.endedBody} item={item} />;
   // An older PC: its thread, for a permission.
   const answered = item && item.kind === 'permission' ? [...(state.threads.get(item.sessionId)?.items ?? [])].reverse()
     .find((i): i is Extract<typeof i, { kind: 'permission' }> => i.kind === 'permission' && i.text === item.text && i.decision !== undefined && i.decision !== 'unknown') : undefined;

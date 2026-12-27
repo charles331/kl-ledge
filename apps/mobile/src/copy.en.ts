@@ -569,6 +569,8 @@ export const en: Copy = {
     header: 'Request', title: 'Already handled on the PC', body: 'This request was settled elsewhere. No new decision was sent.', back: 'Back to the sessions',
     /** Who answered, when the thread says it (docs/mockups/mobile-multi-device.html, part 1). */
     titleOn: (where: string) => `Already handled on ${where}`, titleElsewhere: 'Already handled elsewhere',
+    /** An unread request open when it ends (docs/mockups/ledge-agy-waiting.html). */
+    ended: 'This request is no longer waiting.', endedBody: 'No new decision was sent.',
     decided: (what: 'accept' | 'deny' | 'always', time: string) => `${what === 'deny' ? 'Denied' : 'Accepted'} at ${time}. No new decision was sent.`,
     answered: (time: string) => `Answered at ${time}. No new answer was sent.`,
     staleTitle: 'This request is no longer in the last known state.', staleBody: 'Reconnect to check whether it is still waiting for a decision.'

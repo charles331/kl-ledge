@@ -95,10 +95,54 @@ describe('a request of agy’s the PC did not read whole', () => {
 
   it('read at last by the PC, the usual request takes its place on the open screen; ended, it is not kept', () => {
     const t = request(unread('Approve X'));
-    act(() => t.deliver({ type: 'session.updated', session: nova(pending({ key: 'p2', text: 'npx x' })) }));
+    act(() => t.deliver({ type: 'session.updated', session: nova(pending({ key: 'p2', text: 'npx x', announced: 'a1' })) }));
     expect(screen.getByRole('button', { name: 'Autoriser' })).toBeEnabled();
     expect(screen.getByText('npx x', { selector: 'pre' })).toBeInTheDocument();
     act(() => t.deliver({ type: 'session.updated', session: session('a', { name: 'Nova', tool: 'agy', state: 'working' }) }));
     expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
+  });
+
+  it('another request in the place of an unread one is not taken for it: the open one no longer waits', () => {
+    const t = request(unread('Which one?', 'question'));
+    act(() => t.deliver({ type: 'session.updated', session: nova(pending({ key: 'p2', text: 'npx y' })) }));
+    expect(screen.getByRole('heading', { name: 'Cette demande n’attend plus.' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
+  });
+
+  const foot = (p: PhonePending) => {
+    const t = setup();
+    t.deliver(withPc(nova(p), { terminal: true }));
+    render(<Thread store={t.store} sessionId="a" storage={t.storage} />);
+    act(() => t.deliver({ type: 'session.thread', id: 'a', items: [], cut: [], more: false }));
+    expect(screen.getByRole('article', { name: 'Autorisation de Nova, boutique' })).toBeInTheDocument();
+    return t;
+  };
+  it('an unread request that ends leaves the thread without a word', () => {
+    const t = foot(unread('Approve X'));
+    act(() => t.deliver({ type: 'session.updated', session: session('a', { name: 'Nova', tool: 'agy', repo: 'boutique', state: 'working' }) }));
+    expect(screen.queryByText('Approve X')).toBeNull();
+    expect(screen.queryByText('Déjà traitée ailleurs')).toBeNull();
+    expect(screen.queryByText('Cette demande n’attend plus.')).toBeNull();
+  });
+
+  const over = (p: PhonePending) => {
+    const t = request(p);
+    act(() => t.deliver({ type: 'session.updated', session: session('a', { name: 'Nova', tool: 'agy', topic: 'Audit', repo: 'boutique', state: 'working' }) }));
+  };
+  it('an unread request open when it ends: it no longer waits, nothing says it was handled', () => {
+    over(unread('Approve X'));
+    expect(screen.getByRole('heading', { name: 'Cette demande n’attend plus.' })).toBeInTheDocument();
+    expect(screen.getByText('Aucune nouvelle décision n’a été envoyée.')).toBeInTheDocument();
+    expect(screen.getByText('Approve X', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.queryByText('Déjà traitée ailleurs')).toBeNull();
+  });
+  it('one the agent announced without a word: the box has no title, only where', () => {
+    over(unread('', 'question'));
+    expect(document.querySelector('main strong')).toBeNull();
+    expect(screen.getByText('boutique')).toBeInTheDocument();
+  });
+  it('a cut command keeps « Déjà traitée ailleurs »', () => {
+    over(cut);
+    expect(screen.getByRole('heading', { name: 'Déjà traitée ailleurs' })).toBeInTheDocument();
   });
 });
