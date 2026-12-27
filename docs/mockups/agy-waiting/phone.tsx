@@ -109,13 +109,14 @@ const phonesMore = <>
   <Phone id="question-sans-texte" title={TP[1]!}><Request who="iris" kind="question" access="type" unsaid /></Phone></>;
 
 /* ── ledge tui ── */
-type Seg = [string, string?]; const COLS = 100; const len = (s: Seg[]) => s.reduce((n, [t]) => n + [...t].length, 0);
+type Seg = [string, string?]; /** What the seven keys and « ? aide » take in French; in a narrower terminal `fitKeys` drops the last keys and keeps « ? aide », as today. */
+const COLS = 120; const len = (s: Seg[]) => s.reduce((n, [t]) => n + [...t].length, 0);
 const rows = (r: Seg[][]) => r.map((l, i) => <span key={i}>{l.map(([t, c], k) => <span key={k} className={c}>{t}</span>)}{'\n'}</span>);
 const box = (title: string, lines: Seg[][], c = 'line'): Seg[][] => { const h = ` ${title.toUpperCase()} `; return [[['╭─', c], [h, c === 'line' ? 'dim' : c], ['─'.repeat(COLS - 3 - h.length) + '╮', c]], ...lines.map(l => [['│ ', c], ...l, [' '.repeat(Math.max(0, COLS - 4 - len(l)))], [' │', c]] as Seg[]), [['╰' + '─'.repeat(COLS - 2) + '╯', c]]]; };
 const btn = (l: string, k: string, p = false): Seg[] => [[` ${l} `, p ? 'btnp' : 'btn'], [`${k} `, p ? 'btnp dim' : 'btn dim'], ['  ']];
-const u = A.tui, head = fr ? { a: 'Votre accord', q: 'Question', s: 'depuis 1 min', wants: 'veut exécuter', back: 'retour', write: 'écrire', term: 'terminal', att: 'attacher (tmux)' } : { a: 'Needs you', q: 'Question', s: 'for 1 min', wants: 'wants to run', back: 'back', write: 'write', term: 'terminal', att: 'attach (tmux)' };
+const u = A.tui, head = fr ? { a: 'Votre accord', q: 'Question', s: 'depuis 1 min', wants: 'veut exécuter', back: 'retour', write: 'écrire', term: 'terminal', att: 'attacher (tmux)', scroll: 'défiler', space: 'espace', unfold: 'déplier', diffs: 'diffs', stop: 'interrompre', help: 'aide' } : { a: 'Needs you', q: 'Question', s: 'for 1 min', wants: 'wants to run', back: 'back', write: 'write', term: 'terminal', att: 'attach (tmux)', scroll: 'scroll', space: 'space', unfold: 'unfold', diffs: 'diffs', stop: 'interrupt', help: 'help' };
 function Tui({ id, title, name, lines, buttons, q, note, toast }: { id: string; title: string; name: string; lines: Seg[][]; buttons: Seg[]; q?: boolean; note: string; toast?: string }): JSX.Element {
-  return <figure className="mk-fig tui" id={`tui-${id}`}><figcaption>{title}</figcaption><pre>{rows(box(`${q ? head.q : head.a} · ${head.s}`, [...lines, [[note]], [['']], buttons], q ? 'yellow' : 'red'))}{toast && <span className="dim"> {toast}{'\n'}</span>}<span className="tb"> {[['esc', head.back], ['t', head.term], ['a', head.att]].map(([k, l]) => <span key={k}><span className="key">{k}</span><span className="dim"> {l}  </span></span>)}</span></pre></figure>;
+  return <figure className="mk-fig tui" id={`tui-${id}`}><figcaption>{title}</figcaption><pre>{rows(box(`${q ? head.q : head.a} · ${head.s}`, [...lines, [[note]], [['']], buttons], q ? 'yellow' : 'red'))}{toast && <span className="dim"> {toast}{'\n'}</span>}<span className="tb"> {[['esc', head.back], ['t', head.term], ['a', head.att], ['j k', head.scroll], [head.space, head.unfold], ['d', head.diffs], ['i', head.stop], ['?', head.help]].map(([k, l]) => <span key={k}><span className="key"> {k} </span><span className="dim"> {l}  </span></span>)}</span></pre></figure>;
   void name;
 }
 const TT = fr ? ['Accord non lu ; après un appui sur y, la ligne du bas le rappelle', 'Question non lue', 'Commande incomplète'] : ['Unread approval; after pressing y, the bottom line says so', 'Unread question', 'Incomplete command'];
