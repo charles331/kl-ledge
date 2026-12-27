@@ -4138,6 +4138,108 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.close();
   });
 
+  describe('agy: nothing typed for what was not read whole', () => {
+    const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/agy-${n}.txt`, import.meta.url), 'utf8');
+    const full = ['date +%Y', ...Array.from({ length: 29 }, (_, i) => `echo ligne ${i + 1}`)].join('\n');
+    const shown = 'date +%Y\necho ligne 1\necho ligne 2\necho ligne 3\n⋯ (26 lines hidden)';
+    let pane = ''; let sent: string[] = [];
+    const start = async () => {
+      await srv.close();
+      sent = [];
+      srv = await startServer({ store, tmux: { ...tmux, async capture() { return pane; }, async sendText(_s: string, t: string) { sent.push(t); pane = fx('rest-ask').replace(/^>\s*$/m, `> ${t}`); }, async sendKeys(_s: string, k: string[]) { sent.push(...k); pane = fx('rest-ask'); } } as typeof tmux, port: 0, untilMs: 50, verify: { intervalMs: 5, attempts: 10 } });
+      store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      return c;
+    };
+    const hook = (c: Awaited<ReturnType<typeof connect>>, name: 'PreToolUse' | 'PostToolUse', toolUseId: string, CommandLine: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name, at: T0, source: 'hook', tool: 'run_command', toolUseId, toolInput: { CommandLine } } });
+    const asks = (text: string) => store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: { kind: 'permission', text, source: 'pane' } }));
+
+    it.each(['accept', 'always'] as const)('« %s » is refused on a command with hidden lines no hook gives whole; « deny » is typed', async decision => {
+      const c = await start(); pane = fx('164-command-hidden-lines'); asks(shown);
+      const err = c.next('error');
+      c.send({ type: 'session.decide', id: 'a', decision });
+      expect((await err).code).toBe('no_prompt');
+      expect(sent).toEqual([]);
+      expect(store.get('a')?.pending?.text).toBe(shown);
+      c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+      await until(() => store.get('a')?.pending === undefined);
+      expect(sent).toEqual(['4']);
+      c.close();
+    });
+    it('the whole command from its hook is approved; not once another held command could be the one on screen', async () => {
+      const c = await start(); pane = fx('164-command-hidden-lines');
+      hook(c, 'PreToolUse', 'c1', full); await until(() => srv.hookCommands('a').length === 1);
+      asks(full);
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+      await until(() => store.get('a')?.pending === undefined);
+      expect(sent).toEqual(['1']);
+      pane = fx('164-command-hidden-lines');
+      hook(c, 'PreToolUse', 'c2', full.replace('ligne 29', 'autre')); await until(() => srv.hookCommands('a').length === 2);
+      asks(full);
+      for (const decision of ['accept', 'deny'] as const) {
+        const err = c.next('error');
+        c.send({ type: 'session.decide', id: 'a', decision });
+        expect((await err).code).toBe('no_prompt');
+      }
+      expect(sent).toEqual(['1']);
+      c.close();
+    });
+    it('holds a command until it is done or its turn ends, and says when the hook cut it', async () => {
+      const c = await start();
+      hook(c, 'PreToolUse', 'c1', 'date'); hook(c, 'PreToolUse', 'c2', 'x'.repeat(8000));
+      await until(() => srv.hookCommands('a').length === 2);
+      expect(srv.hookCommands('a').map(h => h.whole)).toEqual([true, false]);
+      hook(c, 'PostToolUse', 'c1', 'date'); await until(() => srv.hookCommands('a').length === 1);
+      c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook' } });
+      await until(() => srv.hookCommands('a').length === 0);
+      hook(c, 'PreToolUse', 'c3', 'date'); await until(() => srv.hookCommands('a').length === 1);
+      store.remove('a');
+      expect(srv.hookCommands('a')).toEqual([]);
+      c.close();
+    });
+    it('a subagent is refused on the panel that shows « 2. No, deny »; on other choices or another request nothing answers and the request stays', async () => {
+      await srv.close(); sent = [];
+      const ask = { kind: 'permission' as const, text: 'self: File Writer: Create(Write: /tmp/agylot1-essai.txt)', noAlways: true as const, noNote: true as const, source: 'pane' as const };
+      let panel = fx('164-subagent-panel');
+      srv = await startServer({ store, tmux: { ...tmux,
+        async capture(_s: string, lines: number) { return pane.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n'); },
+        async sendText(_s: string, t: string) { sent.push(t); pane = fx('rest-ask'); },
+        async sendKeys(_s: string, k: string[]) { sent.push(...k); if (k[0] === 'M-j') pane = panel; } } as typeof tmux, port: 0, untilMs: 50, verify: { intervalMs: 5, attempts: 10 } });
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      pane = fx('164-subagent-create'); store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: ask }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+      await until(() => store.get('a')?.pending === undefined);
+      expect(sent).toEqual(['M-j', '2', 'Escape']);
+      const right = panel;
+      for (const other of [
+        right.replace('2. No, deny', '2. Yes, and always allow non-workspace access'),
+        right.replace('main › self: File Writer', 'main › self: Command Runner'),
+        right.replace('      Write: /tmp/agylot1-essai.txt', '      Write: /tmp/other.txt')
+      ]) {
+        sent = []; panel = other;
+        pane = fx('164-subagent-create'); store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: ask }));
+        const err = c.next('error');
+        c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+        expect((await err).code).toBe('no_prompt');
+        expect(sent).toEqual(['M-j']);
+        expect(store.get('a')?.pending?.text).toBe(ask.text);
+      }
+      c.close();
+    });
+    it('a reply with no request known is not typed into a window: a digit in it would answer', async () => {
+      const c = await start(); pane = fx('164-mcp').replace(/^MCP$/m, 'Something new');
+      const err = c.next('error');
+      c.send({ type: 'session.reply', id: 'a', text: '1' });
+      expect((await err).code).toBe('not_taken');
+      expect(sent).toEqual([]);
+      pane = fx('rest-ask');
+      c.send({ type: 'session.reply', id: 'a', text: 'hello' });
+      await until(() => sent.length === 2);
+      expect(sent).toEqual(['hello', 'Enter']);
+      c.close();
+    });
+  });
+
   it('decides on a headless tall agy edit dialog without failing STALE when the pane matches the full diff', async () => {
     const tall = readFileSync(new URL('./fixtures/panes/agy-permission-edit-tall.txt', import.meta.url), 'utf8');
     const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');

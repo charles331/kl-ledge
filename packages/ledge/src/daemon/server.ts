@@ -18,7 +18,7 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, answersMessage, UNCHECKED, bottomLines, dialogMismatch, flatten, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
+import { Refusal, STALE, answersMessage, UNCHECKED, bottomLines, dialogMismatch, flatten, heldCommand, truncatedEditMatches, type HeldCommand, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -26,6 +26,7 @@ import { answeredBy, codexAskOf, endsCodexAsk, isAsyncAsk, isCodexAsk, pendingTo
 import { claudeOpenCall, claudeOpenCommand, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
 import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
+import { agyCommands } from './agyCommands.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
 import { readPeers, type ClaudePeer } from './peers.js';
@@ -240,6 +241,8 @@ export interface ServerHandle {
   labelExited(): void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, for truncated pane edit dialogs. */
   hookEdits(id: string): ReadonlyArray<{ path: string; body: string; tool: string }>;
+  /** The commands agy announced and has not finished, for a command dialog that hides lines. */
+  hookCommands(id: string): readonly HeldCommand[];
   /** #162: when the person last opened a board card (`openrig.card`), as the board counts its updates. */
   boardSeen?(cardId: string): string | undefined;
   /** A mode switch under way (issue #64 lot 3): the poller does not read the modes it passes through. */
@@ -1064,6 +1067,15 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     const tools = new Set(held.filter(e => `Edit ${e.path}` === decided.text && e.body === decided.body).map(e => e.tool));
     return tools.size === 1 ? { ...decided, tool: [...tools][0]! } : decided;
   }
+  /**
+   * Whether an agy request drawn without some of its lines can take this answer. Approved, only when the request answered is
+   * the whole command its hook gave, still the one that fits the screen. Refused, also as drawn: nothing runs. The user's
+   * decision (2026-12-27); a front may one day say so before the click, this stays the check.
+   */
+  function hiddenLinesAllow(shown: PanePromptMatch, decided: Pending, held: readonly HeldCommand[], decision: Decision | undefined): boolean {
+    return heldCommand(shown.text, held) === decided.text || (decision === 'deny' && decided.text === shown.text);
+  }
+  const heldCommands = agyCommands(INPUT_MAX);
   /** Pending full edit diffs from agy `PreToolUse` hooks per session (bounded), used when a pane edit dialog is truncated. */
   const AGY_EDITS_MAX = 10;
   const agyEdits = new Map<string, Array<{ path: string; body: string; tool: string; toolUseId?: string }>>();
@@ -1073,9 +1085,9 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       titles.set(c.session.id, c.session.title);
       tmux.setOption(c.session.tmuxSession, '@ledge_title', c.session.title).catch(e => log(`tab title not set for ${c.session.id}: ${(e as Error).message}`));
     }
-    if (c.type === 'removed') { panes?.drop(c.id); asides?.drop(c.id); previews.delete(c.id); titles.delete(c.id); labelled.delete(c.id); unlabelled.delete(c.id); lastState.delete(c.id); agyEdits.delete(c.id); dropAgySettings(c.id); }
+    if (c.type === 'removed') { panes?.drop(c.id); asides?.drop(c.id); previews.delete(c.id); titles.delete(c.id); labelled.delete(c.id); unlabelled.delete(c.id); lastState.delete(c.id); agyEdits.delete(c.id); heldCommands.drop(c.id); dropAgySettings(c.id); }
     if (c.type === 'updated') {
-      if (c.session.state === 'exited') { agyEdits.delete(c.session.id); if (c.session.tool === 'agy') dropAgySettings(c.session.id); }
+      if (c.session.state === 'exited') { agyEdits.delete(c.session.id); heldCommands.drop(c.session.id); if (c.session.tool === 'agy') dropAgySettings(c.session.id); }
       const was = lastState.get(c.session.id); lastState.set(c.session.id, c.session.state);
       if (c.session.state === 'idle' && was !== undefined && was !== 'idle' && c.session.transcriptPath) void measure(c.session.id).catch(e => log(`context of ${c.session.id} not read: ${(e as Error).message}`));
     }
@@ -1127,8 +1139,9 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       else {
         const end = Date.now() + (step.ms ?? UNTIL_MS);
         for (;;) {
-          const pane = await tmux.capture(s.tmuxSession, UNTIL_LINES);
+          const pane = await tmux.capture(s.tmuxSession, step.whole ? CHECK_LINES : UNTIL_LINES);
           if (pane !== null && step.until(pane)) break;
+          if (Date.now() >= end && step.whole) throw new Refusal(UNCHECKED, 'no_prompt');
           if (Date.now() >= end) throw step.denied ? new NoteNotTyped() : new Refusal(NOT_TAKEN, 'not_taken');
           await new Promise(r => setTimeout(r, UNTIL_POLL_MS));
         }
@@ -1230,9 +1243,14 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
           if (s.tool === 'agy' && shown?.truncated && shown.kind === 'diff' && shown.text === 'Edit' && !headlessEditIs(shown, checked!, agyEdits.get(id) ?? [])) {
             throw new Refusal(UNCHECKED, 'no_prompt');
           }
+          if (s.tool === 'agy' && shown?.truncated && shown.kind === 'permission' && !hiddenLinesAllow(shown, checked!, heldCommands.list(id), decision)) {
+            throw new Refusal(UNCHECKED, 'no_prompt');
+          }
         }
       }
-      const plan = typeof planFor === 'function' ? planFor(before ?? '') : planFor;
+      // A text no request waits for goes to the input box, or nowhere: a window Ledge does not read may be over it.
+      const box: KeyPlan = !requirePrompt && adapter.inputShown ? [{ until: adapter.inputShown }] : [];
+      const plan = [...box, ...(typeof planFor === 'function' ? planFor(before ?? '') : planFor)];
       // A note typed once the refusal is done (the plan waits for it, `denied`) is the agent's next prompt; one typed in the
       // dialog is not.
       const notePrompt = note && plan.some(step => 'denied' in step && step.denied) ? true as const : undefined;
@@ -2325,6 +2343,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
         if (ev.name === 'PermissionDenied') log(`session ${msg.id}: auto mode refused ${ev.tool ?? '?'}${ev.error ? `: ${ev.error.slice(0, 120)}` : ''}`);
         // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
         if (toolOfSession === 'agy' && !ev.helperId) {
+          heldCommands.follow(msg.id, ev);
           if (ev.name === 'PreToolUse' && (ev.tool === 'edit_file' || ev.tool === 'write_file')) {
             const full = agyHookEdit(ev.tool, ev.toolInput, INPUT_MAX);
             const rawPath = typeof ev.toolInput?.Path === 'string' ? ev.toolInput.Path.trim() : undefined;
@@ -3046,6 +3065,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     labelExited,
     boardSeen: id => boardSeen.get(id),
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
+    hookCommands: (id: string) => heldCommands.list(id),
     modeBusy: (id: string) => modeSwitching.has(id),
     close: () => new Promise(res => { updates?.close(); clearInterval(sweepTimer); void packUploads.clear(); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };

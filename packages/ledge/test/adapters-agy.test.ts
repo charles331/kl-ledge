@@ -163,10 +163,13 @@ describe('agy adapter: reading the pane', () => {
     expect((deny[1] as Until).until(tail(panel, 30))).toBe(true);
     expect((deny[1] as Until).until(tail(box, 30))).toBe(false);
     expect(deny[2]).toEqual({ waitMs: 400 }); // the panel draws before it takes keys (seen live)
-    expect(deny[3]).toEqual({ text: '2' });
-    expect((deny[4] as Until).until(tail(panel, 30))).toBe(false);
-    expect((deny[4] as Until).until(tail(box, 30))).toBe(true);
-    expect(deny[5]).toEqual({ keys: ['Escape'] });
+    // The two captures are of two requests: the panel is made the one of this request.
+    expect((deny[3] as Until).until(panel)).toBe(false);
+    expect((deny[3] as Until).until(panel.replace('      date +%Y', '      date +%m'))).toBe(true); // its choices are read on the whole screen, right before the key
+    expect(deny[4]).toEqual({ text: '2' });
+    expect((deny[5] as Until).until(tail(panel, 30))).toBe(false);
+    expect((deny[5] as Until).until(tail(box, 30))).toBe(true);
+    expect(deny[6]).toEqual({ keys: ['Escape'] });
     expect(() => agyAdapter.keysFor('always', ask, box)).toThrow(/always/);
     expect(() => agyAdapter.keysFor('deny', ask, box, 'no')).toThrow(/note/);
   });

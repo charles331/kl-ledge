@@ -13,7 +13,7 @@ import type { AskQuestion, Decision, Pending, RefusalCode, Tool } from '@ledge/p
  * the input box is seen empty, the plan stops as not taken before any key, so nothing is ever added to a draft (#85).
  */
 export type SubmitCheck = { state: (pane: string) => 'held' | 'gone' | 'unknown'; retry: string[]; retries: number; waitMs: number };
-export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true; /** How long to wait, when not the daemon's default. */ ms?: number } | { submitted: SubmitCheck } | { empty: (styledPane: string) => boolean }>;
+export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true; /** How long to wait, when not the daemon's default. */ ms?: number; /** Reads the whole screen, not its last lines; never passing, it is a window not read (UNCHECKED). */ whole?: true } | { submitted: SubmitCheck } | { empty: (styledPane: string) => boolean }>;
 /**
  * A shell command an approval dialog shows as such: its lines on screen (trimmed, without the dialog's own `$` or the
  * folder it runs in) and the pane column each one ends at, which tells a line the TUI wrapped from one the command ends.
@@ -26,7 +26,8 @@ export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: nu
 export type ShownCommand = { lines: string[]; ends: number[]; ungutter?: { lines: string[]; ends: number[] } };
 /** `command`: the shell command an approval dialog shows as such, when it shows one (to check the request it answers). */
 /** `diff`: a permission that is a file change (Codex's edit dialog, #302); it answers like any permission. */
-/** `truncated`: the dialog on screen was cut (taller than the pane or shortened by the harness); only shown if a hook supplied the full body. */
+/** `truncated`: the dialog on screen was cut (taller than the pane or shortened by the harness); an edit is only shown
+ *  if a hook supplied the full body, a command agy hides lines of is shown as drawn and not approved until its hook gives it whole. */
 export type PanePromptMatch = {
   kind: 'permission' | 'diff' | 'question' | 'plan';
   text: string;
@@ -55,6 +56,13 @@ export interface Adapter {
    * above its own input box and footer (an agy subagent's).
    */
   promptVisible?(pane: string): boolean;
+  /**
+   * Whether the input box is on screen, for a text no request waits for: without it the text would go to whatever window
+   * is there, where a digit can answer. Optional: without it, the text is typed as is.
+   */
+  inputShown?(pane: string): boolean;
+  /** What to log of a window on screen that asks something the adapter cannot read, never its content; null when there is none. */
+  unreadWindow?(pane: string): string | null;
   /**
    * `pane` is the bottom of the terminal right before the keys are sent, when the plan depends on the dialog. `always`
    * picks the dialog's own option that stops asking; `note` (with `deny`) is typed where the agent reads it. Either one
@@ -294,6 +302,39 @@ export function truncatedEditMatches(
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
 }
 
+/** The line agy draws in place of the lines of a long command it hides. */
+const HIDDEN_LINES = /^⋯ \((\d+) lines? hidden\)$/;
+export const hidesLines = (text: string): boolean => text.split('\n').some(l => HIDDEN_LINES.test(l.trim()));
+/** The lines an agy command dialog shows before and after the ones it hides, and how many those are; null unless exactly one such gap. */
+function gapOf(shown: string): { before: string[]; hidden: number; after: string[] } | null {
+  const lines = shown.split('\n').map(l => l.trim());
+  const at = lines.findIndex(l => HIDDEN_LINES.test(l));
+  if (at < 0 || lines.slice(at + 1).some(l => HIDDEN_LINES.test(l))) return null;
+  return { before: lines.slice(0, at), hidden: Number(HIDDEN_LINES.exec(lines[at]!)![1]), after: lines.slice(at + 1) };
+}
+/** Whether `full` is the command agy shows as `shown` with lines hidden: the visible ones and the count of the others agree. */
+export function hiddenCommandMatches(shown: string, full: string): boolean {
+  const gap = gapOf(shown);
+  if (!gap) return false;
+  const lines = full.split('\n').map(l => l.trim());
+  return lines.length === gap.before.length + gap.hidden + gap.after.length
+    && gap.before.every((l, i) => l === lines[i]) && gap.after.every((l, i) => l === lines[lines.length - gap.after.length + i]);
+}
+/** A command an agy `PreToolUse` carried; not `whole` when the hook cut it. */
+export type HeldCommand = { text: string; whole: boolean };
+/**
+ * The whole command behind an agy dialog that hides lines of it: the one command held that fits, undefined when none does or
+ * when several could. One the hook cut cannot be shown whole, but it can be the one on screen: its start then counts.
+ */
+export function heldCommand(shown: string, held: readonly HeldCommand[]): string | undefined {
+  const gap = gapOf(shown);
+  if (!gap) return undefined;
+  const starts = (text: string) => { const lines = text.split('\n').map(l => l.trim()); return gap.before.every((l, i) => i >= lines.length || (i === lines.length - 1 ? l.startsWith(lines[i]!) : l === lines[i])); };
+  const fits = held.filter(h => (h.whole ? hiddenCommandMatches(shown, h.text) : starts(h.text)));
+  const first = fits[0];
+  return first && fits.every(h => h.whole && h.text === first.text) ? first.text : undefined;
+}
+
 /** The question of Codex's approval of an MCP tool, naming its server and its tool (`mcp__<server>__<tool>` for its hooks). */
 export const MCP_TOOL_ASK = /\bAllow the (\S+) MCP server to run tool "([^"]+)"\?/;
 /** Whether a Codex MCP tool's approval on screen, if `text` is one, is for `tool`; undefined when it is not one. */
@@ -313,6 +354,8 @@ export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, 
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
   if (pending.source === 'pane') {
     if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;
+    // A command agy hides lines of, asked whole as its hook gave it.
+    if (shown.truncated && hiddenCommandMatches(shown.text, pending.text)) return null;
     // Two edits of the same file share a header, so a diff is the same request only when its body is the same too.
     const sameBody = pending.kind !== 'diff' || shown.body === undefined || pending.body === undefined || shown.body === pending.body;
     return shown.text === pending.text && sameBody ? null : STALE;

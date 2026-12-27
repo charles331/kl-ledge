@@ -1,0 +1,37 @@
+> Test: call the google-search-console MCP tool get_capabilities exactly once. Nothing else. If refused, stop.
+
+○ Thought for 5.1s (Target server capabilities require checking local schema definitions before invoking any tool o...)
+● Called 1 MCP tool (google-search-console/get_capabilities) (ctrl+o to expand)
+
+MCP
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+google-search-console/get_capabilities
+
+Allow calling this tool?
+> 1. Yes, allow tool call
+  2. Yes, and always allow tool 'google-search-console/get_capabilities' in this conversation
+  3. Yes, and always allow tool 'google-search-console/get_capabilities' (Persist to settings.json)
+  4. No, deny tool call
+  5. No, and always deny tool 'google-search-console/get_capabilities' in this conversation
+  6. No, and always deny tool 'google-search-console/get_capabilities' (Persist to settings.json)
+
+  ↑/↓ Navigate · tab Amend
+esc to cancel                                                 auto · Gemini Neon · medium · ⚑ 1 needs you · alt+[ agents
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

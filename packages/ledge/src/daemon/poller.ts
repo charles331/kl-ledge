@@ -3,7 +3,7 @@ import { HELPER_STALE_MS, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { Tmux } from '../tmux.js';
 import { adapterFor as defaultAdapterFor, buildPreview, PREVIEW_CAPTURE_LINES } from '../adapters/index.js';
-import { truncatedEditMatches } from '../adapters/types.js';
+import { heldCommand, truncatedEditMatches, type HeldCommand } from '../adapters/types.js';
 import { log } from '../log.js';
 import { gitInfo as defaultGitInfo } from './git.js';
 import { claudePlan } from './transcript.js';
@@ -17,6 +17,9 @@ export const REST_MS = 2000;
 /** Finished helpers leave the live session after five minutes; their thread stays in history. */
 export const HELPER_RETENTION_MS = 5 * 60 * 1000;
 
+/** agy's banner at its start, its logo then its version: `▄▀▀▄        Antigravity CLI 1.5.17`. */
+const AGY_BANNER = /^\s*[▄▀]+\s+Antigravity CLI (\d+(?:\.\d+)+)\s*$/m;
+
 export function startPoller(opts: {
   store: Store; tmux: Tmux; adapterFor?: typeof defaultAdapterFor;
   intervalMs?: number; deadCheckMs?: number; retireMs?: number; now?: () => string;
@@ -26,6 +29,8 @@ export function startPoller(opts: {
   labelExited?: () => void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, used when the pane's edit dialog was truncated. */
   hookEdits?: (id: string) => ReadonlyArray<{ path: string; body: string; tool: string }>;
+  /** The commands agy announced and has not finished, used when its dialog hides lines of one. */
+  hookCommands?: (id: string) => readonly HeldCommand[];
   /** A mode change Ledge is making (issue #64 lot 3): the modes it passes through are not read meanwhile. */
   modeBusy?: (id: string) => boolean;
 }) {
@@ -50,7 +55,11 @@ export function startPoller(opts: {
   const gitSeen = new Map<string, string>();
   /** Codex sessions whose last capture failed (#302): their hook's requests wait at once until a capture works again. */
   const unreadable = new Set<string>();
-  const forget = (id: string) => { unreadable.delete(id); hashes.delete(id); matches.delete(id); unresolved.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
+  /** The window on screen the adapter does not read, per session, and how many polls saw it: logged at the second, once. */
+  const unread = new Map<string, { what: string; seen: number }>();
+  /** The version agy's banner gave, per session: it is gone from the screen by the time a window opens. */
+  const agyVersions = new Map<string, string>();
+  const forget = (id: string) => { unread.delete(id); agyVersions.delete(id); unreadable.delete(id); hashes.delete(id); matches.delete(id); unresolved.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
   let lastDeadCheck = 0;
   let running = false;
 
@@ -151,6 +160,7 @@ export function startPoller(opts: {
       }
       const m = matches.get(s.id);
       if (m && !store.get(s.id)?.pending) store.apply(s.id, promptEvent(m));
+      traceUnread(s, unread.get(s.id)?.what ?? null);
       rested(s.id, t);
       return;
     }
@@ -169,6 +179,8 @@ export function startPoller(opts: {
     if (mode && mode !== store.get(s.id)?.permissionMode && !opts.modeBusy?.(s.id)) store.apply(s.id, { name: 'PaneMode', at: now(), source: 'pane', permissionMode: mode });
     if (adapter.atRest?.(pane)) { if (!restSince.has(s.id)) restSince.set(s.id, t); }
     else restSince.delete(s.id);
+    if (s.tool === 'agy') { const v = AGY_BANNER.exec(full)?.[1]; if (v) agyVersions.set(s.id, v); }
+    traceUnread(s, adapter.unreadWindow?.(pane) ?? null);
     const raw = adapter.detectPrompt(pane);
     const m = raw ? resolveTruncated(s, raw) : null;
     // A truncated dialog is kept as read, resolved or not, so an unchanged pane resolves it again as held edits change.
@@ -186,10 +198,15 @@ export function startPoller(opts: {
   /**
    * A truncated edit dialog is never offered for blind approval from the pane alone: if `PreToolUse` captured a unique
    * full edit under the safety cap whose path, counts, and lines match the visible pane diff, substitute it; otherwise
-   * drop it so the user verifies in the terminal.
+   * drop it so the user verifies in the terminal. A command agy hides lines of is given whole the same way; without its
+   * hook it stays a request as drawn, which the daemon does not approve (server.ts, `hiddenLinesAllow`).
    */
   function resolveTruncated(s: Session, m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>): typeof m | null {
     if (!m.truncated) return m;
+    if (s.tool === 'agy' && m.kind === 'permission') {
+      const { truncated: _cut, ...drawn } = m;
+      return { ...drawn, text: heldCommand(m.text, opts.hookCommands?.(s.id) ?? []) ?? m.text };
+    }
     if (s.tool !== 'agy' || m.kind !== 'diff') return null;
     const candidates = opts.hookEdits?.(s.id) ?? [];
     const matched = candidates.filter(e => truncatedEditMatches(m, { text: `Edit ${e.path}`, body: e.body, tool: e.tool }));
@@ -198,6 +215,15 @@ export function startPoller(opts: {
     if (matched.some(e => e.path !== first.path || e.body !== first.body || e.tool !== first.tool)) return null;
     // The tool stays off the request, which every screen shows: the daemon takes it from the held edit when answering.
     return { kind: 'diff', text: `Edit ${first.path}`, body: first.body };
+  }
+
+  /** Logs a window the adapter does not read (`what`, never its content), once while it stays: a frame half drawn is not one. */
+  function traceUnread(s: Session, what: string | null): void {
+    if (!what) { unread.delete(s.id); return; }
+    const was = unread.get(s.id);
+    const seen = was?.what === what ? was.seen + 1 : 1;
+    unread.set(s.id, { what, seen });
+    if (seen === 2) log(`${s.tool} window not read in session ${s.id}: ${s.tool} ${agyVersions.get(s.id) ?? 'version unknown'}, ${what}`);
   }
 
   /** A plan read in the pane carries its text when the pane shows it (Cursor); Claude Code's is read from its transcript. */

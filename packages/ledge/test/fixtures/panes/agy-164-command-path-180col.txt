@@ -1,0 +1,42 @@
+> Test: call run_command exactly once with CommandLine `PATH=/home/dev/.nvm/versions/node/v22.19.0/bin:/usr/local/bin:/usr/bin:/bin git status --short` and BypassSandbox true.
+  Nothing else. If refused, stop.
+
+● Ran (PATH=/home/dev/.nvm/versions/node/v22.19.0/bin:/usr/local/bin:/usr/bin:/bin git status --short) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   PATH=/home/dev/.nvm/versions/node/v22.19.0/bin:/usr/local/bin:/usr/bin:/bin git status --short
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'PATH=/home/dev/.nvm/versions/node/v22.19.0/bin:/usr/local/bin:/usr/bin:/bin git ...'
+  3. Yes, and always allow for commands that start with 'PATH=/home/dev/.nvm/versions/node/v22.19.0/bin:/usr/local/bin:/usr/bin:/bin git ...' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                                                                             auto · Gemini Neon · medium · ⚑ 1 needs you · alt+[ agents
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

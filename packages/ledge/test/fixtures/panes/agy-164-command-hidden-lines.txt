@@ -1,0 +1,24 @@
+> Test: call run_command exactly once, with a 30-line CommandLine: `date +%Y` then 29 lines `echo ligne N` (N from 1 to
+  29), separated by newlines. Nothing else. If refused, stop.
+
+○ Thought for 5.2s (Target requires a 30-line command payload starting with a date execution followed by twenty-nin...)
+● Ran (date +%Y echo ligne 1 echo ligne 2 echo ligne 3 echo ligne 4 echo ligne 5 echo ligne 6...) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   date +%Y
+   echo ligne 1
+   echo ligne 2
+   echo ligne 3
+   ⋯ (26 lines hidden)
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'date'
+  3. Yes, and always allow for commands that start with 'date' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                 auto · Gemini Neon · medium · ⚑ 1 needs you · alt+[ agents

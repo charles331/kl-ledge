@@ -498,3 +498,54 @@ describe('agy truncated edit dialog', () => {
     } finally { p.stop(); }
   });
 });
+
+describe('agy command with hidden lines', () => {
+  const shown = 'date +%Y\necho ligne 1\necho ligne 2\necho ligne 3\n⋯ (26 lines hidden)';
+  const full = ['date +%Y', ...Array.from({ length: 29 }, (_, i) => `echo ligne ${i + 1}`)].join('\n');
+  it('stays a request as drawn, becomes the hook\'s whole command when one fits, and goes back when several could', async () => {
+    panes['ledge-a'] = fx('agy-164-command-hidden-lines');
+    store.upsert(mk('a', { tool: 'agy' }));
+    let held: Array<{ text: string; whole: boolean }> = [];
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, hookCommands: () => held });
+    const text = async () => { clock += 1000; await p.tick(); return store.get('a')!.pending?.text; };
+    try {
+      expect(await text()).toBe(shown);
+      expect(store.get('a')!.state).toBe('waiting_permission');
+      held = [{ text: full, whole: true }];
+      expect(await text()).toBe(full);
+      held = [...held, { text: full.replace('ligne 29', 'autre'), whole: true }];
+      expect(await text()).toBe(shown);
+    } finally { p.stop(); }
+  });
+});
+
+describe('agy window Ledge does not read', () => {
+  const traces = () => { try { return readFileSync(join(process.env.LEDGE_HOME!, 'daemon.log'), 'utf8').split('\n').filter(l => l.includes('agy window not read')); } catch { return []; } };
+  it('is logged once per window, with agy\'s version when seen, never its content', async () => {
+    const unknown = fx('agy-164-mcp').replace(/^MCP$/m, 'Plan approval').replace('google-search-console/get_capabilities\n', 'curl -H token=s3cret dev@example.com\n');
+    store.upsert(mk('a', { tool: 'agy' }));
+    panes['ledge-a'] = fx('agy-rest-banner');
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now });
+    const tick = async () => { clock += 1000; await p.tick(); };
+    try {
+      await tick();
+      panes['ledge-a'] = unknown;
+      await tick(); expect(traces()).toEqual([]); // a frame being drawn is not a window yet
+      await tick(); await tick();
+      panes['ledge-a'] = `${unknown}\n`; // drawn again
+      await tick(); await tick();
+      expect(traces()).toHaveLength(1);
+      expect(traces()[0]).toContain('agy window not read in session a: agy 1.5.17, title "Plan approval", last line "↑/↓ Navigate · tab Amend | esc to cancel"');
+      expect(readFileSync(join(process.env.LEDGE_HOME!, 'daemon.log'), 'utf8')).not.toMatch(/s3cret|example\.com/);
+      panes['ledge-a'] = fx('agy-rest-ask'); await tick();
+      panes['ledge-a'] = unknown; await tick(); await tick();
+      expect(traces()).toHaveLength(2);
+    } finally { p.stop(); }
+  });
+  it('says the version is unknown when it was never on screen', async () => {
+    store.upsert(mk('a', { tool: 'agy' }));
+    panes['ledge-a'] = fx('agy-164-mcp').replace(/^MCP$/m, 'Plan approval');
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now });
+    try { await p.tick(); await p.tick(); expect(traces()[0]).toContain('agy version unknown, title'); } finally { p.stop(); }
+  });
+});
