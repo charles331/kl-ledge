@@ -7,6 +7,8 @@ import { useTui } from '../context.js';
 import { machineLabel, TOOL_NAME } from '../model/labels.js';
 import { useNow } from './now.js';
 import { choices } from '../model/pending.js';
+import { terminalKeys, terminalLines } from '../model/terminalAsk.js';
+import { LineText } from './Lines.js';
 import { oneLine } from '../model/time.js';
 import { C, STATE_COLOR } from '../theme.js';
 import { AdoptLines, planOf } from '../adopt.js';
@@ -62,7 +64,12 @@ export function SessionCard({ s, note }: { s: Session; note?: boolean }) {
         </Text>
       ) : null}
       {helpers.length > 0 ? <Text color={C.violet} wrap="truncate">  {helpers.map(h => `${g.helper} ${h.kind} · ${oneLine(h.task)}`).join('   ')}</Text> : null}
-      {p ? (
+      {p?.terminal ? (
+        <Box flexDirection="column" marginTop={1}>
+          {terminalLines(s, p, t, 1_000, 4).map((l, i) => <LineText key={i} line={l} />)}
+          <Box marginTop={1} columnGap={2} flexWrap="wrap">{terminalKeys(p, t).map(b => <Button key={b.k} label={b.label} k={b.k} primary={b.primary} off={!canAct && b.k !== 'a'} />)}</Box>
+        </Box>
+      ) : p ? (
         <Box flexDirection="column" marginTop={1}>
           <Text wrap="truncate"><Text color={STATE_COLOR[state]}>{verb}</Text> <Text color={C.fg} bold>{oneLine(p.text)}</Text>{p.tool ? <Text color={C.faint}>  {p.tool}</Text> : null}</Text>
           <Box marginTop={1} columnGap={2} flexWrap="wrap">

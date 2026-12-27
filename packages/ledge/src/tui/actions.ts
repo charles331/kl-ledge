@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { DaemonClient, DaemonError } from '@ledge/fleet';
-import { useDecisions } from '@ledge/fleet/decisions';
+import { hideAlert, useDecisions } from '@ledge/fleet/decisions';
 import { NOTE_MAX, offers, type Session } from '@ledge/protocol';
 import type { Messages } from './i18n/lang.js';
 import { answerFor } from './model/pending.js';
@@ -9,7 +9,7 @@ import { answerFor } from './model/pending.js';
 export type Toast = { text: string; tone: 'ok' | 'info' | 'error' | 'quiet'; ms?: number };
 
 export interface Actions {
-  /** A key on the session's request (y, n, A, 1…9): sent, or the reason it was not in a toast. False when the key means nothing here. */
+  /** A key on the session's request (y, n, A, x, 1…9): sent, or the reason it was not in a toast. False when the key means nothing here. */
   key(s: Session, key: string): boolean;
   /** Deny with a note the agent reads. false without a send, the reason in a toast: the caller keeps the note. `onRefused`
    *  gives it back when the daemon refuses it later. */
@@ -38,6 +38,7 @@ export function useActions(o: { client: DaemonClient; sessions: readonly Session
     /** Why a reply or a note was not sent, as reply always said it: offline, read only, a send under way. Then, for a note,
      *  « no note » only when the tool takes none here, else nothing to answer. */
     const refused = (s: Session, note: boolean) => s.offline ? t.toast.offline(s.name) : s.source === 'hook_only' ? t.toast.readOnly(s.name)
+      : s.pending?.terminal ? t.toast.inTerminal(s.name)
       : !note || decisions.busy(s.id) ? t.toast.busy(s.name)
       : s.pending && !offers(s.tool, s.pending.kind, 'note', s.pending) ? t.toast.noNote(s.name) : t.toast.notNow(s.name);
     return {
@@ -45,6 +46,7 @@ export function useActions(o: { client: DaemonClient; sessions: readonly Session
         const a = answerFor(s, key);
         if (!a) return false;
         if (a.kind === 'refused') { toast({ text: t.toast[a.why](s.name), tone: 'info' }); return true; }
+        if (a.kind === 'hide') { hideAlert(o.client, s); return true; }
         if (decisions.busy(s.id)) { toast({ text: t.toast.busy(s.name), tone: 'info' }); return true; }
         const sent = a.kind === 'decide' ? decisions.decide(s, a.decision, undefined, undefined, a.toAuto)
           : a.kind === 'option' ? decisions.reply(s, String(a.n))

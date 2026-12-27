@@ -101,8 +101,8 @@ export function Overview() {
     if (input === 'a') { attach(selected); return true; }
     if (input === 'r' && selected.pending) { go('session'); return true; }
     // A digit answers the selected question; otherwise it switches screens (the App's keys).
-    if (/^[1-9]$/.test(input) && selected.pending?.kind !== 'question') return false;
-    if (input === 'y' || input === 'n' || input === 'A' || /^[1-9]$/.test(input)) return actions.key(selected, input);
+    if (/^[1-9]$/.test(input) && selected.pending?.kind !== 'question' && !selected.pending?.terminal) return false;
+    if (input === 'y' || input === 'n' || input === 'A' || (input === 'x' && selected.pending?.terminal) || /^[1-9]$/.test(input)) return actions.key(selected, input);
     if (input === 'i' && selected.state === 'working') { actions.interrupt(selected); return true; }
     return false;
   });

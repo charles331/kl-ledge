@@ -19,6 +19,7 @@ import { ModelPicker } from '../ui/ModelPicker.js';
 import { Button } from '../ui/SessionCard.js';
 import { adoptKeys, adoptLine, aKey, aLabel, confirmBar, planOf, useAdoptState } from '../adopt.js';
 import { choices } from '../model/pending.js';
+import { terminalKeys, terminalLines } from '../model/terminalAsk.js';
 import { LineText, Lines } from '../ui/Lines.js';
 import { useNow } from '../ui/now.js';
 import { Tail } from '../ui/Tail.js';
@@ -205,6 +206,7 @@ function SessionView({ s }: { s: Session }) {
     if (input === 'r' || key.return) {
       if (s.offline) { toast({ text: t.toast.offline(s.name), tone: 'info' }); return true; }
       if (s.source === 'hook_only') { toast({ text: adoptA ? t.adopt.readOnly(s.name) : t.toast.readOnly(s.name), tone: 'info' }); return true; }
+      if (p?.terminal) { toast({ text: t.toast.inTerminal(s.name), tone: 'info' }); return true; }
       const note = p && p.kind !== 'question' && input === 'r';
       if (note && !offers(s.tool, p.kind, 'note', p)) { toast({ text: t.toast.noNote(s.name), tone: 'info' }); return true; }
       // Enter on a permission does nothing: y or n answers it, r explains a refusal.
@@ -212,7 +214,8 @@ function SessionView({ s }: { s: Session }) {
       setMode(note ? 'note' : 'reply');
       return true;
     }
-    if (/^[1-9]$/.test(input) && p?.kind !== 'question') return false;
+    if (/^[1-9]$/.test(input) && p?.kind !== 'question' && !p?.terminal) return false;
+    if (input === 'x' && p?.terminal) return actions.key(s, input);
     if (input === 'y' || input === 'n' || input === 'A' || input === 'M' || /^[1-9]$/.test(input)) return actions.key(s, input);
     return false;
   });
@@ -235,18 +238,21 @@ function SessionView({ s }: { s: Session }) {
   const keys: Array<readonly [string, string]> = confirm ? confirm.keys : flow.active ? flow.keys : mode === 'model' ? [['↑ ↓', t.keys.choose], ['← →', t.launch.effort], ['↵', t.keys.choose], ['esc', t.keys.cancel]]
     : mode !== 'read' && browsing ? [['↵', t.keys.resend], ['↑ ↓', t.keys.history], ['esc', t.keys.backToDraft]]
     : mode !== 'read' ? [['↵', shell ? t.keys.runCommand : t.keys.sendOnly], ...(mode === 'reply' ? [['alt+v', t.keys.image] as const] : []), ['alt+↵', t.keys.newLine], ['esc', t.keys.keepAndLeave], ['↑ ↓', t.keys.lineHistory], ['ctrl ← →', t.keys.word], ['ctrl+u', t.keys.clear]]
+    : p?.terminal ? [['esc', t.keys.back], ['t', t.keys.terminal], ['a', t.keys.attach], ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['i', t.keys.interrupt]]
     : [['esc', t.keys.back], ...(p ? [[offersAutoMode(p) ? 'y n A M' : 'y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', adoptA ?? t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
   // The rows, in this order: the request (its keys left out while writing), the field, the thread with what is left, drawn
   // only with room for a line. The request is cut only when even that does not fit.
   const editing = mode === 'reply' || mode === 'note';
+  // Nothing is typed for a request its terminal answers: the field shows only a draft kept.
+  const noField = !!p?.terminal && !editing && !draft;
   const body = rows - 2 - (lastToast ? 1 : 0) - (failedRelief ? 1 : 0) - (decision ? 1 : 0) - (adoptRow || adoptBtn ? 1 : 0) - (confirm ? 1 : 0);
   const inner = Math.max(20, columns - 4);
   // The field as high as its text, up to its most (its prefix and the cursor's cell kept, as it lays itself out); the images
   // pasted take a line above it.
-  const below = (flow.active ? flow.height(columns, rows) : editing ? Math.min(fieldRows(columns, rows), layout(draft, Math.max(10, columns - 4) - 2).length) + 2 : 3) + (chips.items.length ? 1 : 0);
-  let request = p ? ask(s, p, t, inner, 4, !editing) : null;
+  const below = (flow.active ? flow.height(columns, rows) : noField ? 0 : editing ? Math.min(fieldRows(columns, rows), layout(draft, Math.max(10, columns - 4) - 2).length) + 2 : 3) + (chips.items.length ? 1 : 0);
+  let request = p ? ask(s, p, t, inner, p.terminal?.why === 'cut' ? Infinity : 4, !editing) : null;
   const over = request ? askRows(request, inner) + below - body : 0;
-  if (p && request && over > 0) request = ask(s, p, t, inner, Math.max(1, 4 - over), !editing);
+  if (p && request && over > 0) request = ask(s, p, t, inner, Math.max(1, (p.terminal?.why === 'cut' ? request.lines.length - 2 : 4) - over - (p.terminal?.why === 'cut' ? 1 : 0)), !editing);
   const room = body - below - (request ? askRows(request, inner) : 0);
   const drawsThread = mode === 'model' || room >= 3;
   return (
@@ -273,6 +279,7 @@ function SessionView({ s }: { s: Session }) {
       {flow.active ? flow.view(columns, rows) : mode === 'reply' || mode === 'note'
         ? <Field title={shell ? t.session.shell.tag : mode === 'note' ? t.session.noteTitle(s.name) : t.session.replyTitle(s.name)} {...(shell ? { color: C.blue, note: t.session.shell.foot(s.name) } : {})} value={draft} onChange={setDraft} onSubmit={send} onEscape={leave}
           onBrowse={setBrowsing} history={kept.sent.get(s.id) ?? []} active placeholder={mode === 'note' ? t.session.noteFor(s.name) : t.session.replyTo(s.name)} />
+        : noField ? null
         // Read: the draft kept, its first line dimmed; or what r does.
         : <TitledBox title={draft ? t.session.writeDraft : t.keys.write} foot={draft ? t.session.draftLines(draft.split('\n').length) : undefined} flexShrink={0}>
           <Text wrap="truncate"><Text color={C.coral}>{g.cursor} </Text>{draft ? <Text color={C.dim}>{draft.split('\n')[0]}</Text> : <Text color={C.faint}>{t.session.replyTo(s.name)}</Text>}</Text>
@@ -295,6 +302,7 @@ export type Ask = { lines: Line[]; buttons: Array<{ label: string; k: string; pr
 /** The request folded at `width` under an indent, at most `max` lines, and the keys that answer it (none while a field is
  *  open: the field has the keyboard). */
 function ask(s: Session, p: Pending, t: Messages, width: number, max: number, buttons: boolean): Ask {
+  if (p.terminal) return { lines: terminalLines(s, p, t, width, max), buttons: buttons ? terminalKeys(p, t) : [] };
   const more = { text: ' …', color: C.faint };
   const lines: Line[] = p.kind === 'question'
     ? row([], [{ text: oneLine(p.text), color: C.fg }], null, width, { max, more })
@@ -328,7 +336,7 @@ function PendingBox({ s, a }: { s: Session; a: Ask }) {
   const now = useNow();
   const state = botState(s);
   return (
-    <TitledBox title={t.session.since(t.state[state], ago(s.lastActivityAt, now, t.time))} color={isPending(s) ? C.red : C.line} titleColor={STATE_COLOR[state]} flexShrink={0}>
+    <TitledBox title={t.session.since(t.state[state], ago(s.lastActivityAt, now, t.time))} color={s.pending?.terminal ? STATE_COLOR[state] : isPending(s) ? C.red : C.line} titleColor={STATE_COLOR[state]} flexShrink={0}>
       {a.lines.map((l, i) => <LineText key={i} line={l} />)}
       {a.buttons.length ? (
         <Box marginTop={1} columnGap={2} flexWrap="wrap">

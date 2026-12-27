@@ -15,7 +15,9 @@ export function asked(was: ReadonlyMap<string, Session>, now: readonly Session[]
     const c = changeOf(prev, s);
     if (c?.kind !== 'asked') continue;
     const text = oneLine(s.pending?.text ?? '').slice(0, 120);
-    out.push(c.ask === 'approval' ? t.approval(s.name, text) : t.question(s.name, text));
+    // An unread request may have announced nothing: the sentence then ends before its colon.
+    const line = c.ask === 'approval' ? t.approval(s.name, text) : t.question(s.name, text);
+    out.push(text ? line : line.replace(/\s*:\s*$/, ''));
   }
   return out;
 }

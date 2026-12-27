@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Box, Text } from 'ink';
 import { isPending, useMobile, useTasks } from '@ledge/fleet';
+import { askedKind } from '@ledge/protocol';
 import { useScreenSize, useTui } from '../context.js';
 import { cells } from '../model/cells.js';
 import { C } from '../theme.js';
@@ -31,7 +32,7 @@ export function Frame({ crumb, crumbShort, keys, kept, noHelp, prompt, lead, chi
   const status = d.status === 'open' ? null : d.status === 'connecting' ? t.bar.connecting : t.bar.unreachable;
 
   if (columns < MIN.columns || rows < MIN.rows) {
-    const why = [...(pending[0] ? [t.small.waits(pending[0].name, pending[0].pending?.kind === 'question')] : []), ...(kept ? [t.small.kept] : [])].join(' · ');
+    const why = [...(pending[0] ? [t.small.waits(pending[0].name, !!pending[0].pending && askedKind(pending[0].pending) === 'question')] : []), ...(kept ? [t.small.kept] : [])].join(' · ');
     return (
       <Box flexDirection="column" height={rows} width={columns} alignItems="center" justifyContent="center">
         <Text color={C.coral} bold>{g.logo} ledge</Text>

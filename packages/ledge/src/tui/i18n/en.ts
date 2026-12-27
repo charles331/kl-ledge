@@ -169,6 +169,7 @@ export const en: Messages = {
     notNow: n => `Nothing to answer for ${n}.`, offline: n => `${n} is offline.`, readOnly: n => `${n} is read-only: answer in its terminal.`,
     busy: n => `A send for ${n} is already in flight.`, noAlways: n => `${n} does not offer “always” here.`, noAutoMode: n => `${n} does not offer auto mode here.`,
     noteTooLong: max => `Note too long: ${max} characters at most. It stays in the field.`,
+    inTerminal: n => `Answer ${n} in its terminal: a opens it.`,
     noNote: n => `${n} takes no note here.`,
     noTerminalOmp: n => `${n} is driven by Ledge over OMP's protocol: there is no terminal to attach to.`,
     seatStopped: n => `${n} is stopped: its terminal is gone. 5 opens OpenRig, where its rig is.`,
@@ -183,6 +184,15 @@ export const en: Messages = {
     replyFailed: (name, message) => `Could not send the reply to ${name}: ${message}`,
     replyUnconfirmed: name => `Ledge did not see the reply to ${name} land. Check the thread.`,
     noteNotTyped: 'Refused, but the note could not be typed.'
+  },
+  inTerminal: {
+    waits: n => `${n} needs your approval`, asks: n => `${n} asks you a question`, says: 'agy says',
+    hidden: n => `⋯ ${n} hidden ${n === 1 ? 'line' : 'lines'}`,
+    permission: 'Ledge could not read the whole request. Answer in the terminal.',
+    question: 'Ledge could not read the suggested answers. Answer in the terminal.',
+    unsaid: 'Ledge could not read the question. Answer in the terminal.',
+    cut: n => `agy hides ${n} ${n === 1 ? 'line' : 'lines'} of this command. Read all of it in the terminal before you allow it.`,
+    open: 'Open the terminal', hide: 'Hide'
   },
   notify: {
     approval: (n, text) => `${n} needs your approval: ${text}`,

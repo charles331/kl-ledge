@@ -193,6 +193,7 @@ export const fr = {
     notNow: (n: string) => `Rien à répondre pour ${n}.`, offline: (n: string) => `${n} est hors ligne.`, readOnly: (n: string) => `${n} est en lecture seule : répondez dans son terminal.`,
     busy: (n: string) => `Un envoi pour ${n} est déjà en cours.`, noAlways: (n: string) => `${n} ne propose pas « toujours » ici.`, noAutoMode: (n: string) => `${n} ne propose pas le mode auto ici.`,
     noteTooLong: (max: number) => `Note trop longue : ${max} caractères au plus. Elle reste dans le champ.`,
+    inTerminal: (n: string) => `Répondez à ${n} dans son terminal : a pour l’ouvrir.`,
     noNote: (n: string) => `${n} ne prend pas de note ici.`,
     noTerminalOmp: (n: string) => `${n} est piloté par Ledge via le protocole d’OMP : pas de terminal à attacher.`,
     seatStopped: (n: string) => `${n} est arrêté : son terminal n’existe plus. 5 ouvre OpenRig, où est son rig.`,
@@ -207,6 +208,16 @@ export const fr = {
     replyFailed: (name: string, message: string) => `Réponse non transmise à ${name} : ${message}`,
     replyUnconfirmed: (name: string) => `Ledge n’a pas vu la réponse à ${name} aboutir. Vérifiez le fil.`,
     noteNotTyped: 'Refusé, mais la note n’a pas pu être tapée.'
+  },
+  /** Une demande d'agy que Ledge n'a pas lue en entier (docs/mockups/ledge-agy-waiting.html) : son terminal y répond. */
+  inTerminal: {
+    waits: (n: string) => `${n} attend votre accord`, asks: (n: string) => `${n} vous pose une question`, says: 'agy annonce',
+    hidden: (n: number) => `⋯ ${n} ${n === 1 ? 'ligne cachée' : 'lignes cachées'}`,
+    permission: 'Ledge n’a pas pu lire toute la demande. Répondez dans le terminal.',
+    question: 'Ledge n’a pas pu lire les réponses proposées. Répondez dans le terminal.',
+    unsaid: 'Ledge n’a pas pu lire la question. Répondez dans le terminal.',
+    cut: (n: number) => `agy cache ${n} ${n === 1 ? 'ligne' : 'lignes'} de cette commande. Lisez-la en entier dans le terminal avant de l’autoriser.`,
+    open: 'Ouvrir le terminal', hide: 'Masquer'
   },
   notify: {
     approval: (n: string, text: string) => `${n} attend ton accord : ${text}`,
