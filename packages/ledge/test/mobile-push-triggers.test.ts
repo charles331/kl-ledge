@@ -48,8 +48,12 @@ describe('pushFor', () => {
     expect(PushPayloadSchema.parse(p)).toEqual(p);
     const silent = unread('', 'question');
     expect(pushFor(mk(), silent, [silent])).toMatchObject({ kind: 'question', terminal: 'question', body: 'Otto' });
-    const read = mk({ pending: req('npx x') });
+    const read = mk({ pending: { ...req('npx x'), announced: 'a1' } });
     expect(pushFor(a, read, [read])).toBeNull();
+    // Another request took its place between two updates: it rings.
+    const other = mk({ pending: req('npx x') });
+    expect(pushFor(silent, other, [other])).toMatchObject({ kind: 'request' });
+    expect(pushFor(a, other, [other])).toMatchObject({ kind: 'request' });
     const next = unread('Approve X', 'permission', 'a2');
     expect(pushFor(a, next, [next])).not.toBeNull();
   });
