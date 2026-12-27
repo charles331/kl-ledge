@@ -26,6 +26,8 @@ export const W = {
       canType: 'Dans le terminal, touche « Prendre la main » pour répondre d’ici.',
       canRead: 'D’ici, le terminal est en lecture seule. Réponds sur le PC, ou active « Taper dans les terminaux depuis un appareil lié » sur le PC, dans Accès mobile.',
       noTerminal: 'Ce PC ne montre pas ses terminaux ici. Réponds sur le PC.',
+      /** An unread request open when it ends: agy does not say whether it was answered. Every other request keeps `copy.gone`. */
+      ended: 'Cette demande n’attend plus.', endedBody: 'Aucune nouvelle décision n’a été envoyée.',
       push: 'attend ton accord dans le terminal', pushQuestion: 'te pose une question dans le terminal'
     },
     island: {
@@ -65,6 +67,7 @@ export const W = {
       canType: 'In the terminal, tap “Take over” to answer from here.',
       canRead: 'From here, the terminal is read-only. Answer on the PC, or turn on typing from a linked device on the PC, in Mobile access.',
       noTerminal: 'This PC does not show its terminals here. Answer on the PC.',
+      ended: 'This request is no longer waiting.', endedBody: 'No new decision was sent.',
       push: 'needs your approval in the terminal', pushQuestion: 'asks you a question in the terminal'
     },
     island: {

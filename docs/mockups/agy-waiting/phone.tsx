@@ -57,9 +57,21 @@ function Terminal() {
     <footer className="flex flex-none items-center gap-3 pt-2.5 pb-4"><span className="min-w-0 flex-1 text-small text-muted">{L.alsoInThread}</span><button type="button" className={buttonClass({ size: 'sm', className: 'flex-none' })}><Icon name="keyboard" />{L.hold}</button></footer>
   </>;
 }
-const Gone = () => <><BackHeader title={copy.gone.header} fallback={{ name: 'sessions' }} label={copy.detail.back} link={{ fresh: true, pc: 'PC' } as any} /><main className="flex-1 pt-7"><Notice title={copy.gone.titleElsewhere}><p>{copy.gone.body}</p></Notice></main></>;
-const T = fr ? ['Notifications, puis la liste d’aujourd’hui', 'La carte, en bas du fil de chaque session', 'Accord non lu, frappe permise depuis le téléphone', 'Question non lue, terminal en lecture seule', 'Commande incomplète', 'Le terminal ouvert, écran d’aujourd’hui', 'Une fois répondu, écran d’aujourd’hui']
-  : ['Notifications, then today’s list', 'The card, at the foot of each session’s thread', 'Unread approval, typing allowed from the phone', 'Unread question, read-only terminal', 'Incomplete command', 'The terminal open, today’s screen', 'Once answered, today’s screen'];
+/** The app's closing screen (Result.tsx) as it is; only an unread request's title and body are new. */
+function Gone({ who, unread, headline }: { who: keyof typeof WHO; unread: boolean; headline: string }) {
+  const s = WHO[who];
+  return <><BackHeader title={copy.result.header} fallback={{ name: 'sessions' }} label={copy.detail.back} link={{ fresh: true, pc: 'PC' } as any} />
+    <main className="min-h-0 flex-1 overflow-y-auto pb-[22px]"><div className="flex flex-col items-start gap-4 pt-7">
+      <div className="grid size-14 place-items-center rounded-full border border-ok/20 bg-ok/10 text-ok"><Icon name="check" className="size-[26px]" /></div>
+      <span className="flex items-center gap-2 text-meta font-medium tracking-[0.4px] text-muted"><MobileBot tool="agy" seed={who} state="idle" /><span className="[overflow-wrap:anywhere]">{s.name} · {s.task}</span></span>
+      <h1 className="text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere]">{unread ? w.ended : copy.gone.titleElsewhere}</h1>
+      <p className="text-body text-muted">{unread ? w.endedBody : copy.gone.body}</p>
+      <div className="w-full"><Notice title={headline}><p className="text-muted [overflow-wrap:anywhere]">boutique · <code className="font-mono text-[.9em]">{s.branch}</code></p></Notice></div>
+      <a href="#" className={buttonClass({ variant: 'primary', block: true })}>{copy.result.back}</a><a href="#" className={buttonClass({ block: true })}>{copy.result.thread(s.name)}</a>
+    </div></main></>;
+}
+const T = fr ? ['Notifications, puis la liste d’aujourd’hui', 'La carte, en bas du fil de chaque session', 'Accord non lu, frappe permise depuis le téléphone', 'Question non lue, terminal en lecture seule', 'Commande incomplète', 'Le terminal ouvert, écran d’aujourd’hui', 'Demande non lue ouverte, qui se termine', 'Les autres demandes : texte d’aujourd’hui']
+  : ['Notifications, then today’s list', 'The card, at the foot of each session’s thread', 'Unread approval, typing allowed from the phone', 'Unread question, read-only terminal', 'Incomplete command', 'The terminal open, today’s screen', 'Unread request open when it ends', 'Every other request: today’s text'];
 /* ── Where the app shows a request, and the states agy may leave bare ── */
 /** The list as it is today: a row says the state and opens the thread. Nothing changes in it. */
 function RealList() {
@@ -86,7 +98,7 @@ const phones = <>
   <Phone id="fil" title={T[1]!}><Cards><ThreadCard who="nova" kind="unread" /><ThreadCard who="iris" kind="question" /><ThreadCard who="hugo" kind="cut" /></Cards></Phone>
   <Phone id="accord" title={T[2]!}><Request who="nova" kind="unread" access="type" /></Phone>
   <Phone id="question" title={T[3]!}><Request who="iris" kind="question" access="read" /></Phone><Phone id="commande" title={T[4]!}><Request who="hugo" kind="cut" access="type" /></Phone>
-  <Phone id="terminal" title={T[5]!}><Terminal /></Phone><Phone id="repondu" title={T[6]!}><Gone /></Phone></>;
+  <Phone id="terminal" title={T[5]!}><Terminal /></Phone><Phone id="terminee" title={T[6]!}><Gone who="nova" unread headline={MCP_SAYS} /></Phone><Phone id="repondu" title={T[7]!}><Gone who="hugo" unread={false} headline={CUT[0]!} /></Phone></>;
 const TP = fr ? ['Sans texte d’agy, ou une seule ligne cachée', 'Question sans texte, demande ouverte'] : ['No text from agy, or one hidden line', 'Question with no text, request open'];
 const phonesMore = <>
   <Phone id="fil-sans-texte" title={TP[0]!}><Cards><ThreadCard who="nova" kind="unread" unsaid /><ThreadCard who="iris" kind="question" unsaid /><ThreadCard who="hugo" kind="cut" n={1} /></Cards></Phone>
