@@ -3,6 +3,7 @@ import { isBusy, type DaemonClient } from '@ledge/fleet';
 import { ModeFailed } from './ModeChip';
 import { useSlashCommands } from '@ledge/fleet/slashCommands';
 import { completed, draftCommand, matchCommands, slashQuery } from '@ledge/ui/slash/match';
+import { hideAlert } from '@ledge/fleet/decisions';
 import { alwaysScope, asideQuestion, isArchived, NOTE_MAX, offers, offersAutoMode, type Helper, type Session } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -140,7 +141,9 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   // OMP's `ask`: its card answers every question at once; the field would answer one blind. An MCP server's form or link is
   // answered in the terminal, which the card opens: typed from here, the text would fill its fields.
   const askCard = sort === 'question' && (!!pending?.questions || !!pending?.mcp);
-  const shut = noteless || optionsOnly || askCard;
+  // A request Ledge did not read whole: typed from here, the text would land in a window it does not know.
+  const inTerminal = !!pending?.terminal;
+  const shut = inTerminal || noteless || optionsOnly || askCard;
   // OMP is driven over its protocol: what is typed while it works is queued for the turn's end, or redirects the turn now, and
   // « Interrompre » is its own command (spec 2026-10-20 §3.2).
   const native = isNative(session) && !offline;
@@ -218,9 +221,10 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
 
   const actions: PendingActions | null = pending && canAct ? {
     busy,
-    always: sort !== 'question' && offers(session.tool, pending.kind, 'always', pending),
+    always: sort !== 'question' && !inTerminal && offers(session.tool, pending.kind, 'always', pending),
     alwaysScope: alwaysScope(session.tool, pending),
     decide: d => { decisions.decide(session, d); },
+    ...(client && pending.terminal?.alert ? { hide: () => { hideAlert(client, session); } } : {}),
     ...(sort === 'approval' && offersAutoMode(pending) ? { toAuto: () => { decisions.decide(session, 'accept', undefined, undefined, true); } } : {}),
     keepPlanning: () => { if (text && !noteless) send(); else askRevision(tp.revise); },
     choose: i => { decisions.reply(session, String(i + 1)); },
@@ -290,12 +294,13 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     : ide ? (session.rig ? t.ide.replyPlaceholderSeat(name) : t.ide.replyPlaceholder(name)) : tr.placeholder.idle(name);
   // In the IDE only the hints that give a reason (why the field is shut, why Enter will not send, what is under way) or say
   // what Enter does when it does not plainly send: a refusal's note, a plan's revision, a queued turn, a slash command.
-  const reason = asking || (!btw && !!(stopping || (chosen && !pending) || bare || (withImages && pending) || askCard || optionsOnly || noteless || tooLong
+  const reason = asking || (!btw && !!(stopping || (chosen && !pending) || bare || (withImages && pending) || inTerminal || askCard || optionsOnly || noteless || tooLong
     || (isNote && text) || (working && text)));
   const hint = asking && !stopping ? tr.asideWait(name) : stopping ? tr.stopping
     : chosen?.blocked && !pending ? <span className="slash-warn">{t.session.slash.blocked[chosen.blocked]}</span>
     : bare ? <span className="slash-warn">{t.session.slash.bare(chosen!.name)}</span>
     : chosen && !pending ? <><Kbd>↵</Kbd> {t.session.slash.sends(name)}</>
+    : inTerminal ? tr.inTerminal
     : withImages && pending ? t.images.dialog
     : working && text ? <><Kbd>↵</Kbd> {tr.whenQueued} · <Kbd>Ctrl ↵</Kbd> {tr.whenNow}</>
     : stoppable && client && !askCard ? <><Kbd>{tr.escKey}</Kbd> {tr.stopKey}</>

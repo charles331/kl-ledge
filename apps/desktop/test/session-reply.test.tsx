@@ -450,3 +450,51 @@ describe('Claude Code: an MCP server\'s form or link (docs/mockups/ledge-claude-
     expect(req.getByRole('button', { name: 'Open the terminal' })).toBeVisible();
   });
 });
+
+describe('agy: a request Ledge did not read whole (docs/mockups/ledge-agy-waiting.html)', () => {
+  const agy = (pending: NonNullable<ReturnType<typeof fakeSession>['pending']>, over = {}) =>
+    fakeSession('g1', { name: 'Vega', tool: 'agy', state: 'waiting_permission', pending, ...over });
+  const unread = (text: string, asks: 'permission' | 'question' = 'permission', alert: string | undefined = 'a1') =>
+    agy({ kind: 'question', text, source: 'pane', noAlways: true, noNote: true, terminal: { why: 'unread', asks, ...(alert ? { alert } : {}) } }, asks === 'question' ? { state: 'waiting_input' } : {});
+  const answers = (d: MockDaemon) => d.received.filter(m => m.type === 'session.reply' || m.type === 'session.decide' || m.type === 'session.answer');
+
+  it('an unread approval: what agy announced, no « Allow », no key sends; hiding it and opening the terminal', async () => {
+    const { d, user } = await open('Vega', [unread('Approve McpTool: search'), ...listSessions()]);
+    const req = card('Approval requested');
+    expect(req.getByText('agy says')).toHaveClass('tool-tag');
+    expect(req.getByText('Approve McpTool: search')).toBeVisible();
+    expect(req.getByText('Ledge could not read the whole request. Answer in the terminal.')).toBeVisible();
+    expect(req.queryByRole('button', { name: /Allow|Deny/ })).toBeNull();
+    expect(field()).toBeDisabled();
+    expect(screen.getByText('Answer in the terminal.')).toBeVisible();
+    d.push({ type: 'session.thread', id: 'g1', items: [{ kind: 'prompt', id: 'p1', at: new Date().toISOString(), turn: 1, text: 'Audit' }] });
+    await waitFor(() => expect(document.querySelector('.session-page')?.textContent).toContain('Vega needs your approval.'));
+    for (const k of ['y', 'n', '1', 'a']) press(k);
+    await user.click(req.getByRole('button', { name: 'Hide this alert' }));
+    await waitFor(() => expect(sent(d, 'session.alert.hide')).toEqual([{ type: 'session.alert.hide', id: 'g1', alert: 'a1' }]));
+    expect(answers(d)).toEqual([]);
+    await user.click(req.getByRole('button', { name: 'Open the terminal' }));
+    await waitFor(() => expect(document.querySelector('.session-reply')).toBeNull());
+  });
+
+  it('agy said nothing: no empty block; a question says it could not be read; no alert, no way to hide', async () => {
+    await open('Vega', [unread('', 'question', ''), ...listSessions()]);
+    const req = card('Question from the agent');
+    expect(req.getByText('Ledge could not read the question. Answer in the terminal.')).toBeVisible();
+    expect(document.querySelector('.pending-card .pending-question, .pending-card .pending-command')).toBeNull();
+    expect(req.queryByRole('button', { name: 'Hide this alert' })).toBeNull();
+  });
+
+  it('a cut command: its lines and the gap where agy hides some; Y sends nothing, N refuses', async () => {
+    const { d } = await open('Vega', [agy({ kind: 'permission', text: 'date\n⋯ (1 line hidden)\necho end', source: 'pane', terminal: { why: 'cut', asks: 'permission', hidden: 1 } }), ...listSessions()]);
+    const req = card('Approval requested');
+    expect(req.getByText('Vega wants to run a command')).toBeVisible();
+    expect(req.getByText('⋯ 1 hidden line')).toHaveClass('pending-gap');
+    expect(req.getByText('agy hides 1 line of this command. Read all of it in the terminal before you allow it.')).toBeVisible();
+    expect(req.queryByRole('button', { name: /Allow|Hide/ })).toBeNull();
+    press('y'); press('1');
+    press('n');
+    await waitFor(() => expect(answers(d)).toHaveLength(1));
+    expect(answers(d)[0]).toMatchObject({ type: 'session.decide', decision: 'deny' });
+  });
+});

@@ -127,6 +127,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
   /** Ouvrir les maquettes: what `mockups.list` answers for a session (give `daemon.mockups` too); undefined, nothing answers. */
   mockups?: (ask: { id: string; all?: true }) => { items: unknown[]; more: number };
+  /** What a watched agent pane opens on, by session (else one line naming it). */
+  screens?: Record<string, string>;
   /** The packs of `~/.ledge/packs` (docs/guides/packs.md), read at each `packs.list`, and their images by `<pack>/<file>` (base64). Give `daemon.packs` too. */
   packs?: { dir: string; list: PackEntry[]; images?: Record<string, { mime: 'image/png' | 'image/webp' | 'image/jpeg'; data: string }>;
     /** Step 1 « Fichier » (give `daemon.packsFile` too): what `packs.inspect` answers for any .zip sent (its images are read from
@@ -367,7 +369,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
       if (msg.type === 'sessions.order' && projects) { const order = { ...projects.order }; if (msg.ids.length) order[msg.project] = msg.ids; else delete order[msg.project]; projects = { ...projects, order }; ws.send(JSON.stringify({ type: 'projects', projects })); }
       if (msg.type === 'session.decide') { const s = sessions.get(msg.id); if (s) { const { pending: _p, ...rest } = s; const next = { ...rest, state: 'working' as const }; sessions.set(s.id, next); ws.send(JSON.stringify({ type: 'session.updated', session: next })); } }
       // The control stream (a daemon whose info says `terminalStream`): a watched agent pane opens on one line naming it.
-      if (msg.type === 'term.watch') ws.send(JSON.stringify({ type: 'term.opened', id: msg.id, cols: msg.cols, rows: msg.rows, screen: `${msg.id} $ `, cursor: { x: msg.id.length + 3, y: 0 } }));
+      if (msg.type === 'term.watch') ws.send(JSON.stringify({ type: 'term.opened', id: msg.id, cols: msg.cols, rows: msg.rows, screen: extras.screens?.[msg.id] ?? `${msg.id} $ `, cursor: extras.screens?.[msg.id] ? { x: 0, y: 0 } : { x: msg.id.length + 3, y: 0 } }));
       if (msg.type === 'session.thread') { const items = threads.get(msg.id); if (items) ws.send(JSON.stringify({ type: 'session.thread', id: msg.id, items })); }
       if (msg.type === 'document.read') {
         const text = extras.documents?.[msg.path];
@@ -480,6 +482,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
     item(id: string, item: ThreadItem) { const items = threads.get(id) ?? []; const at = items.findIndex(i => i.id === item.id); if (at >= 0) items[at] = item; else items.push(item); threads.set(id, items); push({ type: 'session.thread.item', id, item }); },
     /** Pushes a session's terminal preview. */
     preview(id: string, lines: string[]) { push({ type: 'session.preview', id, lines }); },
+    /** What a watched agent pane writes next. */
+    output(id: string, text: string) { push({ type: 'term.output', id, data: Buffer.from(text).toString('base64') }); },
     /** The agent's browser changes (broadcast as `browser.live`); `frame`, the image a later watch gets, and a film frame now when live. */
     browser(live: Omit<BrowserLive, 'type'>, frame?: string) {
       browsers.set(live.id, { live, frame: frame ?? browsers.get(live.id)?.frame }); push({ type: 'browser.live', ...live });

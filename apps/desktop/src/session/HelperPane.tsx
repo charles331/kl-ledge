@@ -8,7 +8,7 @@ import type { NavAction } from '../nav/state';
 import { SHELL_ICONS } from '../shell/icons';
 import { StateBadge } from '../shell/SessionBot';
 import { atEnd, exchanges, subagentOf } from './exchanges';
-import { Thread, type Waiting } from './Thread';
+import { Thread, waitingOn, type Waiting } from './Thread';
 
 export interface HelperPaneProps {
   client: DaemonClient;
@@ -40,7 +40,7 @@ export function HelperPane({
   const xs = useMemo(() => (items ? exchanges(items, helper.id) : []), [items, helper.id]);
   const waiting: Waiting | null = useMemo(() => {
     if (offline || session.pending?.helperId !== helper.id) return null;
-    return { kind: session.pending.kind, asker: helper.kind };
+    return waitingOn(session.pending, helper.kind);
   }, [offline, session.pending, helper.id, helper.kind]);
 
   const scroller = useRef<HTMLDivElement>(null);

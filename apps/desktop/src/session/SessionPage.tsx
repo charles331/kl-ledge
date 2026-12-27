@@ -39,7 +39,7 @@ import { capturesOf } from './captures';
 import { isLocal, kindOf, pillOf, useBrowser } from './browserLive';
 import { SidePane, tabId, type PanePlan, type PaneTab } from './SidePane';
 import { SubagentsDock } from './SubagentsDock';
-import { Tags, Thread } from './Thread';
+import { Tags, Thread, waitingOn } from './Thread';
 import { marksOf } from './markers';
 import { TodoBar } from './TodoBar';
 import { isNative } from '../term/mode';
@@ -306,8 +306,9 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   }, [xs, offline, requestKey]);
   // The Story / Objectif the shown thread's markers leave, in the heading; the pinned request, as the thread's last row says it.
   const tags = useMemo(() => marksOf(shownXs).latest, [shownXs]);
-  const waitKind = shown && (!helper || shown.helperId === helper.id) ? shown.kind : null;
-  const waiting = useMemo(() => (waitKind ? { kind: waitKind, asker } : null), [waitKind, asker]);
+  const waitsOn = shown && (!helper || shown.helperId === helper.id) ? waitingOn(shown, asker) : null;
+  const waitKind = waitsOn?.kind, waitUnread = waitsOn?.unread;
+  const waiting = useMemo(() => waitsOn, [waitKind, waitUnread, asker]); // eslint-disable-line react-hooks/exhaustive-deps -- its content, so the memoised thread keeps it
   // Once answered, the request's plan stays readable in its tab, its fate untold.
   const [lastRequest, setLastRequest] = useState<{ plan: PlanDoc; by: string } | null>(null);
   if (requestPlan && (lastRequest?.plan.markdown !== requestPlan.markdown || lastRequest.by !== asker)) setLastRequest({ plan: requestPlan, by: asker });

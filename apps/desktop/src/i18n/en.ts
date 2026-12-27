@@ -1248,6 +1248,14 @@ export const en: Messages = {
         form: (n, server) => `${n} waits for your answer to ${server}`, url: (n, server) => `${n}: ${server} asks you to open a page`,
         inTerminal: 'This form is filled in the terminal.', openTerminal: 'Open the terminal', openPage: 'Open the page'
       },
+      terminal: {
+        says: 'agy says', open: 'Open the terminal', hidden: n => `⋯ ${n} hidden ${n === 1 ? 'line' : 'lines'}`,
+        permission: 'Ledge could not read the whole request. Answer in the terminal.',
+        question: 'Ledge could not read the suggested answers. Answer in the terminal.',
+        unsaid: 'Ledge could not read the question. Answer in the terminal.',
+        cut: n => `agy hides ${n} ${n === 1 ? 'line' : 'lines'} of this command. Read all of it in the terminal before you allow it.`,
+        hide: 'Hide this alert', hideTitle: 'agy sometimes says it is waiting when it is not. If its terminal asks nothing, hide this alert: the next one will show.'
+      },
       revise: 'Write what to revise, then Enter.', reviseKey: 'Write what to revise, then Enter: the plan goes back to planning.'
     },
     adopt: {
@@ -1284,7 +1292,7 @@ export const en: Messages = {
       offline: (m) => `${m} is offline.`, offlineBody: ' The thread is frozen at the last known activity; you can reply once it reconnects.', seeMachine: 'See the machine',
       viaParent: (n, p) => `Replies to ${n} go through ${p}, who started it.`, openParent: (p) => `Open ${p}`,
       readOnly: 'Session started without Ledge: read only.', optionsOnly: 'Choose one of the proposed answers (1–9).',
-      askCard: 'Answer from the card above.',
+      askCard: 'Answer from the card above.', inTerminal: 'Answer in the terminal.',
       afterTurn: 'Enter: after this turn', queue: 'Send after this turn', steer: 'Redirect now', steerTitle: 'Redirects the turn running now instead of waiting for its end',
       interrupt: 'Interrupt', interruptTitle: 'Stops the work in progress; the session and its conversation stay',
       stop: (n: string) => `Stop ${n}`, stopTitle: 'Stops the work in progress and puts the waiting instructions back in the field; the session and its conversation stay',
@@ -1438,6 +1446,7 @@ export const en: Messages = {
         permission: (n) => `${n} is waiting for your approval of a command.`, question: (n) => `${n} is waiting for your answer to a question.`,
         plan: (n) => `${n} is waiting for your approval of its plan.`, diff: (n) => `${n} is waiting for your approval of a change.`
       },
+      waitsUnread: n => `${n} needs your approval.`,
       resumes: 'The thread resumes after your answer.',
       working: {
         label: 'The agent is working',

@@ -306,6 +306,14 @@ button.tg:disabled{cursor:default}
 .pending-command code{font:12px 'Geist Mono',monospace;overflow-wrap:anywhere}
 .tool-tag{font:10px 'Geist Mono',monospace;padding:1px 6px;border:1px solid var(--input);border-radius:4px;color:var(--muted-foreground)}
 .pending-summary{margin:6px 0 10px;font-size:12px;line-height:18px;color:var(--muted-foreground)}
+/* A request Ledge did not read whole (docs/mockups/ledge-agy-waiting.html): why the terminal answers it, and the lines agy hides. */
+.pending-why{margin:8px 0 10px;font-size:12.5px;line-height:18px}
+.pending-command.cut{align-items:flex-start}
+.pending-command.cut .tool-tag{margin-top:1px}
+.pending-command.cut code{line-height:18px;white-space:pre-wrap}
+.pending-shown{display:block}
+.pending-gap{display:block;width:fit-content;margin:4px 0;padding:0 6px;border:1px dashed color-mix(in srgb,var(--warning) 60%,transparent);border-radius:5px;color:var(--warning)}
+.pending-gap:last-child{margin-bottom:0}
 .pending-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pending-actions .ledge-btn kbd{margin-left:2px}
 /* « Autoriser et passer en mode auto »: its gauge in the approval's colour, and the line under the buttons, always shown. */

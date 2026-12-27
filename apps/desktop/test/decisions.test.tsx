@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import type React from 'react';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { pendingKey } from '@ledge/protocol';
+import { hideAlert } from '@ledge/fleet/decisions';
 import { UNCONFIRMED_MS, useDecisions } from '../src/fleet/decisions';
 import { LangProvider } from '../src/i18n/lang';
 
@@ -30,6 +31,22 @@ describe('useDecisions', () => {
     expect(result.current.busy('local:otto')).toBe(false);
     expect(result.current.landed).toBe('local:otto');
     expect(props.notify).not.toHaveBeenCalled();
+  });
+  it('a request Ledge did not read whole is never allowed: a cut command is only refused, an unread one only hidden', () => {
+    const ask = (terminal: NonNullable<NonNullable<typeof otto.pending>['terminal']>) => ({ ...otto, pending: { kind: 'permission' as const, text: 'date', source: 'pane' as const, terminal } });
+    const cut = ask({ why: 'cut', asks: 'permission', hidden: 3 }), unread = ask({ why: 'unread', asks: 'permission', alert: 'a1' });
+    const { result, props } = setup({ sessions: [unread] });
+    act(() => {
+      for (const d of ['accept', 'always', 'deny'] as const) expect(result.current.decide(unread, d)).toBe(false);
+      for (const d of ['accept', 'always'] as const) expect(result.current.decide(cut, d)).toBe(false);
+      expect(result.current.reply({ ...unread, pending: { ...unread.pending, kind: 'question' } }, '1')).toBe(false);
+    });
+    expect(props.client.send).not.toHaveBeenCalled();
+    expect(hideAlert(props.client, cut)).toBe(false);
+    expect(hideAlert(props.client, { ...unread, offline: true })).toBe(false);
+    expect(hideAlert(props.client, unread)).toBe(true);
+    expect(props.client.send).toHaveBeenCalledWith({ type: 'session.alert.hide', id: 'local:otto', alert: 'a1' });
+    act(() => { expect(result.current.decide(cut, 'deny')).toBe(true); });
   });
   it('two decisions in the same frame still send once', () => {
     const { result, props } = setup();

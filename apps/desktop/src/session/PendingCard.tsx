@@ -1,5 +1,5 @@
 import { useContext, type JSX } from 'react';
-import type { AlwaysScope, McpAsk, Pending } from '@ledge/protocol';
+import { askedKind, cutParts, hiddenLines, type AlwaysScope, type McpAsk, type Pending } from '@ledge/protocol';
 import { MarkdownLinks } from '@ledge/ui/documents/links';
 import { Badge } from '@ledge/ui/ui/Badge';
 import { Button } from '@ledge/ui/ui/Button';
@@ -12,7 +12,7 @@ import { AskForm } from './AskForm';
 
 /** The mockup's three sorts of request: a permission or a diff is an « approval ». */
 export type Sort = 'approval' | 'plan' | 'question';
-export const sortOf = (p: Pending): Sort => (p.kind === 'question' ? 'question' : p.kind === 'plan' ? 'plan' : 'approval');
+export const sortOf = (p: Pending): Sort => { const kind = askedKind(p); return kind === 'question' ? 'question' : kind === 'plan' ? 'plan' : 'approval'; };
 
 /** Tools whose request is a command to run. */
 const COMMANDS = new Set(['Bash', 'shell', 'exec_command']);
@@ -49,6 +49,34 @@ function McpCard({ mcp, text, onTerminal }: { mcp: McpAsk; text: string; onTermi
   </>;
 }
 
+/** A request Ledge did not read whole (docs/mockups/ledge-agy-waiting.html): what the agent announced, or the lines of its command it
+ *  shows and how many it hides, why it is not answered here, and the way to the terminal that answers it. It is never allowed from
+ *  here; a cut command can be refused, an unread alert hidden. */
+function TerminalAsk({ pending, sort, actions, relay, onTerminal }: { pending: Pending; sort: Sort; actions: PendingActions | null; relay: string | null; onTerminal?: () => void }): JSX.Element {
+  const { t } = useI18n();
+  const tp = t.session.pending, tt = tp.terminal;
+  const cut = pending.terminal!.why === 'cut', hidden = cut ? hiddenLines(pending) : 0;
+  const busy = actions?.busy ?? false;
+  return <>
+    {cut ? (
+      <div className="pending-command cut">
+        {pending.tool && <span className="tool-tag">{pending.tool}</span>}
+        <code>{cutParts(pending.text).map((x, i) => (typeof x === 'string' ? <span key={i} className="pending-shown">{x}</span> : <span key={i} className="pending-gap">{tt.hidden(x.hidden)}</span>))}</code>
+      </div>
+    ) : !pending.text ? null
+      : sort === 'question' ? <p className="pending-question">{pending.text}</p>
+      : <div className="pending-command"><span className="tool-tag">{tt.says}</span><code>{pending.text}</code></div>}
+    <p className="pending-why">{hidden > 0 ? tt.cut(hidden) : sort !== 'question' ? tt.permission : pending.text ? tt.question : tt.unsaid}</p>
+    {relay === null && (
+      <div className="pending-actions">
+        {onTerminal && <Button variant="primary" size="sm" onClick={onTerminal}>{tt.open}</Button>}
+        {cut && actions && <Button variant="outline" size="sm" disabled={busy} onClick={() => actions.decide('deny')}>{tp.deny}<Kbd>N</Kbd></Button>}
+        {actions?.hide && <Button variant="ghost" size="sm" title={tt.hideTitle} onClick={actions.hide}>{tt.hide}</Button>}
+      </div>
+    )}
+  </>;
+}
+
 /** The pinned plan sums up this many steps, then « … ». */
 const SUMMED_STEPS = 4;
 
@@ -66,6 +94,8 @@ export interface PendingActions {
   choose(i: number): void;
   /** A question that takes a free answer: the reply field takes the focus. */
   writeOwn?(): void;
+  /** « Masquer cette alerte »: present only on an unread request the daemon can hide (`terminal.alert`). */
+  hide?(): void;
   /** OMP's `ask`: all the answers at once, or declining the dialog. */
   answer?(answers: ReadonlyArray<{ id: string; selected: string[]; text?: string }>, cancel?: boolean): void;
 }
@@ -76,7 +106,7 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan,
   pending: Pending; asker: string; since: string; actions: PendingActions | null; relay: string | null;
   /** « Lire le plan »: the plan in the side pane (its card's, else the request's own). */
   onReadPlan(): void;
-  /** « Ouvrir le terminal » of an MCP server's form or link: the session's Terminal view; left out where there is none. */
+  /** « Ouvrir le terminal » of an MCP server's form or link, or of a request Ledge did not read whole: the session's Terminal view; left out where there is none. */
   onTerminal?: () => void;
 }): JSX.Element {
   const { t } = useI18n();
@@ -86,10 +116,11 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan,
   const plan = sort === 'plan' ? pending.body ?? pending.text : '';
   const steps = sort === 'plan' ? stepsOf(plan) : [];
   const mcp = pending.mcp;
+  const terminal = pending.terminal;
   const title = sort === 'plan' ? tp.plan(asker, planTitle(plan))
     : mcp ? tp.mcp[mcp.mode](asker, mcp.server)
     : sort === 'question' ? tp.question(asker)
-    : COMMANDS.has(pending.tool ?? '') ? tp.command(asker) : pending.kind === 'diff' ? tp.edit(asker) : tp.approval(asker);
+    : COMMANDS.has(pending.tool ?? '') || terminal?.why === 'cut' ? tp.command(asker) : pending.kind === 'diff' ? tp.edit(asker) : tp.approval(asker);
   const busy = actions?.busy ?? false;
   return (
     <div className={`pending-card ${sort}`} role="region" aria-label={tp.regions[sort]}>
@@ -104,12 +135,13 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan,
           <button type="button" className="action-link" data-short={t.session.plan.readPlan} onClick={onReadPlan}>{t.session.plan.readPlan}</button>
         </p>
       )}
-      {sort === 'approval' && (
+      {terminal && <TerminalAsk pending={pending} sort={sort} actions={actions} relay={relay} onTerminal={onTerminal} />}
+      {sort === 'approval' && !terminal && (
         <div className="pending-command">{pending.tool && <span className="tool-tag">{pending.tool}</span>}<code>{pending.text}</code></div>
       )}
       {mcp && <McpCard mcp={mcp} text={pending.text} onTerminal={onTerminal} />}
-      {sort === 'question' && !mcp && pending.questions && actions?.answer && <AskForm key={pending.requestId} questions={pending.questions} busy={busy} onSend={actions.answer} />}
-      {sort === 'question' && !mcp && !(pending.questions && actions?.answer) && <>
+      {sort === 'question' && !mcp && !terminal && pending.questions && actions?.answer && <AskForm key={pending.requestId} questions={pending.questions} busy={busy} onSend={actions.answer} />}
+      {sort === 'question' && !mcp && !terminal && !(pending.questions && actions?.answer) && <>
         <p className="pending-question">{pending.text}</p>
         {((pending.options?.length ?? 0) > 0 || actions?.writeOwn) && (
           <ol className="pending-choices">
@@ -131,6 +163,7 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan,
         )}
       </>}
       {relay !== null ? <p className="pending-relay muted">{sort === 'question' ? tp.relayAnswer(relay) : tp.relay(relay)}</p>
+        : terminal ? null
         : actions && sort === 'approval' ? (
           <div className="pending-actions">
             <Button variant="primary" size="sm" disabled={busy} onClick={() => actions.decide('accept')}>{tp.allow}<Kbd accent>Y</Kbd></Button>

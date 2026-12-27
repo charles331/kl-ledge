@@ -101,7 +101,7 @@ export function permissionOptions(options: readonly AskOption[]): Array<{ id: st
  *  a plan, a form or a harness's own dialog is read and answered in the session. */
 export function decidable(s: Session | undefined): Pending | null {
   const p = s?.pending;
-  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && p.whole && (p.kind !== 'diff' || p.body) && !p.mcp && p.source !== 'rpc' ? p : null;
+  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && p.whole && !p.terminal && (p.kind !== 'diff' || p.body) && !p.mcp && p.source !== 'rpc' ? p : null;
 }
 
 /** The agents the write bar offers: the card's holder, its lead, then those of its tasks, without the ones stopped on a permission, whose
@@ -115,7 +115,7 @@ export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; a
   ]);
   if (card.denied && card.holder) stuck.delete(card.holder.seat);
   const all = new Set([card.holder?.seat, card.lead, ...tasks.map(t => t.seat)].filter((s): s is string => !!s && s !== PERSON));
-  return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });
+  return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && (p.kind !== 'question' || p.terminal)); });
 }
 
 /** An id for what the person sends, kept for its retries. */

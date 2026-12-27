@@ -73,7 +73,7 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       const ask = p.scene.asks.find(a => a.seat === seat.seat && a.blocks);
       if (!ask || ask.since === undefined) return box('ask', c.act.ask, c.seat.said.attention(name));
       const { card, task } = ask;
-      return box('ask', c.waitsSince(span(ask.since)), session?.state === 'waiting_permission' ? <code>{session.pending?.text ?? ask.title}</code> : ask.title,
+      return box('ask', c.waitsSince(span(ask.since)), session?.state === 'waiting_permission' ? <code>{session.pending?.text || ask.title}</code> : ask.title,
         session ? <button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'open', id: session.id })}>{c.reply}</button>
           : <button type="button" className="ide-orp-btn pri" onClick={() => p.dispatch({ type: 'openrig', machine, section: 'missions', ...(card ? { card, ...(task ? { row: task } : {}) } : {}) })}>{c.openMine}</button>);
     }

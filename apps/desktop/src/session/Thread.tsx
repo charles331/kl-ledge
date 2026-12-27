@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
 import { OPENRIG_IDLE_POLL_MS, useOpenRig } from '@ledge/fleet/openrig';
-import { doneCount, latestTodos, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
+import { askedKind, doneCount, latestTodos, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import type { DocumentReference } from '@ledge/ui/documents/references';
@@ -46,7 +46,11 @@ const TASK: Record<TaskNotice['status'], { node: string; icon: readonly string[]
 };
 
 /** The pinned request, as the thread's foot says it: what it is, and who asks. */
-export interface Waiting { kind: Pending['kind']; asker: string }
+export interface Waiting { kind: Pending['kind']; asker: string; /** A permission Ledge could not read: not said to be for a command. */ unread?: true }
+export const waitingOn = (p: Pending, asker: string): Waiting => {
+  const kind = askedKind(p);
+  return { kind, asker, ...(kind === 'permission' && p.terminal?.why === 'unread' ? { unread: true as const } : {}) };
+};
 
 export interface ThreadProps {
   /** Fetches the prompts' images. */
@@ -637,7 +641,7 @@ function Foot({ run, waiting, wait, thinking, seedKey, now }: {
   if (waiting) return (
     <li className="cw-foot waiting" data-waits={waiting.kind} role="status">
       <span className="cw-foot-mark" aria-hidden="true"><i /></span>
-      <span className="cw-foot-text">{th.waits[waiting.kind](waiting.asker)} {th.resumes}</span>
+      <span className="cw-foot-text">{waiting.unread ? th.waitsUnread(waiting.asker) : th.waits[waiting.kind](waiting.asker)} {th.resumes}</span>
     </li>
   );
   if (run) return (

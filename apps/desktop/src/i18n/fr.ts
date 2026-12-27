@@ -1332,6 +1332,15 @@ export const fr = {
         form: (n: string, server: string) => `${n} attend votre réponse à ${server}`, url: (n: string, server: string) => `${n} : ${server} vous demande d’ouvrir une page`,
         inTerminal: 'Ce formulaire se remplit dans le terminal.', openTerminal: 'Ouvrir le terminal', openPage: 'Ouvrir la page'
       },
+      // Une demande d'agy que Ledge n'a pas lue en entier (docs/mockups/ledge-agy-waiting.html, validée le 2026-12-27) : le terminal y répond.
+      terminal: {
+        says: 'agy annonce', open: 'Ouvrir le terminal', hidden: (n: number) => `⋯ ${n} ${n === 1 ? 'ligne cachée' : 'lignes cachées'}`,
+        permission: 'Ledge n’a pas pu lire toute la demande. Répondez dans le terminal.',
+        question: 'Ledge n’a pas pu lire les réponses proposées. Répondez dans le terminal.',
+        unsaid: 'Ledge n’a pas pu lire la question. Répondez dans le terminal.',
+        cut: (n: number) => `agy cache ${n} ${n === 1 ? 'ligne' : 'lignes'} de cette commande. Lisez-la en entier dans le terminal avant de l’autoriser.`,
+        hide: 'Masquer cette alerte', hideTitle: 'agy signale parfois une attente à tort. Si son terminal ne demande rien, masquez cette alerte : la prochaine s’affichera.'
+      },
       revise: 'Écrivez ce qu’il faut revoir, puis Entrée.', reviseKey: 'Écrivez ce qu’il faut revoir, puis Entrée : le plan repart en préparation.'
     },
     // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, validée par Guillaume le 2026-12-01) : une session lancée hors de Ledge passe sous Ledge.
@@ -1369,7 +1378,7 @@ export const fr = {
       offline: (m: string) => `${m} est hors ligne.`, offlineBody: ' Le fil est figé à la dernière activité connue ; vous pourrez répondre à la reconnexion.', seeMachine: 'Voir la machine',
       viaParent: (n: string, p: string) => `Les réponses à ${n} passent par ${p}, qui l’a lancé.`, openParent: (p: string) => `Ouvrir ${p}`,
       readOnly: 'Session démarrée sans Ledge : lecture seule.', optionsOnly: 'Choisissez une des réponses proposées (1–9).',
-      askCard: 'Répondez depuis la carte ci-dessus.',
+      askCard: 'Répondez depuis la carte ci-dessus.', inTerminal: 'Répondez dans le terminal.',
       afterTurn: 'Entrée : après ce tour', queue: 'Envoyer après ce tour', steer: 'Réorienter maintenant', steerTitle: 'Dévie le tour en cours au lieu d’attendre sa fin',
       interrupt: 'Interrompre', interruptTitle: 'Arrête le travail en cours ; la session et sa conversation restent',
       stop: (n: string) => `Arrêter ${n}`, stopTitle: 'Arrête le travail en cours et remet les consignes en attente dans le champ ; la session et sa conversation restent',
@@ -1539,6 +1548,7 @@ export const fr = {
         permission: (n: string) => `${n} attend votre accord pour une commande.`, question: (n: string) => `${n} attend votre réponse à une question.`,
         plan: (n: string) => `${n} attend votre accord sur son plan.`, diff: (n: string) => `${n} attend votre accord sur une modification.`
       } as Record<'permission' | 'question' | 'plan' | 'diff', (n: string) => string>,
+      waitsUnread: (n: string) => `${n} attend votre accord.`,
       resumes: 'Le fil reprend après votre réponse.',
       // La ligne d'attente : l'agent travaille sans action en cours. D'abord ce que montre le fil, puis la banque, puis le temps.
       working: {
