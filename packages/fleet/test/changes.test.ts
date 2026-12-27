@@ -28,7 +28,9 @@ describe('changeOf', () => {
   it('an unread request that Ledge ends up reading does not ask twice; another alert does', () => {
     const unread = (alert: string, text = 'Approve X') => s({ state: 'waiting_permission', pending: { kind: 'question', text, source: 'pane', terminal: { why: 'unread', asks: 'permission', alert } } });
     expect(changeOf(s({ state: 'working' }), unread('a1'))).toEqual({ kind: 'asked', id: 'a', ask: 'approval' });
-    expect(changeOf(unread('a1'), s({ state: 'waiting_permission', pending: ask }))).toBeNull();
+    expect(changeOf(unread('a1'), s({ state: 'waiting_permission', pending: { ...ask, announced: 'a1' } }))).toBeNull();
+    // Another request took its place between two updates: it asks.
+    expect(changeOf(unread('a1'), s({ state: 'waiting_permission', pending: ask }))).toEqual({ kind: 'asked', id: 'a', ask: 'approval' });
     expect(changeOf(unread('a1'), unread('a2'))).toEqual({ kind: 'asked', id: 'a', ask: 'approval' });
   });
   it('into error, or an exit with a non-zero code, is a failure; a clean exit is a leave', () => {

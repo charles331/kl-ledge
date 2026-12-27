@@ -84,6 +84,9 @@ export const PendingSchema = z.object({
   /** Only the terminal answers it, whole or in part (ledgeAnswers). An unread one's `text` is what the agent announced, '' when it
    *  said nothing: the program in the pane wrote it, so it is shown as plain text. Absent: a request read whole, or an older daemon. */
   terminal: TerminalAskSchema.optional(),
+  /** This request was first shown unread, under this alert (`terminal.alert`), and is read since: the same wait goes on (readAtLast).
+   *  The daemon sets it only when it knows so; without it, a front takes the request for a new one and alerts. */
+  announced: z.string().min(1).max(64).optional(),
   /** Set when the request comes from a helper (subagent): it is routed through its parent. */
   helperId: z.string().optional(),
   /** For a helper-routed request: the state the parent returns to once it is answered (main thread may stop meanwhile). */
@@ -123,12 +126,24 @@ export function cutParts(text: string): (string | { hidden: number })[] {
 export const hiddenLines = (p: Pick<Pending, 'text' | 'terminal'>): number =>
   p.terminal?.hidden ?? cutParts(p.text).reduce((n, x) => n + (typeof x === 'string' ? 0 : x.hidden), 0);
 
+/** Whether `text` is the cut command with its hidden lines back: every line shown at its place, and as many lines as the agent counted. */
+function wholeOf(cut: string, text: string): boolean {
+  const lines = text.split('\n');
+  let at = 0, shown = 0;
+  for (const part of cutParts(cut)) {
+    if (typeof part !== 'string') { at += part.hidden; continue; }
+    for (const line of part.split('\n')) { if (lines[at++] !== line) return false; if (line.trim()) shown++; }
+  }
+  return shown > 0 && at === lines.length;
+}
+
 /** Ledge ended up reading a request it had only announced, or got the whole of a command that was cut: the usual card takes the place of
- *  the first one, for the same wait, so nothing alerts twice (docs/mockups/ledge-agy-waiting.html). */
+ *  the first one, for the same wait, so nothing alerts twice (docs/mockups/ledge-agy-waiting.html). A request that cannot be told to be
+ *  the same is a new one: an alert too many is better than one missed. */
 export function readAtLast(was: Pending | undefined, now: Pending | undefined): boolean {
   if (!was?.terminal || !now || was.helperId !== now.helperId) return false;
-  if (was.terminal.why === 'unread') return now.terminal?.why !== 'unread';
-  return !now.terminal && cutParts(was.text).every(x => typeof x !== 'string' || now.text.includes(x));
+  if (was.terminal.why === 'unread') return now.terminal?.why !== 'unread' && was.terminal.alert !== undefined && now.announced === was.terminal.alert;
+  return !now.terminal && now.kind === was.kind && wholeOf(was.text, now.text);
 }
 
 /** The agent's last message of a finished turn, as the tool reported it (markdown), until the next prompt is sent. */
