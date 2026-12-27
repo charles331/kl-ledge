@@ -99,6 +99,14 @@ describe('threadItems', () => {
     expect(items.map(i => i.key)).toEqual(['r0', OP, 'r']);
   });
 
+  it('an instruction of unknown outcome keeps its place in time, never under what came later (#269)', () => {
+    const lost = ops(instruction({ phase: 'uncertain' }));
+    expect(threadItems([reply('r0', 1, 'Prête.'), reply('r1', 9, 'Je regarde.')], s(), lost).map(i => i.key)).toEqual(['r0', OP, 'r1']);
+    expect(threadItems([reply('r0', 1, 'Prête.')], s(), lost).map(i => i.key)).toEqual(['r0', OP]);
+    // The PC's list now starts after it.
+    expect(threadItems([reply('r1', 9, 'Je regarde.')], s(), lost).map(i => i.key)).toEqual(['r1']);
+  });
+
   it('recognizes its instruction in the PC\'s prompt despite surrounding spaces, or shortened by the PC', () => {
     expect(threadItems([prompt('p', 6, '  Lance les tests\n')], s(), ops(instruction({ phase: 'applied' })))).toMatchObject([{ key: 'p', delivery: 'taken' }]);
     expect(threadItems([prompt('p', 6, 'Lance les')], s(), ops(instruction({ phase: 'applied' })), Date.now(), ['p'])).toMatchObject([{ key: 'p', delivery: 'taken' }]);

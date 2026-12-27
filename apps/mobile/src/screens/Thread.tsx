@@ -15,7 +15,7 @@ import { usePlatform } from './device';
 import { modelOff, SessionMore } from './SessionMore';
 import { href } from '../router';
 import { loadDraft, markCleared, saveDraft, takeFocus, wasCleared } from '../state/drafts';
-import { isLive } from '../state/operations';
+import { isLive, lostForGood } from '../state/operations';
 import type { ForgeStore } from '../state/forge';
 import { useMobile, type MobileStore } from '../state/store';
 import { useNow } from '../useNow';
@@ -284,7 +284,9 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
     );
   }
 
-  const open = last !== undefined && isLive(last.phase);
+  // One whose outcome will never come (the PC restarted since, or it is too old) keeps its notice, not the field.
+  const lost = fresh && last !== undefined && lostForGood(last, state.daemon?.boot ?? null, now);
+  const open = last !== undefined && isLive(last.phase) && !lost;
   const takenNow = last?.phase === 'applied' && reacted !== last.op && session.state === 'idle' && !session.pending && now - Date.parse(last.at) < TAKEN_WINDOW;
   const composer = composerState(session, fresh ? 'ready' : 'pc_offline', open || takenNow);
   const failed = last && (last.phase === 'rejected' || last.phase === 'failed' || last.phase === 'uncertain')
@@ -367,7 +369,7 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
         : ending.kind === 'open' && (asked.length > 0 || answered !== null)
         ? <TaskFoot store={store} session={session} tasks={asked} sent={answered} onSent={setAnswered} />
         : ending.kind === 'open'
-        ? <Reply name={session.name} tool={session.tool} focusAtEnd={focusOnOpen} composer={wide && physicalKeyboard() ? { ...composer, placeholder: `${composer.placeholder} · ${copy.sessions.keysHint}` } : composer} draft={draft} onDraft={changeDraft} onSend={send} fresh={fresh} taken={takenNow} checking={last?.phase === 'uncertain' && fresh} error={error} onReconnect={onReconnect} images={images} dialog={dialog}
+        ? <Reply name={session.name} tool={session.tool} focusAtEnd={focusOnOpen} composer={wide && physicalKeyboard() ? { ...composer, placeholder: `${composer.placeholder} · ${copy.sessions.keysHint}` } : composer} draft={draft} onDraft={changeDraft} onSend={send} fresh={fresh} taken={takenNow} checking={last?.phase === 'uncertain' && fresh && !lost} error={error} onReconnect={onReconnect} images={images} dialog={dialog}
           {...(state.daemon?.commands && session.tool === 'claude' && !session.readOnly ? { slash: { tool: copy.tools[session.tool], listing: state.commands[sessionId], ask: () => store.requestCommands(sessionId) } } : {})}
           alert={endError && <EndErrorNotice error={endError} fresh={fresh} onRetry={() => openSheet('close')} onReconnect={onReconnect} />}
           {...(modelSwitchable(state.daemon, session) ? { lead: <SessionModelChip store={store} session={session} />, leadNote: <SessionModelNote store={store} session={session} /> } : {})} />

@@ -34,6 +34,23 @@ describe('the terminal', () => {
     expect(screen.getByRole('button', { name: /Interruption en cours…/ })).toBeDisabled();
   });
 
+  it('can interrupt again when the PC restarted before saying what became of the last one (#269)', () => {
+    const [A, B] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const t = setup();
+    const kai = session('a', { name: 'Kai', state: 'working' });
+    t.deliver(snapshot([kai], 'Atelier', A));
+    render(<Terminal store={t.store} sessionId="a" storage={t.storage} />);
+    fireEvent.click(screen.getByRole('button', { name: /Interrompre Kai/ }));
+    act(() => t.deliver({ type: 'operation.result', op: t.of('session.interrupt')[0]!.op, status: 'received' }));
+    act(() => t.set('pc_offline'));
+    expect(screen.getByRole('button', { name: /Interrompre Kai/ })).toBeDisabled();
+    act(() => t.set('ready'));
+    act(() => t.deliver(snapshot([kai], 'Atelier', B)));
+    expect(screen.getByRole('alert')).toHaveTextContent('Réception non confirmée');
+    fireEvent.click(screen.getByRole('button', { name: /Interrompre Kai/ }));
+    expect(t.of('session.interrupt')).toHaveLength(2);
+  });
+
   it('shows the refusal of a session started outside Ledge', () => {
     const t = opened();
     fireEvent.click(screen.getByRole('button', { name: /Interrompre Kai/ }));

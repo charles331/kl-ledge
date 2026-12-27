@@ -106,6 +106,12 @@ export function resendable(o: Op, boot: string | null, now: number = Date.now())
 }
 
 /**
+ * Whether an operation's outcome will never be known: unresolved, and not sent again (`resendable`). It must not hold
+ * back the person's next gesture. Only true to ask on a fresh link, whose snapshot said the PC's boot.
+ */
+export const lostForGood = (o: Op, boot: string | null, now: number = Date.now()): boolean => isLive(o.phase) && !resendable(o, boot, now);
+
+/**
  * Double-send guard. An answer to a request is refused while another one to that request is on its way, uncertain or
  * applied. An instruction or an interrupt names no request: it is refused while another of the same kind on that
  * session may still be sent again (`resendable`); a finished one, or one too old to be sent again, does not stop a

@@ -9,6 +9,8 @@ import { setup } from './setup';
 const prompt = (id: string, text: string, at: string): ThreadItem => ({ kind: 'prompt', id, at, turn: 1, text });
 const reply = (id: string, text: string, at: string): ThreadItem => ({ kind: 'reply', id, at, turn: 1, text });
 
+const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
+
 function opened(extra: Parameters<typeof session>[1] = {}) {
   const t = setup();
   t.deliver(snapshot([session('a', { name: 'Kai', topic: 'Inbox mobile', repo: 'ledge', branch: 'feat/x', unread: true, ...extra })]));
@@ -66,6 +68,42 @@ describe('the thread', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer à Kai' }));
     expect(t.of('session.reply')).toMatchObject([{ type: 'session.reply', id: 'a', text: 'Montre le diff', expect: null }]);
     expect(screen.getByText('Envoi au PC…', { selector: 'div[role=status]' })).toBeInTheDocument();
+  });
+
+  /** « Montre le diff » sent and received under boot A, the link lost before its outcome, then back on a PC of that boot. */
+  function unanswered(boot: string) {
+    const t = setup();
+    const kai = session('a', { name: 'Kai' });
+    t.deliver(snapshot([kai], 'Atelier', A));
+    render(<Thread store={t.store} sessionId="a" storage={t.storage} />);
+    act(() => t.deliver({ type: 'session.thread', id: 'a', items: [], cut: [], more: false }));
+    fireEvent.change(screen.getByLabelText('Message pour Kai'), { target: { value: 'Montre le diff' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer à Kai' }));
+    act(() => t.deliver({ type: 'operation.result', op: t.of('session.reply')[0]!.op, status: 'received' }));
+    act(() => t.set('pc_offline'));
+    act(() => t.set('ready'));
+    act(() => t.deliver(snapshot([kai], 'Atelier', boot)));
+    return t;
+  }
+
+  it('opens the field again when the PC restarted before saying what became of an instruction, and keeps the notice (#269)', () => {
+    const t = unanswered(B);
+    expect(t.of('session.reply')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Réception non confirmée');
+    expect(screen.getByText('Disponible pour ta consigne')).toBeInTheDocument();
+    const field = screen.getByLabelText('Message pour Kai');
+    expect(field).toBeEnabled();
+    fireEvent.change(field, { target: { value: 'Lance les tests' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer à Kai' }));
+    expect(t.of('session.reply').map(m => m.text)).toEqual(['Montre le diff', 'Lance les tests']);
+    act(() => t.deliver({ type: 'operation.result', op: t.of('session.reply')[1]!.op, status: 'applied' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sends it again and keeps the field shut when the PC did not restart', () => {
+    const t = unanswered(A);
+    expect(t.of('session.reply').map(m => m.op)).toEqual(Array(2).fill(t.of('session.reply')[0]!.op));
+    expect(screen.getByLabelText('Message pour Kai')).toBeDisabled();
   });
 
   it('puts the request waiting at its foot, as « À toi »\'s card, and keeps the composer shut (§3, Q19)', () => {
