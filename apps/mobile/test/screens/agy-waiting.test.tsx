@@ -134,6 +134,10 @@ describe('a request of agy’s the PC did not read whole', () => {
     expect(screen.getByRole('heading', { name: 'Cette demande n’attend plus.' })).toBeInTheDocument();
     expect(screen.getByText('Aucune nouvelle décision n’a été envoyée.')).toBeInTheDocument();
     expect(screen.getByText('Approve X', { selector: 'strong' })).toBeInTheDocument();
+    // Neither the head nor a check mark says it was handled.
+    expect(screen.getByText('Demande')).toBeInTheDocument();
+    expect(screen.queryByText('Demande traitée')).toBeNull();
+    expect(document.querySelector('main .text-ok')).toBeNull();
     expect(screen.queryByText('Déjà traitée ailleurs')).toBeNull();
   });
   it('one the agent announced without a word: the box has no title, only where', () => {
@@ -144,5 +148,7 @@ describe('a request of agy’s the PC did not read whole', () => {
   it('a cut command keeps « Déjà traitée ailleurs »', () => {
     over(cut);
     expect(screen.getByRole('heading', { name: 'Déjà traitée ailleurs' })).toBeInTheDocument();
+    expect(screen.getByText('Demande traitée')).toBeInTheDocument();
+    expect(document.querySelector('main .text-ok')).not.toBeNull();
   });
 });

@@ -13,8 +13,10 @@ import { Icon } from '../ui/icons';
  * The closing screen of a request (board « Demande traitée »): what the phone can honestly say, with the request it
  * concerns. `final` says a decision sent from here cannot be taken back; a request handled elsewhere has none.
  */
-export function Result({ store, title, body, item, final = false, after, children }: {
+export function Result({ store, title, body, item, final = false, handled = true, after, children }: {
   store: MobileStore; title: string; body: string; item?: InboxItem | undefined; final?: boolean;
+  /** False: nothing says the request was handled, so neither the head nor a check mark does. */
+  handled?: boolean;
   /** A line under the body: what the decision changed beyond the request (auto mode). */
   after?: ReactNode; children?: ReactNode;
 }) {
@@ -23,12 +25,12 @@ export function Result({ store, title, body, item, final = false, after, childre
   const backRoute = { name: 'sessions' } as const;
   return (
     <>
-      <BackHeader title={copy.result.header} fallback={backRoute} label={copy.detail.back} link={link} />
+      <BackHeader title={handled ? copy.result.header : copy.gone.header} fallback={backRoute} label={copy.detail.back} link={link} />
       <main className="min-h-0 flex-1 overflow-y-auto pb-[22px]">
         <div className="flex flex-col items-start gap-4 pt-7">
-          <div className="grid size-14 place-items-center rounded-full border border-ok/20 bg-ok/10 text-ok">
+          {handled && <div className="grid size-14 place-items-center rounded-full border border-ok/20 bg-ok/10 text-ok">
             <Icon name="check" className="size-[26px]" />
-          </div>
+          </div>}
           {item && (
             <span className="flex items-center gap-2 text-meta font-medium tracking-[0.4px] text-muted">
               <MobileBot tool={item.tool} seed={item.sessionId} state="idle" />
