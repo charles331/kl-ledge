@@ -1,17 +1,19 @@
 import type { Session, ThreadItem } from '@ledge/protocol';
-import { CUT, MCP_SAYS, question } from './words';
+import { CUT, HIDDEN, MCP_SAYS, question } from './words';
 /* The daemon, simulated in the page (nothing leaves it). Nova: a permission Ledge could not read. Iris: a question. Hugo: a
    command agy cuts. Lina works: agy wrote a passing `blocked` at her start, which Ledge never showed. In a terminal, a digit
    or Enter answers, as in agy: the request leaves every screen on its own. */
 const lang = (window as any).__mk.lang as 'fr' | 'en', fr = lang === 'fr';
+/** The « Compléments » frame: one hidden line, and agy with no message. */
+const more = (window as any).__mk.more === true;
 const T0 = Date.now(), at = (s: number) => new Date(T0 + s * 1000).toISOString();
 const S = (id: string, name: string, topic: string, branch: string, extra: Record<string, unknown>): Session =>
   ({ id, name, tool: 'agy', cwd: '/w/boutique', project: 'boutique', title: topic, topic, branch, model: 'gemini-neon', effort: 'medium', tmuxSession: `ledge-${id}`, helpers: [], startedAt: at(-1500), lastActivityAt: at(-60), source: 'launcher', ...extra }) as unknown as Session;
 const none = { noAlways: true, noNote: true, source: 'pane' };
 export const sessions: Session[] = [
-  S('nova', 'Nova', fr ? 'Audit du référencement' : 'Search audit', 'feat/seo', { state: 'waiting_permission', pending: { kind: 'permission', text: MCP_SAYS, terminal: { why: 'unread' }, ...none } }),
-  S('iris', 'Iris', fr ? 'Page de la carte' : 'Menu page', 'feat/carte', { state: 'waiting_input', pending: { kind: 'question', text: question(lang), terminal: { why: 'unread' }, ...none } }),
-  S('hugo', 'Hugo', fr ? 'Script de fin d’année' : 'Year-end script', 'chore/annee', { state: 'waiting_permission', pending: { kind: 'permission', tool: 'Bash', text: CUT.join('\n'), terminal: { why: 'cut' }, ...none } }),
+  S('nova', 'Nova', fr ? 'Audit du référencement' : 'Search audit', 'feat/seo', { state: 'waiting_permission', pending: { kind: 'permission', text: more ? '' : MCP_SAYS, terminal: { why: 'unread' }, ...none } }),
+  S('iris', 'Iris', fr ? 'Page de la carte' : 'Menu page', 'feat/carte', { state: 'waiting_input', pending: { kind: 'question', text: more ? '' : question(lang), terminal: { why: 'unread' }, ...none } }),
+  S('hugo', 'Hugo', fr ? 'Script de fin d’année' : 'Year-end script', 'chore/annee', { state: 'waiting_permission', pending: { kind: 'permission', tool: 'Bash', text: CUT.join('\n'), terminal: { why: 'cut', hidden: more ? 1 : HIDDEN }, ...none } }),
   S('lina', 'Lina', fr ? 'Images des produits' : 'Product images', 'feat/images', { state: 'working' })
 ];
 const p = (id: string, text: string): ThreadItem => ({ kind: 'prompt', id, at: at(-300), turn: 1, text }) as ThreadItem;
@@ -26,7 +28,7 @@ const rule = '─'.repeat(78), foot = 'esc to cancel                         aut
 const SCREENS: Record<string, string[]> = {
   nova: ['● Called 1 MCP tool (google-search-console/get_capabilities) (ctrl+o to expand)', '', 'MCP', rule, '', 'google-search-console/get_capabilities', '', 'Allow calling this tool?', '> 1. Yes, allow tool call', "  2. Yes, and always allow tool in this conversation", '  3. Yes, and always allow tool (Persist to settings.json)', '  4. No, deny tool call', '  5. No, and always deny tool in this conversation', '  6. No, and always deny tool (Persist to settings.json)', '', '  ↑/↓ Navigate · tab Amend', foot],
   iris: [question(lang), rule, '', `> 1. ${fr ? 'Thé' : 'Tea'}`, `  2. ${fr ? 'Café' : 'Coffee'}`, '', foot],
-  hugo: ['Command', rule, '', 'Requesting permission for:', ...CUT.map(l => `   ${l}`), '   ⋯ (26 lines hidden)', '', 'Run this command?', '> 1. Yes, run command', "  2. Yes, and always allow in this conversation for commands that start with 'date'", "  3. Yes, and always allow for commands that start with 'date'", '  4. No, cancel', '', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', foot],
+  hugo: ['Command', rule, '', 'Requesting permission for:', ...CUT.map(l => `   ${l}`), more ? '   ⋯ (1 line hidden)' : '   ⋯ (26 lines hidden)', '', 'Run this command?', '> 1. Yes, run command', "  2. Yes, and always allow in this conversation for commands that start with 'date'", "  3. Yes, and always allow for commands that start with 'date'", '  4. No, cancel', '', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command', foot],
   lina: ['● Read 48 files (ctrl+o to expand)', '', '✻ Working…']
 };
 const live = new Set<FakeSocket>();

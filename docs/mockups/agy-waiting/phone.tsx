@@ -10,11 +10,12 @@ import { MobileBot } from '../../../apps/mobile/src/ui/MobileBot';
 import { Notice } from '../../../apps/mobile/src/ui/Notice';
 import { Icon } from '../../../apps/mobile/src/ui/icons';
 import { RequestCard } from '../../../apps/mobile/src/ui/kit/Controls';
-import { Pill } from '../../../apps/mobile/src/ui/kit/marks';
-import { kitButtonClass } from '../../../apps/mobile/src/ui/kit/Controls';
+import { Card, Line } from '../../../apps/mobile/src/ui/kit/Box';
+import { Dot, Pill, RuntimeTag } from '../../../apps/mobile/src/ui/kit/marks';
+import { kitButtonClass, RequestCode } from '../../../apps/mobile/src/ui/kit/Controls';
 import './phone.css';
 import { CUT, HIDDEN, MCP_SAYS, W as WORDS, question } from './words';
-const mk = (window as any).__mk as { lang: 'fr' | 'en'; view: 'phone' | 'tui' };
+const mk = (window as any).__mk as { lang: 'fr' | 'en'; view: 'phone' | 'tui'; more: boolean };
 const lang = mk.lang, fr = lang === 'fr', A = WORDS[lang], w = A.phone, L = copy.terminal.live2;
 
 function Phone({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -28,17 +29,17 @@ const WHO = {
 const Code = ({ children, says }: { children: ReactNode; says?: boolean }) => <div className="my-3.5 rounded-control border border-line bg-well p-3.5">{says && <p className="mb-1 text-small text-muted">{A.says}</p>}<pre className="font-mono text-small leading-[1.8] break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</pre></div>;
 const Gap = () => <span className="mk-gap">{A.hidden(HIDDEN)}</span>;
 type Kind = 'unread' | 'question' | 'cut';
-function Request({ who, kind, access }: { who: keyof typeof WHO; kind: Kind; access: 'type' | 'read' | 'none' }) {
+function Request({ who, kind, access, unsaid = false }: { who: keyof typeof WHO; kind: Kind; access: 'type' | 'read' | 'none'; unsaid?: boolean }) {
   const s = WHO[who], q = kind === 'question', k = q ? 'question' : 'permission';
   return <>
     <BackHeader title={copy.detail.heading[k]} fallback={{ name: 'sessions' }} label={copy.detail.back} link={{ fresh: true, pc: 'PC' } as any} />
     <main className="min-h-0 flex-1 overflow-y-auto pb-[22px]">
       <div className="mt-4 flex items-start gap-3 rounded-card border border-line bg-surface p-3.5"><MobileBot tool="agy" seed={who} state={q ? 'waiting_input' : 'waiting_permission'} />
         <div className="min-w-0 flex-1"><strong className="block text-body">{s.task}</strong><p className="mt-0.5 text-meta text-muted">{s.name} · {copy.tools.agy}</p><p className="mt-0.5 text-meta text-muted">boutique · <code className="font-mono text-[.9em]">{s.branch}</code></p></div></div>
-      <div className="mt-[22px] mb-3"><Badge kind={k} /><h1 className="mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px]">{q ? question(lang) : kind === 'cut' ? copy.detail.commandTitle : w.permissionTitle(s.name)}</h1></div>
-      {kind === 'unread' && <Code says>{MCP_SAYS}</Code>}
+      <div className="mt-[22px] mb-3"><Badge kind={k} /><h1 className="mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px]">{q ? (unsaid ? w.questionTitle(s.name) : question(lang)) : kind === 'cut' ? copy.detail.commandTitle : w.permissionTitle(s.name)}</h1></div>
+      {kind === 'unread' && !unsaid && <Code says>{MCP_SAYS}</Code>}
       {kind === 'cut' && <Code>{CUT.join('\n')}{'\n'}<Gap /></Code>}
-      <p className="text-body">{q ? w.question : kind === 'cut' ? w.cut(HIDDEN) : w.permission}</p>
+      <p className="text-body">{q ? (unsaid ? w.unsaid : w.question) : kind === 'cut' ? w.cut(HIDDEN) : w.permission}</p>
     </main>
     <footer className="flex flex-none flex-col gap-2.5 border-t border-line bg-bg pt-3 pb-4">
       {access !== 'none' && <a href="#" className={buttonClass({ variant: 'primary', block: true })}><Icon name="terminal" />{A.openTerminal}</a>}
@@ -71,6 +72,35 @@ const phones = <>
   <Phone id="question" title={T[2]!}><Request who="iris" kind="question" access="read" /></Phone><Phone id="commande" title={T[3]!}><Request who="hugo" kind="cut" access="type" /></Phone>
   <Phone id="terminal" title={T[4]!}><Terminal /></Phone><Phone id="repondu" title={T[5]!}><Gone /></Phone></>;
 
+/* ── « Compléments »: where the app really shows a request, and the states agy may leave bare ── */
+/** The list as it is today: a row says the state and opens the thread. Nothing changes in it. */
+function RealList() {
+  const L2 = copy.sessions.line;
+  const row = (who: keyof typeof WHO, q: boolean) => <Line key={who} href="#" lead={<><Dot state={q ? 'ask' : 'perm'} /><RuntimeTag tool="agy" /></>} title={<b className="font-semibold">{WHO[who].name}</b>}
+    sub={q ? <span className="text-attention">{copy.cards.pill.question}</span> : L2.permission} {...(q ? {} : { subTone: 'perm' as const })} meta={WHO[who].branch} />;
+  return <><div className="mk-push"><b>Ledge</b><span>Hugo · {w.push}</span></div><div className="mt-6 rounded-lg border border-line bg-surface">{row('nova', false)}{row('iris', true)}{row('hugo', false)}</div></>;
+}
+/** The thread's card (SessionCard, `inThread`) when only the terminal answers: its head and its code block, then one button. */
+function ThreadCard({ who, kind, unsaid = false, n = HIDDEN }: { who: keyof typeof WHO; kind: Kind; unsaid?: boolean; n?: number }) {
+  const q = kind === 'question', name = WHO[who].name;
+  return <Card tone={q ? 'ask' : 'perm'}>
+    <a href="#" className="-m-1 flex min-w-0 items-center gap-[7px] rounded-md p-1"><Dot state={q ? 'ask' : 'perm'} /><b className="min-w-0 truncate font-semibold">{q ? copy.cards.pill.question : kind === 'cut' ? copy.cards.line.permission : w.permissionTitle(name)}</b><span className="flex-1" /><span className="font-mono text-small whitespace-nowrap text-muted">1 min</span></a>
+    {kind === 'cut' && <a href="#" className="flex flex-col items-start gap-1.5"><span className="block w-full"><RequestCode>{CUT.join('\n')}</RequestCode></span><span className="font-mono text-small">{<span className="mk-gap">{A.hidden(n)}</span>}</span></a>}
+    {!unsaid && kind === 'unread' && <a href="#" className="block"><RequestCode>{MCP_SAYS}</RequestCode></a>}
+    {!unsaid && q && <a href="#" className="block text-body">{question(lang)}</a>}
+    <p className="text-small text-muted">{kind === 'cut' ? w.cut(n) : q ? (unsaid ? w.unsaid : w.question) : w.permission}</p>
+    <a href="#" className={kitButtonClass({ size: 'sm', className: 'self-start' })}><Icon name="terminal" className="size-4" />{A.openTerminal}</a>
+  </Card>;
+}
+const Cards = ({ children }: { children: ReactNode }) => <main className="flex flex-1 flex-col gap-4 overflow-y-auto pt-4">{children}</main>;
+const TP = fr ? ['La liste, telle qu’aujourd’hui, et la notification de Hugo', 'La carte, en bas du fil de chaque session', 'Sans texte d’agy, ou une seule ligne cachée', 'Question sans texte, demande ouverte']
+  : ['The list, as it is today, and Hugo’s notification', 'The card, at the foot of each session’s thread', 'No text from agy, or one hidden line', 'Question with no text, request open'];
+const phonesMore = <>
+  <Phone id="vraie-liste" title={TP[0]!}><RealList /></Phone>
+  <Phone id="fil" title={TP[1]!}><Cards><ThreadCard who="nova" kind="unread" /><ThreadCard who="iris" kind="question" /><ThreadCard who="hugo" kind="cut" /></Cards></Phone>
+  <Phone id="fil-sans-texte" title={TP[2]!}><Cards><ThreadCard who="nova" kind="unread" unsaid /><ThreadCard who="iris" kind="question" unsaid /><ThreadCard who="hugo" kind="cut" n={1} /></Cards></Phone>
+  <Phone id="question-sans-texte" title={TP[3]!}><Request who="iris" kind="question" access="type" unsaid /></Phone></>;
+
 /* ── ledge tui ── */
 type Seg = [string, string?]; const COLS = 100; const len = (s: Seg[]) => s.reduce((n, [t]) => n + [...t].length, 0);
 const rows = (r: Seg[][]) => r.map((l, i) => <span key={i}>{l.map(([t, c], k) => <span key={k} className={c}>{t}</span>)}{'\n'}</span>);
@@ -86,4 +116,9 @@ const tuis = <>
   <Tui id="accord" title={TT[0]!} name="Nova" lines={[[[u.waits('Nova')]], [[`${A.says} : `.replace(' :', fr ? ' :' : ':'), 'dim'], [MCP_SAYS, 'bold']]]} note={u.permission} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} toast={u.toast('Nova')} />
   <Tui id="question" title={TT[1]!} q name="Iris" lines={[[[u.asks('Iris')]], [[question(lang), 'bold']]]} note={u.question} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} />
   <Tui id="commande" title={TT[2]!} name="Hugo" lines={[[[`Hugo ${head.wants} `], ['(Bash)', 'dim'], [fr ? ' :' : ':']], ...CUT.map(c => [['  ' + c, 'bold']] as Seg[]), [['  ' + A.hidden(HIDDEN), 'yellow']]]} note={u.cut(HIDDEN)} buttons={[...btn(A.openTerminal, 'a', true), ...btn(A.deny, 'n')]} /></>;
-createRoot(document.getElementById('root')!).render(<div className="mk-main">{mk.view === 'tui' ? tuis : phones}</div>);
+const TM = fr ? ['agy n’a rien annoncé : accord', 'agy n’a rien annoncé : question', 'Une seule ligne cachée'] : ['agy said nothing: approval', 'agy said nothing: question', 'One hidden line'];
+const tuisMore = <>
+  <Tui id="accord-sans-texte" title={TM[0]!} name="Nova" lines={[[[u.waits('Nova')]]]} note={u.permission} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} />
+  <Tui id="question-sans-texte" title={TM[1]!} q name="Iris" lines={[[[u.asks('Iris')]]]} note={u.unsaid} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} />
+  <Tui id="une-ligne" title={TM[2]!} name="Hugo" lines={[[[`Hugo ${head.wants} `], ['(Bash)', 'dim'], [fr ? ' :' : ':']], ...CUT.map(c => [['  ' + c, 'bold']] as Seg[]), [['  ' + A.hidden(1), 'yellow']]]} note={u.cut(1)} buttons={[...btn(A.openTerminal, 'a', true), ...btn(A.deny, 'n')]} /></>;
+createRoot(document.getElementById('root')!).render(<div className="mk-main">{mk.view === 'tui' ? (mk.more ? tuisMore : tuis) : mk.more ? phonesMore : phones}</div>);

@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
 const swaps = {
-  // The proposed field: why only the terminal can answer (`unread`: a dialog Ledge could not read; `cut`: a command agy shortens).
-  'packages/protocol/src/session.ts': [['  mcp: McpAskSchema.optional(),', "  mcp: McpAskSchema.optional(),\n  terminal: z.object({ why: z.enum(['unread', 'cut']) }).optional(),"]],
+  // The proposed field: why only the terminal can answer (`unread`: a dialog Ledge could not read; `cut`: a command agy shortens, by `hidden` lines).
+  'packages/protocol/src/session.ts': [['  mcp: McpAskSchema.optional(),', "  mcp: McpAskSchema.optional(),\n  terminal: z.object({ why: z.enum(['unread', 'cut']), hidden: z.number().int().positive().optional() }).optional(),"]],
   'apps/desktop/src/session/PendingCard.tsx': [['  const sort = sortOf(pending);\n', "  const sort = sortOf(pending);\n  if ((pending as any).terminal) return <__TerminalCard pending={pending as any} asker={asker} since={since} onTerminal={onTerminal} onDeny={() => actions?.decide('deny')} />;\n"]],
   'apps/desktop/src/session/Reply.tsx': [['const shut = noteless', 'const __term = !!(pending as any)?.terminal;\n  const shut = __term || noteless'], [': askCard ? tr.askCard', ': __term ? __words[(document.documentElement.lang === "en" ? "en" : "fr")].desktop.reply : askCard ? tr.askCard']],
   // « … pour une commande » would be a guess on a request Ledge could not read: the thread's waiting line leaves it out.

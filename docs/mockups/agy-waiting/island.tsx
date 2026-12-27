@@ -14,6 +14,11 @@ const cards = [
   { ...base, id: 'b', kind: 'question', who: 'Iris', branch: 'feat/carte', text: question(lang), note: w.question },
   { ...base, id: 'c', kind: 'permission', who: 'Hugo', branch: 'chore/annee', tool: 'Bash', cmd: `${CUT.join('\n')}\n${W[lang].hidden(HIDDEN)}`, note: w.cut(HIDDEN) }
 ] as unknown as Card[];
+const more = [
+  { ...cards[0], tool: undefined, cmd: undefined },
+  { ...cards[1], text: undefined, note: w.unsaid },
+  { ...cards[2], cmd: `${CUT.join('\n')}\n${W[lang].hidden(1)}`, note: w.cut(1) }
+] as unknown as Card[];
 const P = LangProvider as any;
-createRoot(document.getElementById('root')!).render(<P lang={lang}><div className="isl">{cards.map(c => <div key={c.id} className="isl-one" id={`isl-${c.id}`}>
+createRoot(document.getElementById('root')!).render(<P lang={lang}><div className="isl">{((window as any).__mk.more ? more : cards).map(c => <div key={c.id} className="isl-one" id={`isl-${c.id}`}>
   <Island card={c} phase="open" more={0} ack={null} quick onDecide={noop} onReply={noop} onLater={noop} onOpen={noop} {...({} as any)} /></div>)}</div></P>);
