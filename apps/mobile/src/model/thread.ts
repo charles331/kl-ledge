@@ -178,13 +178,13 @@ export function threadItems(items: PcItem[], session: PhoneSession, ops: Record<
     const base: Extract<ThreadItem, { kind: 'me' | 'shell' }> = command !== null ? { key: o.op, kind: 'shell', command, at: o.at }
       : { key: o.op, kind: 'me', text: o.message.text, at: o.at, ...(o.message.attachments?.length ? { attachments: o.message.attachments } : {}) };
     if (o.phase === 'sending') out.push({ ...base, delivery: 'sending' });
-    else if (o.phase === 'uncertain') out.push({ ...base, delivery: 'uncertain' });
-    else if (o.phase === 'applied' && !shown.has(o.op) && !past) {
+    // One of unknown outcome keeps its place in time as well: at the foot it would hide the answers that came since.
+    else if (o.phase === 'uncertain' ? items.length === 0 || at >= oldest : o.phase === 'applied' && !shown.has(o.op) && !past) {
       // Before the first of the PC's rows that came after it (a live one stays last: it is the newest).
       const next = out.findIndex(i => i.kind !== 'awaiting' && i.kind !== 'time' && !((i.kind === 'me' || i.kind === 'shell') && i.delivery && i.delivery !== 'taken') && Date.parse(i.at) > at);
       // never between an OpenRig element and its time
       const place = next < 0 ? out.length : next > 0 && out[next - 1]!.kind === 'time' ? next - 1 : next;
-      out.splice(place, 0, { ...base, delivery: 'taken', ...(now - at < TAKEN_WINDOW ? { fresh: true } : {}) });
+      out.splice(place, 0, o.phase === 'uncertain' ? { ...base, delivery: 'uncertain' } : { ...base, delivery: 'taken', ...(now - at < TAKEN_WINDOW ? { fresh: true } : {}) });
     }
   }
   // This phone's close, at the moment the session ended: last, since nothing comes after an end.

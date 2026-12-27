@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { copy } from '../copy';
 import { href } from '../router';
-import { isLive, type Op } from '../state/operations';
+import { isLive, lostForGood, type Op } from '../state/operations';
 import { localStore } from '../state/storage';
 import { useMobile, type MobileStore } from '../state/store';
 import { BackHeader, linkView } from '../ui/Header';
@@ -76,7 +76,8 @@ function TerminalPreview({ store, sessionId, storage }: { store: MobileStore; se
   const last = Object.values(ops)
     .filter((o): o is Interrupt => o.message.type === 'session.interrupt' && o.message.id === sessionId)
     .sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-  const inFlight = last !== undefined && isLive(last.phase);
+  // One whose outcome will never come (the PC restarted since, or it is too old) does not hold the button.
+  const inFlight = last !== undefined && isLive(last.phase) && !(fresh && lostForGood(last, state.daemon?.boot ?? null, now));
   const working = session.state === 'working';
   // Just after a transmitted interruption the agent may still report `working`: the confirmation stays, and no second one goes.
   const justSent = last?.phase === 'applied' && (!working || now - Date.parse(last.at) < SETTLE);

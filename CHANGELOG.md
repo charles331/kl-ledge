@@ -4,6 +4,14 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.90.1 - 2026-12-27
+
+### Corrections
+
+- **Sur le téléphone, « Réception non confirmée » ne bloque plus une session.** Quand la connexion se coupait pendant un envoi et que Ledge redémarrait, le champ du fil restait fermé pour de bon et le message restait collé en bas, sous les réponses plus récentes. Le champ se rouvre, l'avertissement reste, et le message garde sa place dans le fil. « Interrompre » avait le même blocage.
+- **Antigravity CLI 1.6.4 : Ledge voit des demandes qu'il manquait**, celles d'un outil MCP, d'un fichier à créer, d'une longue commande ou d'un sous-agent.
+- **Ledge n'approuve plus une commande d'Antigravity dont des lignes sont cachées.** Il lit la commande entière quand il le peut ; sinon il refuse de l'accepter, et tu réponds dans le terminal.
+
 ## 0.90.0 - 2026-12-26
 
 ### Nouveautés
