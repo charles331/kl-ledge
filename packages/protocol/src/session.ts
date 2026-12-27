@@ -119,6 +119,18 @@ export function cutParts(text: string): (string | { hidden: number })[] {
   return parts;
 }
 
+/** How many lines of a cut command the agent hides: its own count, else what its marks add up to; 0 when neither says. */
+export const hiddenLines = (p: Pick<Pending, 'text' | 'terminal'>): number =>
+  p.terminal?.hidden ?? cutParts(p.text).reduce((n, x) => n + (typeof x === 'string' ? 0 : x.hidden), 0);
+
+/** Ledge ended up reading a request it had only announced, or got the whole of a command that was cut: the usual card takes the place of
+ *  the first one, for the same wait, so nothing alerts twice (docs/mockups/ledge-agy-waiting.html). */
+export function readAtLast(was: Pending | undefined, now: Pending | undefined): boolean {
+  if (!was?.terminal || !now || was.helperId !== now.helperId) return false;
+  if (was.terminal.why === 'unread') return now.terminal?.why !== 'unread';
+  return !now.terminal && cutParts(was.text).every(x => typeof x !== 'string' || now.text.includes(x));
+}
+
 /** The agent's last message of a finished turn, as the tool reported it (markdown), until the next prompt is sent. */
 export const ReplySchema = z.object({
   text: z.string(),

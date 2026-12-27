@@ -1,4 +1,4 @@
-import { liveHelpers, type Session } from '@ledge/protocol';
+import { liveHelpers, readAtLast, type Session } from '@ledge/protocol';
 
 /** Helpers (subagents) still at work under a session; the bot reads as working while any remains. The rule is the protocol's (#47). */
 export { liveHelpers };
@@ -12,8 +12,8 @@ export type SessionChange =
 
 /** The session waits on a request (permission or input). */
 export const isPending = (s: Session) => s.state === 'waiting_permission' || s.state === 'waiting_input';
-/** The same request: same kind, text and helper. */
-export const sameRequest = (a: Session['pending'], b: Session['pending']) => !!a && !!b && a.kind === b.kind && a.text === b.text && a.helperId === b.helperId;
+/** The same request: same kind, text and helper, and the same alert when it was not read. */
+export const sameRequest = (a: Session['pending'], b: Session['pending']) => !!a && !!b && a.kind === b.kind && a.text === b.text && a.helperId === b.helperId && a.terminal?.alert === b.terminal?.alert;
 /** The bot reads as working: its turn runs, or it rests while helpers (subagents) still work (the bot's `working`). */
 export const isBusy = (s: Session) => s.state === 'working' || (s.state === 'idle' && liveHelpers(s).length > 0);
 
@@ -32,6 +32,6 @@ export function changeOf(was: Session | undefined, now: Session): SessionChange 
   }
   if (now.state === 'error' && was.state !== 'error') return { kind: 'failed', id: now.id };
   if (now.state === 'idle' && isBusy(was) && !isBusy(now)) return { kind: 'finished', id: now.id };
-  if (isPending(now) && !(isPending(was) && sameRequest(was.pending, now.pending))) return { kind: 'asked', id: now.id, ask: now.state === 'waiting_permission' ? 'approval' : 'question' };
+  if (isPending(now) && !(isPending(was) && (sameRequest(was.pending, now.pending) || readAtLast(was.pending, now.pending)))) return { kind: 'asked', id: now.id, ask: now.state === 'waiting_permission' ? 'approval' : 'question' };
   return null;
 }
