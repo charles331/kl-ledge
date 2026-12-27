@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DaemonClient } from './client';
 import type { DaemonError } from './store';
-import { NOTE_MAX, NOTE_NOT_TYPED, offers, offersAutoMode, pendingKey, type Decision, type Session } from '@ledge/protocol';
+import { NOTE_MAX, NOTE_NOT_TYPED, ledgeAnswers, offers, offersAutoMode, pendingKey, type Decision, type Session } from '@ledge/protocol';
 
 /** What a pending request is, whatever refreshes around it: its kind, its text and the helper it comes from; null without a request. */
 export function requestKey(s: Pick<Session, 'pending'>): string | null {
   const p = s.pending;
   return p ? `${p.kind}\n${p.text}\n${p.helperId ?? ''}` : null;
+}
+
+/** « Masquer cette alerte » on an unread request: it leaves every front, the next one shows. false without a send: offline, or no alert to hide. */
+export function hideAlert(client: Pick<DaemonClient, 'send'>, s: Session): boolean {
+  const alert = s.pending?.terminal?.alert;
+  if (s.offline || s.source === 'hook_only' || !alert) return false;
+  client.send({ type: 'session.alert.hide', id: s.id, alert });
+  return true;
 }
 
 /** A decision sent and not seen land yet would come back after this (like the filing's UNCONFIRMED_MS). */
@@ -151,6 +159,9 @@ export function useDecisions(o: { client: Pick<DaemonClient, 'send'>; sessions: 
     decide(s, decision, note, onRefused, toAuto) {
       const p = s.pending;
       if (s.offline || s.source === 'hook_only' || !p || p.kind === 'question' || live.current.has(s.id)) return false;
+      // What Ledge did not read whole is never allowed from here: a cut command is only refused, an unread request answers in its terminal.
+      const can = ledgeAnswers(p);
+      if (can === 'none' || (can === 'deny' && decision !== 'deny')) return false;
       if (decision === 'always' && !offers(s.tool, p.kind, 'always', p)) return false;
       if (toAuto && (decision !== 'accept' || note || !offersAutoMode(p))) return false;
       if (note) {
@@ -167,7 +178,7 @@ export function useDecisions(o: { client: Pick<DaemonClient, 'send'>; sessions: 
     },
     reply(s, text, onRefused, how) {
       const attachments = how?.attachments?.length ? how.attachments : undefined;
-      if (s.offline || s.source === 'hook_only' || (!text.trim() && !attachments) || live.current.has(s.id) || (s.pending && s.pending.kind !== 'question')) return false;
+      if (s.offline || s.source === 'hook_only' || (!text.trim() && !attachments) || live.current.has(s.id) || (s.pending && (s.pending.kind !== 'question' || s.pending.terminal))) return false;
       return send(s, 'session.reply', { type: 'session.reply', id: s.id, text, ...(attachments ? { attachments } : {}), ...(how?.steer ? { steer: true } : {}) }, { text, onRefused });
     }
   };
