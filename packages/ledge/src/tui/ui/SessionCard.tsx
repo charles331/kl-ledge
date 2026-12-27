@@ -66,7 +66,7 @@ export function SessionCard({ s, note }: { s: Session; note?: boolean }) {
       {helpers.length > 0 ? <Text color={C.violet} wrap="truncate">  {helpers.map(h => `${g.helper} ${h.kind} · ${oneLine(h.task)}`).join('   ')}</Text> : null}
       {p?.terminal ? (
         <Box flexDirection="column" marginTop={1}>
-          {terminalLines(s, p, t, 1_000, 4).map((l, i) => <LineText key={i} line={l} />)}
+          {terminalLines(s, p, t, 1_000, 4).map((l, i, all) => <LineText key={i} line={l} whole={i === all.length - 1} />)}
           <Box marginTop={1} columnGap={2} flexWrap="wrap">{terminalKeys(p, t).map(b => <Button key={b.k} label={b.label} k={b.k} primary={b.primary} off={!canAct && b.k !== 'a'} />)}</Box>
         </Box>
       ) : p ? (

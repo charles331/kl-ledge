@@ -17,9 +17,9 @@ function Live({ seg }: { seg: Seg & { live: NonNullable<Seg['live']> } }) {
 /** A link's text, clickable where the terminal knows OSC 8 (the others show it as it is). */
 const linked = (text: string, url: string) => `\x1b]8;;${url.replace(/[\x00-\x1f\x7f]/g, '')}\x07${text}\x1b]8;;\x07`;
 
-/** One line, its pieces in their colours, cut at the box's edge. */
-export const LineText = memo(function LineText({ line }: { line: Line }) {
-  return <Text wrap="truncate">{line.map((x, k) => x.live ? <Live key={k} seg={x as Seg & { live: NonNullable<Seg['live']> }} />
+/** One line, its pieces in their colours, cut at the box's edge, or folded there (`whole`). */
+export const LineText = memo(function LineText({ line, whole }: { line: Line; whole?: boolean }) {
+  return <Text wrap={whole ? 'wrap' : 'truncate'}>{line.map((x, k) => x.live ? <Live key={k} seg={x as Seg & { live: NonNullable<Seg['live']> }} />
     : <Text key={k} color={x.color} backgroundColor={x.bg} bold={x.bold} italic={x.italic} underline={x.underline} strikethrough={x.strike} inverse={x.inverse}>
       {x.link && x.text ? linked(x.text, x.link) : x.text || (k === 0 ? ' ' : '')}</Text>)}{line.length === 0 ? ' ' : null}</Text>;
 });

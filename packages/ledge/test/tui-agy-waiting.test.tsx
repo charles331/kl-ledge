@@ -71,6 +71,25 @@ describe('tui: a request of agy’s that Ledge did not read whole', () => {
     } finally { await tui.cleanup(); }
   });
 
+  it('the overview keeps the whole reason and the gap of a command cut as agy cuts it: four lines, then the mark', async () => {
+    const tui = await open({ ...cut, text: 'date +%Y\necho 1\necho 2\necho 3\n⋯ (26 lines hidden)' });
+    try {
+      await until(() => tui.frame().includes('agy cache 26 lignes'));
+      const said = () => tui.frame().split('\n').map(l => l.split('│').at(-2)?.trim() ?? '').join(' ');
+      expect(said()).toContain('Lisez-la en entier dans le terminal avant de l’autoriser.');
+      expect(said()).toContain('echo 3 ⋯ 26 lignes cachées');
+      expect(said()).not.toContain('… +');
+    } finally { await tui.cleanup(); }
+  });
+
+  it('a longer cut command drops lines, never the gap', async () => {
+    const tui = await open({ ...cut, text: `${Array.from({ length: 40 }, (_, i) => `echo ${i}`).join('\n')}\n⋯ (26 lines hidden)` });
+    try {
+      await until(() => tui.frame().includes('⋯ 26 lignes cachées'));
+      expect(tui.frame()).toContain('… +37');
+    } finally { await tui.cleanup(); }
+  });
+
   it('a long cut command on a small terminal keeps the reason and the keys on screen', async () => {
     const tui = await open({ ...cut, text: `${Array.from({ length: 40 }, (_, i) => `echo ${i}`).join('\n')}\n⋯ (26 lines hidden)` });
     try {
