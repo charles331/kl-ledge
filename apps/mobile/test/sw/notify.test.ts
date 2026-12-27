@@ -16,6 +16,14 @@ describe('the notifications\' words (Q29)', () => {
     expect(notifyText({ kind: 'finished', title: 'Pim a terminé', body: 'Fait.' }, 'en')).toEqual({ title: 'Pim a terminé', body: 'Fait.' });
   });
 
+  it('words itself a request only the terminal answers, whatever the PC wrote (docs/mockups/ledge-agy-waiting.html)', () => {
+    const p = { kind: 'request', name: 'Nova', title: 'Ledge', body: 'Nova · Approve X' } as const;
+    expect(notifyText({ ...p, terminal: 'permission' }, 'fr')).toEqual({ title: 'Ledge', body: 'Nova · attend ton accord dans le terminal' });
+    expect(notifyText({ ...p, kind: 'question', terminal: 'question' }, 'en')).toEqual({ title: 'Ledge', body: 'Nova · asks you a question in the terminal' });
+    // A kind of ask this phone does not know: the PC's body.
+    expect(notifyText({ ...p, terminal: 'other' as never }, 'fr').body).toBe('Nova · Approve X');
+  });
+
   it('reads only fr and en as languages', () => {
     expect([notifyLang('en'), notifyLang('fr'), notifyLang('de'), notifyLang(undefined), notifyLang(null)]).toEqual(['en', 'fr', 'fr', 'fr', 'fr']);
   });

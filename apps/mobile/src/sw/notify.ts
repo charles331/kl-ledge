@@ -7,7 +7,7 @@ export type NotifyLang = 'fr' | 'en';
 
 type Titles = Record<PushPayload['kind'], (name: string) => string>;
 
-export const NOTIFY: Record<NotifyLang, { title: Titles; fallbackTitle: string; fallbackBody: string }> = {
+export const NOTIFY: Record<NotifyLang, { title: Titles; terminal: Record<'permission' | 'question', string>; fallbackTitle: string; fallbackBody: string }> = {
   fr: {
     title: {
       request: () => 'Ledge',
@@ -17,6 +17,7 @@ export const NOTIFY: Record<NotifyLang, { title: Titles; fallbackTitle: string; 
       decision: (name) => `${name} attend ta décision`,
       point: () => 'Ledge'
     },
+    terminal: { permission: 'attend ton accord dans le terminal', question: 'te pose une question dans le terminal' },
     fallbackTitle: 'Ledge',
     fallbackBody: 'Une demande attend'
   },
@@ -29,6 +30,7 @@ export const NOTIFY: Record<NotifyLang, { title: Titles; fallbackTitle: string; 
       decision: (name) => `${name} needs your decision`,
       point: () => 'Ledge'
     },
+    terminal: { permission: 'needs your approval in the terminal', question: 'asks you a question in the terminal' },
     fallbackTitle: 'Ledge',
     fallbackBody: 'A request is waiting'
   }
@@ -42,10 +44,12 @@ export const notifyLang = (v: unknown): NotifyLang => (v === 'en' ? 'en' : 'fr')
  * is. The body stays the PC's. Ledge speaks for the sessions (docs/mockups/ledge-operator.html,
  * board 7): a request, a question and a point are titled « Ledge », and a session is named once, at the head of the body.
  */
-export function notifyText(p: Pick<PushPayload, 'kind' | 'name' | 'title' | 'body'>, lang: NotifyLang): { title: string; body: string } {
+export function notifyText(p: Pick<PushPayload, 'kind' | 'name' | 'title' | 'body' | 'terminal'>, lang: NotifyLang): { title: string; body: string } {
   const t = NOTIFY[lang];
   if (p.kind === 'point') return { title: t.title.point(''), body: p.body };
   const title = p.name ? t.title[p.kind](p.name) : p.title;
+  // Only the terminal answers it (docs/mockups/ledge-agy-waiting.html): said in the phone's words, never the agent's own.
+  if (p.name && (p.terminal === 'permission' || p.terminal === 'question')) return { title, body: `${p.name} · ${t.terminal[p.terminal]}` };
   const named = (p.kind === 'request' || p.kind === 'question') && p.name && !p.body.startsWith(`${p.name} · `) ? `${p.name} · ${p.body}` : p.body;
   return { title, body: named };
 }

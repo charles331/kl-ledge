@@ -1,4 +1,4 @@
-import { pendingKey, type DecidedBy, type HumanAsk, type PushPayload, type Session, type Task } from '@ledge/protocol';
+import { askedKind, pendingKey, readAtLast, type DecidedBy, type HumanAsk, type Pending, type PushPayload, type Session, type Task } from '@ledge/protocol';
 
 const TAG_MAX = 32;
 const TITLE_MAX = 80;
@@ -36,9 +36,16 @@ export function pushFor(before: Session | undefined, after: Session, all: readon
   const badge = Math.min(999, all.filter(s => s.pending).length);
   const tag = safeTag(after.id);
   const p = after.pending;
-  if (p && (!before?.pending || pendingKey(p) !== pendingKey(before.pending))) {
+  // Two unread requests may announce the same words: their alerts tell them apart.
+  const same = (was: Pending, now: Pending) => (pendingKey(was) === pendingKey(now) && was.terminal?.alert === now.terminal?.alert) || readAtLast(was, now);
+  if (p && (!before?.pending || !same(before.pending, p))) {
     const url = `/#/request/${encodeURIComponent(after.id)}/${encodeURIComponent(pendingKey(p))}`;
     // Ledge speaks for every session: the title is Ledge's, the body names the session.
+    if (p.terminal) {
+      // An older phone shows this body: what the agent said, or its name alone.
+      const asks = askedKind(p) === 'question' ? 'question' : 'permission', said = p.text.trim();
+      return { v: 1, kind: asks === 'question' ? 'question' : 'request', title: 'Ledge', name: cut(after.name, NAME_MAX), terminal: asks, body: cut(said ? `${after.name} · ${said}` : after.name, BODY_MAX), url, badge, tag };
+    }
     if (p.kind === 'question') return { v: 1, kind: 'question', title: 'Ledge', name: cut(after.name, NAME_MAX), body: cut(`${after.name} · ${p.text.trim()}`, BODY_MAX), url, badge, tag };
     return { v: 1, kind: 'request', title: 'Ledge', name: cut(after.name, NAME_MAX), body: cut(`${after.name} · ${requestBody(after)}`, BODY_MAX), url, badge, tag };
   }

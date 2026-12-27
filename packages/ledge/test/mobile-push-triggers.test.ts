@@ -40,6 +40,19 @@ describe('pushFor', () => {
     expect(pushFor(mk(), a, [a])).not.toBeNull();
     expect(pushFor(a, b, [b])).not.toBeNull();
   });
+  it('a request only the terminal answers says so for the phone to word, and does not ring twice once read', () => {
+    const unread = (text: string, asks: 'permission' | 'question', alert = 'a1') => mk({ pending: { kind: 'question', text, source: 'pane', terminal: { why: 'unread', asks, alert } } });
+    const a = unread('Approve X', 'permission');
+    const p = pushFor(mk(), a, [a])!;
+    expect(p).toMatchObject({ kind: 'request', name: 'Otto', terminal: 'permission', body: 'Otto · Approve X' });
+    expect(PushPayloadSchema.parse(p)).toEqual(p);
+    const silent = unread('', 'question');
+    expect(pushFor(mk(), silent, [silent])).toMatchObject({ kind: 'question', terminal: 'question', body: 'Otto' });
+    const read = mk({ pending: req('npx x') });
+    expect(pushFor(a, read, [read])).toBeNull();
+    const next = unread('Approve X', 'permission', 'a2');
+    expect(pushFor(a, next, [next])).not.toBeNull();
+  });
   it('announces a question', () => {
     const a = mk({ pending: req('Which db?', 'question') });
     expect(pushFor(mk(), a, [a])).toMatchObject({ kind: 'question', title: 'Ledge', body: 'Otto · Which db?' });
