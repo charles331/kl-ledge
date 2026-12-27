@@ -1,0 +1,16 @@
+{
+  "version": "0.91.0",
+  "items": [
+    {
+      "id": "agy-waiting",
+      "title": "agy t’attend ? Ledge te le dit",
+      "text": "Même quand Ledge ne peut pas lire la demande, il te prévient et t’ouvre le terminal.",
+      "video": "agy-waiting.mp4",
+      "poster": "agy-waiting-poster.png",
+      "en": {
+        "title": "agy is waiting? Ledge tells you",
+        "text": "Even when Ledge cannot read the request, it tells you and opens the terminal."
+      }
+    }
+  ]
+}
