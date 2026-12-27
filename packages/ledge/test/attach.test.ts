@@ -6,7 +6,7 @@ import type { Session } from '@ledge/protocol';
 import { attach } from '../src/cli/attach.js';
 import { Store } from '../src/daemon/store.js';
 import { startServer, type ServerHandle } from '../src/daemon/server.js';
-import { realTmux, type Tmux } from '../src/tmux.js';
+import { realTmux, run, type Tmux } from '../src/tmux.js';
 import { killTestServer } from './helpers.js';
 import { linuxOnly } from './platform.js';
 
@@ -43,6 +43,18 @@ describe('ledge attach', () => {
     const [args] = attachFn.mock.calls[0] as unknown as [string[]];
     expect(args).toEqual(tmux.attachArgs('ledge-ef56', { readOnly: true }));
     expect(args).toContain('-r');
+  });
+  linuxOnly('tmux')('an agy that waits opens on its own pane, whichever is active', async () => {
+    await tmux.newSession({ name: 'ledge-ag01', cwd: '/tmp', env: {}, command: ['sleep', '60'] });
+    await run(['-L', socket, 'split-window', '-t', '=ledge-ag01:', 'sleep 60']);
+    store.upsert(mk('ag01', { tool: 'agy' }));
+    const attachFn = vi.fn(async () => 0), other = vi.fn(async () => 0);
+    expect(await attach('ag01', { port: srv.port, tmuxSocket: socket, attach: other, write: () => {} })).toBe(0);
+    expect((other.mock.calls[0] as unknown as [string[]])[0]).toEqual(tmux.attachArgs('ledge-ag01'));
+    store.upsert(mk('ag01', { tool: 'agy', state: 'waiting_permission', pending: { kind: 'permission', text: 'date', source: 'pane' } }));
+    const at = (await run(['-L', socket, 'list-panes', '-s', '-t', '=ledge-ag01', '-F', '#{pane_id}'])).stdout.split('\n')[0]!;
+    expect(await attach('ag01', { port: srv.port, tmuxSocket: socket, attach: attachFn, write: () => {} })).toBe(0);
+    expect((attachFn.mock.calls[0] as unknown as [string[]])[0].at(-1)).toBe(`=ledge-ag01:.${at}`);
   });
   linuxOnly('tmux')('an OMP session has no terminal: it says so by name, and attaches nothing', async () => {
     store.upsert(mk('om01', { name: 'Noor', tool: 'omp', backend: 'omp-rpc', tmuxSession: null }));

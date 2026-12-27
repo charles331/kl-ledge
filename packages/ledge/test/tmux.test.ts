@@ -111,6 +111,8 @@ describe('tmux', () => {
 describe('the agent\'s pane', () => {
   linuxOnly('tmux')('is followed whichever pane is active, and found again in a session made anew', async () => {
     const n = 'ledge-follow', panes = async () => (await run(['-L', socket, 'list-panes', '-s', '-t', `=${n}`, '-F', '#{pane_id}'])).stdout.trim().split('\n');
+    // Another session keeps the server, so its pane numbers go on.
+    await run(['-L', socket, 'new-session', '-d', '-s', 'keeper', 'cat']);
     const make = (word: string) => tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['sh', '-c', `echo ${word}; cat`] });
     await make('AGENT'); await shows(n, 'AGENT');
     await run(['-L', socket, 'split-window', '-t', `=${n}:`, 'sh', '-c', 'echo USER; cat']); await shows(n, 'USER');
@@ -118,8 +120,26 @@ describe('the agent\'s pane', () => {
     expect(await tmux.capture(n, 20)).toContain('AGENT');
     await run(['-L', socket, 'new-window', '-t', `=${n}:`, 'sh', '-c', 'echo WINDOW; cat']);
     expect(await tmux.capture(n, 20)).toContain('AGENT');
-    await run(['-L', socket, 'kill-session', '-t', `=${n}`]); expect(await tmux.capture(n, 20)).toBeNull();
+    await run(['-L', socket, 'kill-session', '-t', `=${n}`]); expect(await tmux.capture(n, 20)).toBeNull(); expect(await tmux.hasSession(n)).toBe(false);
     await make('AGAIN'); await shows(n, 'AGAIN'); expect(await panes()).toHaveLength(1);
+    // Another process makes the session anew: its keys were for the agent before.
+    await run(['-L', socket, 'kill-session', '-t', `=${n}`]);
+    await run(['-L', socket, 'new-session', '-d', '-s', n, 'sh', '-c', 'echo OTHER; cat']);
+    await expect(tmux.sendText(n, 'late')).rejects.toThrow();
+    await shows(n, 'OTHER'); expect(await tmux.capture(n, 20)).not.toContain('late');
+  });
+  linuxOnly('tmux')('once gone, no other pane of the session is read or typed into, and the agent counts as gone', async () => {
+    const n = 'ledge-gone';
+    await tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['sh', '-c', 'echo AGENT; read x'] }); await shows(n, 'AGENT');
+    tmux.followAgent!(n); expect(await tmux.agentPane!(n)).toMatchObject({ pane: expect.stringMatching(/^%\d+$/), window: expect.stringMatching(/^@\d+$/) });
+    await run(['-L', socket, 'split-window', '-t', `=${n}:`, 'sh', '-c', 'echo SHELL; cat']);
+    expect(await tmux.hasSession(n)).toBe(true);
+    await tmux.sendKeys(n, ['Enter']);
+    await until(async () => (await tmux.capture(n, 20)) === null);
+    await expect(tmux.sendText(n, 'rm x')).rejects.toThrow(); await expect(tmux.sendKeys(n, ['Enter'])).rejects.toThrow();
+    expect(await tmux.agentPane!(n)).toBeNull(); expect(await tmux.hasSession(n)).toBe(false);
+    const shell = (await run(['-L', socket, 'capture-pane', '-p', '-t', `=${n}:`])).stdout;
+    expect(shell).toContain('SHELL'); expect(shell).not.toContain('rm x');
   });
 });
 

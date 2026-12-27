@@ -3,7 +3,8 @@
 // The phone uses the same control client and keeps its own batching. Logs carry reasons, never a byte of the pane.
 import { PaneExitWhy, type TermModes, TERM_CHUNK, TERM_CHUNK_B64, TERM_PANE_SCREEN_MAX } from '@ledge/protocol';
 import { NO_SIZE, SIZE_MARK, dimsOf, keptOf, markOf, optionValue, restoreCommands, type KeptWindow } from './windowSize.js';
-import { keyCommands, openControl, spawnControl, type ControlClient, type ControlEvent, type SpawnControl } from '../mobile/terminal.js';
+import type { AgentPane } from '../tmux.js';
+import { keyCommands, openControl, paneSize, spawnControl, type ControlClient, type ControlEvent, type SpawnControl } from '../mobile/terminal.js';
 
 /** A batch leaves at the first of this and `TERM_CHUNK` bytes. Desktop has no relay budget to stay under. */
 const TICK_MS = 16;
@@ -46,6 +47,9 @@ export interface PaneHost {
 
 export interface PaneDeps {
   controlArgs(tmuxName: string): string[] | null;
+  /** The pane to show when it is not the active one: an agy's own while it waits, for the user may have others open beside it. Asked
+   *  once, when the terminal opens: a view never changes pane under what the user types. */
+  agentPane?(tmuxName: string): Promise<AgentPane | null> | null;
   spawn?: SpawnControl;
   /** Sessions something is already typing into: a watcher's keys wait, then hold the same set. Shells do not. */
   typing?: Set<string>;
@@ -74,6 +78,10 @@ const targetOf = (name: string) => `'=${name}:'`;
 interface Watch {
   reply: PaneReply; id: string; shell: string; tmuxName: string; sizing: boolean; owned: boolean; lock: boolean; nonce?: string;
   client: ControlClient;
+  /** What its commands name: the session's active pane and window, or its agent's. */
+  at: { pane: string; window: string; agent?: true };
+  /** `at` is settled, for as long as the watch lasts. */
+  chosen?: true;
   /** `capturing`: output is dropped (it is in the screen being taken); `pending`: the capture's reply is in, so what follows is after
    *  the screen: kept, sent once `term.opened` is; `live`: kept and sent; `paused` (#297): tmux sends nothing of the pane (it fell
    *  behind, or Ledge did); after RESUME_MS it continues and a fresh screen is taken, so nothing written meanwhile is lost. */
@@ -166,7 +174,7 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
     else if (own && SAFE_NAME.test(w.tmuxName)) {
       // The window gets back its dimensions and the size it had of its own (none, or the person's), then the mark goes. The commands have to leave
       // the process before it is killed. A window never held (the watch ended before it was sized) has nothing to give back.
-      const target = targetOf(w.tmuxName);
+      const target = w.at.window;
       void own.catch((): KeptWindow => ({ size: NO_SIZE })).then(k => {
         for (const line of restoreCommands(target, k)) w.client.write(`${line}\n`);
         later(() => w.client.kill(), RESTORE_MS);
@@ -216,7 +224,15 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
     if (w.state === 'closed') return;
     w.state = 'capturing';
     w.buffer = Buffer.alloc(0); w.since = null; w.early = [];
-    const target = targetOf(w.tmuxName);
+    const agent = w.chosen ? null : deps.agentPane?.(w.tmuxName) ?? null;
+    w.chosen = true;
+    if (agent) {
+      const at = await agent;
+      if ((w.state as Watch['state']) === 'closed') return;
+      if (!at) return end(w, 'gone');
+      w.at = { pane: `'=${w.tmuxName}:.${at.pane}'`, window: `'=${w.tmuxName}:${at.window}'`, agent: true };
+    }
+    const target = w.at.window;
     let sized: { cols: number; rows: number } | null = null;
     if (w.sizing && w.want) {
       // A shell born here is killed when its watch ends: there is no size of its own to give back.
@@ -233,8 +249,8 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
     // Written together, so tmux runs both before reading the pane again: the cursor is the one of the captured screen. The capture's
     // reply is the boundary (#296): from it, output is after the screen and kept, not dropped.
     const [cap, info] = await Promise.all([
-      w.client.command(`capture-pane -p -e -S -${PANE_HISTORY_LINES} -t ${target}`, () => { if (w.state === 'capturing') w.state = 'pending'; }),
-      w.client.command(`display-message -p -t ${target} '${INFO_FORMAT}'`)
+      w.client.command(`capture-pane -p -e -S -${PANE_HISTORY_LINES} -t ${w.at.pane}`, () => { if (w.state === 'capturing') w.state = 'pending'; }),
+      w.client.command(`display-message -p -t ${w.at.pane} '${INFO_FORMAT}'`)
     ]);
     if ((w.state as Watch['state']) === 'closed') return;
     const m = info.ok ? INFO.exec(info.lines[0] ?? '') : null;
@@ -310,11 +326,15 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
         w.paused.add(e.pane);
         return;
       case 'continue': w.paused.delete(e.pane); return; // Ledge resumes the watched pane itself, with a screen.
-      case 'layout':
-        if (w.state === 'closed' || (e.cols === w.cols && e.rows === w.rows)) return;
-        w.cols = e.cols; w.rows = e.rows;
-        if (w.state === 'live') send(w, { type: 'term.size', id: w.id, cols: e.cols, rows: e.rows });
+      case 'layout': {
+        const sized = (cols: number, rows: number) => {
+          if (w.state === 'closed' || (cols === w.cols && rows === w.rows)) return;
+          w.cols = cols; w.rows = rows;
+          if (w.state === 'live') send(w, { type: 'term.size', id: w.id, cols, rows });
+        };
+        if (w.at.agent && w.pane) void paneSize(w.client, w.pane, sized); else sized(e.cols, e.rows);
         return;
+      }
       case 'exit': return end(w, 'gone');
     }
   };
@@ -337,7 +357,7 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
       w = {
         reply, id: session.id, shell: tag, tmuxName: session.tmuxName, sizing: size !== null, owned: !!session.owned, lock: !session.owned,
         ...(session.nonce ? { nonce: session.nonce } : {}),
-        client, state: 'capturing', paused: new Set(), resume: null, pane: null, cols: size?.cols ?? 0, rows: size?.rows ?? 0,
+        client, at: { pane: targetOf(session.tmuxName), window: targetOf(session.tmuxName) }, state: 'capturing', paused: new Set(), resume: null, pane: null, cols: size?.cols ?? 0, rows: size?.rows ?? 0,
         want: size ? { ...size } : null,
         buffer: Buffer.alloc(0), since: null, early: [], queued: [], typing: Promise.resolve(),
         timer: timer(() => flush(w), TICK_MS), openTimer: null
@@ -362,7 +382,7 @@ export function createPaneHost(deps: PaneDeps): PaneHost {
       if (!w || !w.want || w.state === 'closed') return;
       if (w.want.cols === cols && w.want.rows === rows) return;
       w.want = { cols, rows };
-      if (w.state === 'live') void w.client.command(`resize-window -x ${cols} -y ${rows} -t ${targetOf(w.tmuxName)}`);
+      if (w.state === 'live') void w.client.command(`resize-window -x ${cols} -y ${rows} -t ${w.at.window}`);
     },
     unwatch(reply, id, shell) { const w = find(reply, id, shell ?? ''); if (w) end(w, null); },
     release(reply) { for (const w of [...watches]) if (w.reply === reply) end(w, w.owned ? 'gone' : null); },

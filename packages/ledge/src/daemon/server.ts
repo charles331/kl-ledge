@@ -851,10 +851,12 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   // One lock for both: a session is never typed into by the relay and the mailbox at once.
   const typing = new Set<string>();
   // The desktop's agent screen. Absent when this tmux cannot spawn a control client (the snapshot then omits terminalStream).
+  /** The pane a terminal opens on: an agy's own while it waits for the user, the active one otherwise and for any other agent. */
+  const agentPane = (name: string) => (opts.tmux.agentPane && store.all().some(x => x.tool === 'agy' && x.pending && x.tmuxSession === name) ? opts.tmux.agentPane(name) : null);
   /** Replies whose socket is still open: a shell that finishes starting after the close kills its session instead of watching it. */
   const shellReplies = new Set<Reply>();
   const panes: PaneHost | null = opts.tmux.controlArgs ? createPaneHost({
-    controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, typing,
+    controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, agentPane, typing,
     // The ConPTY panes (Windows) run their control clients themselves; tmux's are the `tmux` binary.
     ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}),
     killSession: name => { void opts.tmux.killSession(name).catch(() => log('shell kill failed')); },
@@ -1181,7 +1183,9 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
 
   const inFlight = new Set<string>();
   // tmux is asked only once an agy is there: a daemon that only runs OMP has none.
-  const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, spawn: args => (opts.tmux.spawnControl ?? spawnControl)(args) });
+  const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, spawn: args => (opts.tmux.spawnControl ?? spawnControl)(args),
+    // A tmux that cannot say (ConPTY) has one pane per session.
+    agentPane: async n => (opts.tmux.agentPane ? opts.tmux.agentPane(n) : undefined) });
   // An agy is read and answered in the pane its signal comes from, whichever one the user has active.
   const followAgy = (x: Session) => { if (x.tool === 'agy' && x.tmuxSession && x.state !== 'exited') opts.tmux.followAgent?.(x.tmuxSession); };
   for (const x of store.all()) followAgy(x);
@@ -2946,7 +2950,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     // The agent's terminal on the phone: read-only control clients on Ledge's tmux, typing behind the PC's setting and the shared lock.
     ...(opts.tmux.controlArgs ? {
       terminal: {
-        controlArgs: (n: string) => opts.tmux.controlArgs?.(n) ?? null,
+        controlArgs: (n: string) => opts.tmux.controlArgs?.(n) ?? null, agentPane,
         ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}),
         inputAllowed: () => mobile.state().terminalInput === true,
         typing,

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { Session } from '@ledge/protocol';
 import { openControl, spawnControl, type ControlClient, type SpawnControl } from '../mobile/terminal.js';
 import { log } from '../log.js';
-import { oldestPane } from '../tmux.js';
+import type { AgentPane } from '../tmux.js';
 import type { Store } from './store.js';
 import { signalScanner, type AgySignal } from './agySignal.js';
 
@@ -32,7 +32,7 @@ interface Watched {
   /** The one only the screen shows. */ seen?: Wait;
   /** When agy went on from a request the screen showed: its card closes once the screen moved on too. */ ended?: number;
   /** When this daemon first looked at it. */ from: number;
-  /** The pane agy runs in: the user may open others in its session. */ pane?: string;
+  /** The pane agy runs in, once tmux said it. */ pane?: string;
   /** When its control client was lost: agy may have gone on since, unheard. */ lost?: number;
   /** Its window was already there then: a request the last daemon may not have seen come. */ early?: true;
   client?: ControlClient; retryAt: number; view?: PaneView;
@@ -52,6 +52,7 @@ export interface AgentWaits {
 }
 
 export function createAgentWaits(deps: { store: Store; now?: () => string; controlArgs?: (name: string) => string[] | null; spawn?: SpawnControl;
+  /** The pane agy runs in: the user may open others in its session. */ agentPane?: (name: string) => Promise<AgentPane | null | undefined>;
   /** An answer typed from Ledge is being confirmed: it settles its request itself. */ busy?: (id: string) => boolean }): AgentWaits {
   const { store } = deps;
   const now = deps.now ?? (() => new Date().toISOString());
@@ -75,7 +76,7 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     const scans = new Map<string, ReturnType<typeof signalScanner>>();
     let gone = false, known = false;
     const lost = () => { gone = true; w.client = undefined; w.lost = time(); };
-    const hear = (pane: string, sig: AgySignal) => { if (pane === w.pane) try { signal(s.id, sig); } catch (err) { log(`agy signal failed for ${s.id}: ${(err as Error).message}`); } };
+    const hear = (pane: string, sig: AgySignal) => { if (w.pane === undefined || pane === w.pane) try { signal(s.id, sig); } catch (err) { log(`agy signal failed for ${s.id}: ${(err as Error).message}`); } };
     /** What was said before agy's pane is known. */
     const early: Array<[string, AgySignal]> = [];
     const client = openControl(argv, deps.spawn ?? spawnControl, e => {
@@ -88,12 +89,11 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     });
     if (gone) return;
     w.client = client;
-    // agy is the program the session was created with: its pane is the oldest, whichever one is active now.
-    void client.command(`list-panes -s -t '=${s.tmuxSession}' -F '#{pane_id}'`, r => {
+    // Without a way to ask (a tmux with one pane per session), every pane is agy's.
+    void Promise.resolve(deps.agentPane ? deps.agentPane(s.tmuxSession) : undefined).catch(() => null).then(found => {
       if (gone || watched.get(s.id) !== w) return;
-      const oldest = r.ok ? oldestPane(r.lines) : undefined;
-      if (!oldest) { lost(); client.kill(); return; }
-      if (!w.pane || !r.lines.includes(w.pane)) w.pane = oldest;
+      if (found === null) { lost(); client.kill(); return; }
+      w.pane = found?.pane;
       known = true;
       for (const [pane, sig] of early.splice(0)) hear(pane, sig);
     });

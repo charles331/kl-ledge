@@ -16,6 +16,9 @@ import { isPaneAddress, paneAddress, parsePaneAddress } from '@ledge/protocol';
  */
 export const SEAT_VARS = ['OPENRIG_SESSION_NAME', 'OPENRIG_OCCUPANT_GENERATION', 'OPENRIG_ACTIVITY_HOOK_TOKEN', 'OPENRIG_SEAT_ENV_KEYS'] as const;
 
+/** Where an agent runs in its tmux session: `#{pane_id}` and `#{window_id}`. */
+export interface AgentPane { pane: string; window: string }
+
 export interface Tmux {
   /** `unset`: variables the pane must not have, even from the tmux server's global environment (`-e` can only add). */
   newSession(opts: { name: string; cwd: string; env: Record<string, string>; unset?: readonly string[]; command: string[] }): Promise<void>;
@@ -48,10 +51,12 @@ export interface Tmux {
   /** `resize-window`: the window takes these dimensions (and `window-size manual`, as tmux does). */
   resizeWindow?(name: string, cols: number, rows: number): Promise<void>;
   /** `readOnly` watches the pane without sending it keys (`attach-session -r`). */
-  attachArgs(name: string, opts?: { readOnly?: boolean }): string[];
+  attachArgs(name: string, opts?: { readOnly?: boolean; /** Opens on this pane, made the active one. */ pane?: string }): string[];
   /** From now on this session is read and typed into in the pane its agent was started in (the oldest), not in the active one: the user
    *  may open others beside it. Asked for an agy, whose own signal comes from that pane. */
   followAgent?(name: string): void;
+  /** The pane that agent runs in (the session is followed from then on), null when it is gone or tmux does not say. */
+  agentPane?(name: string): Promise<AgentPane | null>;
   /** A control client on the session (`-C`) that only reads and never counts for the window's size: the phone's terminal. */
   controlArgs?(name: string): string[] | null;
   /** Runs a control client from `controlArgs` when it is not the `tmux` binary (the ConPTY panes on Windows, panes/). */
@@ -163,33 +168,48 @@ export function wslgDisplayEnv(env: Record<string, string | undefined>, owner: (
 }
 
 /** `socket` null: the user's default tmux server (OpenRig's seats run there), with its own configuration. */
-/** The pane a session was created with, among its `#{pane_id}`: tmux numbers them in the order they are made. */
-export const oldestPane = (ids: string[]): string | undefined =>
-  ids.map(l => l.trim()).filter(l => /^%\d+$/.test(l)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))[0];
-
 export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean>; runFile?: typeof runFile; display?: (env: Record<string, string>) => Record<string, string> } = {}): Tmux {
   const scope = opts.scope ?? (async () => systemdAvailable());
   const exec = opts.runFile ?? runFile;
   const display = opts.display ?? (env => wslgDisplayEnv(env));
   const base = () => (socket === null ? [] : ['-L', socket, '-f', paths().tmuxConf]);
   const t = (args: string[], env?: NodeJS.ProcessEnv) => exec('tmux', [...base(), ...args], env);
-  /** The sessions followed in their agent's pane, and that pane once found. */
-  const followed = new Map<string, string | null>();
-  /** Runs a command on the session's pane: the active one, or its agent's. tmux refuses a pane that is not in that session (a session
-   *  made anew, a server started again): nothing was done then, and the pane is looked for once more. */
-  const onPane = async (name: string, args: (target: string) => string[]) => {
-    if (!followed.has(name)) return t(args(`=${name}:`));
+  /** The sessions followed in their agent's pane, and that pane once found, with the session it was found in. */
+  const followed = new Map<string, AgentPane & { session: string } | null>();
+  /** The agent's pane as tmux has it now. The oldest one is the agent's only when the session is first seen: gone from that same session,
+   *  it is `null` for good, never another pane, which is the user's. `undefined`: tmux did not say. */
+  const locate = async (name: string): Promise<AgentPane | null | undefined> => {
+    const r = await t(['list-panes', '-s', '-t', `=${name}`, '-F', '#{pane_id} #{window_id} #{session_id}:#{session_created}']);
+    if (r.code !== 0) return undefined;
+    const rows = r.stdout.split('\n').flatMap(l => { const m = /^(%\d+) (@\d+) (\S+)$/.exec(l.trim()); return m ? [{ pane: m[1]!, window: m[2]!, session: m[3]! }] : []; });
+    if (!rows.length) return undefined;
     const known = followed.get(name);
-    if (known) { const r = await t(args(`=${name}:.${known}`)); if (r.code === 0) return r; }
-    const list = await t(['list-panes', '-s', '-t', `=${name}`, '-F', '#{pane_id}']);
-    const pane = list.code === 0 ? oldestPane(list.stdout.split('\n')) : undefined;
-    if (!pane) return { ...list, code: list.code || 1 };
-    followed.set(name, pane);
-    return t(args(`=${name}:.${pane}`));
+    if (known && known.session === rows[0]!.session) {
+      const row = rows.find(x => x.pane === known.pane);
+      if (row) followed.set(name, row);
+      return row ?? null;
+    }
+    // tmux numbers the panes in the order they are made.
+    const first = rows.sort((x, y) => Number(x.pane.slice(1)) - Number(y.pane.slice(1)))[0]!;
+    followed.set(name, first);
+    return first;
+  };
+  /** Runs a command on the session's pane: the active one, or its agent's. tmux refuses a pane that is not in that session. A read is
+   *  then done again in a session made anew; keys never are: they were meant for the agent before. */
+  const onPane = async (name: string, args: (target: string) => string[], again = false) => {
+    if (!followed.has(name)) return t(args(`=${name}:`));
+    const known = followed.get(name) ?? await locate(name);
+    if (!known) return { code: 1, stdout: '', stderr: `the agent's pane is not in ${name}` };
+    const r = await t(args(`=${name}:.${known.pane}`));
+    if (r.code === 0) return r;
+    const now = await locate(name);
+    return again && now && now.pane !== known.pane ? t(args(`=${name}:.${now.pane}`)) : r;
   };
   return {
     followAgent(name) { if (!followed.has(name)) followed.set(name, null); },
+    async agentPane(name) { if (!followed.has(name)) followed.set(name, null); const p = await locate(name); return p ? { pane: p.pane, window: p.window } : null; },
     async newSession({ name, cwd, env, unset = [], command }) {
+      if (followed.has(name)) followed.set(name, null);
       // tmux gives a detached session's pane the PATH of the client that created it, over `-e`: the client carries the pane's.
       // The client that starts the server gives it its global environment: never a seat's identity (SEAT_VARS).
       const clientEnv = Object.fromEntries(Object.entries({ ...process.env, ...(env.PATH !== undefined ? { PATH: env.PATH } : {}) })
@@ -223,22 +243,24 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
     },
     async capture(name, lines) {
       // History included, then trimmed to exactly the last `lines` lines.
-      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-t', at, '-S', String(-lines)]);
+      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-t', at, '-S', String(-lines)], true);
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
     async captureStyled(name, lines) {
-      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-e', '-t', at, '-S', String(-lines)]);
+      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-e', '-t', at, '-S', String(-lines)], true);
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
     async width(name) {
-      const r = await onPane(name, at => ['display-message', '-p', '-t', at, '#{pane_width}']);
+      const r = await onPane(name, at => ['display-message', '-p', '-t', at, '#{pane_width}'], true);
       const n = Number(r.stdout.trim());
       return r.code === 0 && Number.isInteger(n) && n > 0 ? n : null;
     },
     async hasSession(name) {
-      return (await t(['has-session', '-t', `=${name}`])).code === 0;
+      if ((await t(['has-session', '-t', `=${name}`])).code !== 0) return false;
+      // The agent's pane gone, a pane the user opened keeps the tmux session, not the agent's.
+      return !followed.has(name) || await locate(name) !== null;
     },
     async sessionEnv(name, variable) {
       // The pane's own process, not tmux's session environment: the environment reaches the pane by a file, not by `-e`.
@@ -281,7 +303,7 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       if (r.code !== 0) throw new Error(`tmux set-option failed: ${r.stderr.trim()}`);
     },
     async killSession(name) { await t(['kill-session', '-t', `=${name}`]); },
-    attachArgs(name, opts) { return [...base(), 'attach-session', ...(opts?.readOnly ? ['-r'] : []), '-t', `=${name}`]; },
+    attachArgs(name, opts) { return [...base(), 'attach-session', ...(opts?.readOnly ? ['-r'] : []), '-t', opts?.pane ? `=${name}:.${opts.pane}` : `=${name}`]; },
     controlArgs(name) { return [...base(), '-C', 'attach-session', '-t', `=${name}`, '-f', 'ignore-size,read-only']; }
   };
 }
@@ -389,6 +411,7 @@ export function routedTmux(own: Tmux, seats: Tmux, panes?: Tmux): Tmux {
     // A control client on the session's own server: a seat's is OpenRig's, so its stream, keys and size go there. The phone
     // still refuses a seat before asking for one (a `rig` session is read-only there).
     controlArgs: n => of(n).controlArgs?.(n) ?? null,
-    followAgent: n => of(n).followAgent?.(n)
+    followAgent: n => of(n).followAgent?.(n),
+    agentPane: async n => (await of(n).agentPane?.(n)) ?? null
   };
 }

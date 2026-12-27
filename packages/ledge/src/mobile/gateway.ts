@@ -32,7 +32,7 @@ import type { MobileService } from './service.js';
 import { adapterFor } from '../adapters/index.js';
 import { AttachmentError, type AttachmentStore } from '../daemon/attachments.js';
 import { createOutbox } from './outbox.js';
-import { createTerminalHost, type SpawnControl, type TerminalHost } from './terminal.js';
+import { createTerminalHost, type TerminalDeps, type SpawnControl, type TerminalHost } from './terminal.js';
 import { fingerprint, OperationRegistry, type Outcome, type PhoneOperation, type Report } from './operations.js';
 import { capabilities, clip, forPhone, phoneTasks, toPhoneFullRequest, toPhoneItem, toPhoneSession, toPhoneTask, toPhoneThread } from './project.js';
 import { atelierOf, toPhoneProjects, toPhoneSessionOrder } from './project.js';
@@ -212,7 +212,7 @@ export function createPhoneGateway(deps: {
    * The agent's terminal on the phone (spec 2026-11-02 mobile terminal): a read-only control client per open terminal, and typing
    * while the PC's setting allows it (`inputAllowed`) and the phone holds the hand after its passkey.
    */
-  terminal?: { controlArgs(tmuxName: string): string[] | null; inputAllowed(): boolean; typing?: Set<string>; onHolder?(sessionId: string, deviceId: string | null): void; spawn?: SpawnControl };
+  terminal?: { controlArgs(tmuxName: string): string[] | null; agentPane?: TerminalDeps['agentPane']; inputAllowed(): boolean; typing?: Set<string>; onHolder?(sessionId: string, deviceId: string | null): void; spawn?: SpawnControl };
   /**
    * « À toi » on this PC (lot 3): what OpenRig asks the person, and their answers, as the desktop has them (`openrig.asks` /
    * `openrig.answer`). `follow` starts following OpenRig's events, whose changes then come through `forward` (`openrig.asksChanged`).
@@ -360,7 +360,7 @@ export function createPhoneGateway(deps: {
   const push = (deviceId: string, msg: PhoneServerMessage, key?: string, o?: { last?: true }) => { if (!stopped) outbox.push(deviceId, msg, key, o); };
   /** The terminals the phones opened; none without the daemon's terminal. A session no longer live ended, one still live lost its tmux. */
   const terminals: TerminalHost | null = deps.terminal ? createTerminalHost({
-    controlArgs: n => deps.terminal!.controlArgs(n), spawn: deps.terminal.spawn, typing: deps.terminal.typing, onHolder: deps.terminal.onHolder,
+    controlArgs: n => deps.terminal!.controlArgs(n), agentPane: deps.terminal.agentPane, spawn: deps.terminal.spawn, typing: deps.terminal.typing, onHolder: deps.terminal.onHolder,
     send: (deviceId, msg, key) => push(deviceId, msg, key), queued: (deviceId, key) => outbox.queued(deviceId, key),
     exitWhy: id => { const s = live(id); return !s || s.state === 'exited' ? 'ended' : 'gone'; },
     log
