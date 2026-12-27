@@ -113,7 +113,9 @@ export function envScript(env: Record<string, string>, unset: readonly string[] 
  */
 export const ENV_LOADER = 'exec 3<"$0" && rm -f -- "$0" && . /dev/fd/3 && exec 3<&- && exec "$@"';
 export const envLoaderCommand = (file: string, command: string[]): string[] => ['/bin/sh', '-c', ENV_LOADER, file, ...command];
-/** What tmux keeps of that command for as long as the pane lives (`#{pane_start_command}`), as a tmux pattern: no pane the user opens has it. */
+/** What tmux keeps of that command for as long as the pane lives (`#{pane_start_command}`), as a tmux pattern: no pane the user opens has it.
+ *  Every release that knows agy starts it this way. If the loader changes, the old pattern has to stay beside the new one: an agy started
+ *  by the version before is still running after the update. */
 const STARTED_BY_LEDGE = '*. /dev/fd/3 && exec 3<&- && exec *';
 
 /** Where the environment files wait for their pane: the Ledge folder, closed to other users. */
