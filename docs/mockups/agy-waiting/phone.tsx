@@ -9,9 +9,8 @@ import { BackHeader } from '../../../apps/mobile/src/ui/Header';
 import { MobileBot } from '../../../apps/mobile/src/ui/MobileBot';
 import { Notice } from '../../../apps/mobile/src/ui/Notice';
 import { Icon } from '../../../apps/mobile/src/ui/icons';
-import { RequestCard } from '../../../apps/mobile/src/ui/kit/Controls';
 import { Card, Line } from '../../../apps/mobile/src/ui/kit/Box';
-import { Dot, Pill, RuntimeTag } from '../../../apps/mobile/src/ui/kit/marks';
+import { Dot, RuntimeTag } from '../../../apps/mobile/src/ui/kit/marks';
 import { kitButtonClass, RequestCode } from '../../../apps/mobile/src/ui/kit/Controls';
 import './phone.css';
 import { CUT, HIDDEN, MCP_SAYS, W as WORDS, question } from './words';
@@ -58,27 +57,16 @@ function Terminal() {
     <footer className="flex flex-none items-center gap-3 pt-2.5 pb-4"><span className="min-w-0 flex-1 text-small text-muted">{L.alsoInThread}</span><button type="button" className={buttonClass({ size: 'sm', className: 'flex-none' })}><Icon name="keyboard" />{L.hold}</button></footer>
   </>;
 }
-function List() {
-  const card = (who: keyof typeof WHO, q: boolean) => <RequestCard tone={q ? 'ask' : 'perm'} tool="agy" name={WHO[who].name} where={`boutique · ${WHO[who].branch}`} age="1 min" pill={<Pill tone={q ? 'ask' : 'perm'}>{copy.cards.pill[q ? 'question' : 'permission']}</Pill>}
-    actions={<a href="#" className={kitButtonClass({ size: 'sm', className: 'self-start' })}><Icon name="terminal" className="size-4" />{A.openTerminal}</a>}>
-    <p className="text-body">{q ? question(lang) : w.permission}</p>{q && <p className="mt-1 text-small text-muted">{w.question}</p>}</RequestCard>;
-  return <><div className="mk-push"><b>Ledge</b><span>Nova · {w.push}</span></div><div className="mk-push"><b>Ledge</b><span>Iris · {w.pushQuestion}</span></div><div className="mt-6 flex flex-col gap-3">{card('nova', false)}{card('iris', true)}</div></>;
-}
 const Gone = () => <><BackHeader title={copy.gone.header} fallback={{ name: 'sessions' }} label={copy.detail.back} link={{ fresh: true, pc: 'PC' } as any} /><main className="flex-1 pt-7"><Notice title={copy.gone.titleElsewhere}><p>{copy.gone.body}</p></Notice></main></>;
-const T = fr ? ['Notification, puis la carte dans les sessions', 'Accord non lu, frappe permise depuis le téléphone', 'Question non lue, terminal en lecture seule', 'Commande incomplète', 'Le terminal ouvert, écran d’aujourd’hui', 'Une fois répondu, écran d’aujourd’hui']
-  : ['Notification, then the card among the sessions', 'Unread approval, typing allowed from the phone', 'Unread question, read-only terminal', 'Incomplete command', 'The terminal open, today’s screen', 'Once answered, today’s screen'];
-const phones = <>
-  <Phone id="liste" title={T[0]!}><List /></Phone><Phone id="accord" title={T[1]!}><Request who="nova" kind="unread" access="type" /></Phone>
-  <Phone id="question" title={T[2]!}><Request who="iris" kind="question" access="read" /></Phone><Phone id="commande" title={T[3]!}><Request who="hugo" kind="cut" access="type" /></Phone>
-  <Phone id="terminal" title={T[4]!}><Terminal /></Phone><Phone id="repondu" title={T[5]!}><Gone /></Phone></>;
-
-/* ── « Compléments »: where the app really shows a request, and the states agy may leave bare ── */
+const T = fr ? ['Notifications, puis la liste d’aujourd’hui', 'La carte, en bas du fil de chaque session', 'Accord non lu, frappe permise depuis le téléphone', 'Question non lue, terminal en lecture seule', 'Commande incomplète', 'Le terminal ouvert, écran d’aujourd’hui', 'Une fois répondu, écran d’aujourd’hui']
+  : ['Notifications, then today’s list', 'The card, at the foot of each session’s thread', 'Unread approval, typing allowed from the phone', 'Unread question, read-only terminal', 'Incomplete command', 'The terminal open, today’s screen', 'Once answered, today’s screen'];
+/* ── Where the app shows a request, and the states agy may leave bare ── */
 /** The list as it is today: a row says the state and opens the thread. Nothing changes in it. */
 function RealList() {
   const L2 = copy.sessions.line;
   const row = (who: keyof typeof WHO, q: boolean) => <Line key={who} href="#" lead={<><Dot state={q ? 'ask' : 'perm'} /><RuntimeTag tool="agy" /></>} title={<b className="font-semibold">{WHO[who].name}</b>}
     sub={q ? <span className="text-attention">{copy.cards.pill.question}</span> : L2.permission} {...(q ? {} : { subTone: 'perm' as const })} meta={WHO[who].branch} />;
-  return <><div className="mk-push"><b>Ledge</b><span>Hugo · {w.push}</span></div><div className="mt-6 rounded-lg border border-line bg-surface">{row('nova', false)}{row('iris', true)}{row('hugo', false)}</div></>;
+  return <><div className="mk-push"><b>Ledge</b><span>Nova · {w.push}</span></div><div className="mk-push"><b>Ledge</b><span>Iris · {w.pushQuestion}</span></div><div className="mt-6 rounded-lg border border-line bg-surface">{row('nova', false)}{row('iris', true)}{row('hugo', false)}</div></>;
 }
 /** The thread's card (SessionCard, `inThread`) when only the terminal answers: its head and its code block, then one button. */
 function ThreadCard({ who, kind, unsaid = false, n = HIDDEN }: { who: keyof typeof WHO; kind: Kind; unsaid?: boolean; n?: number }) {
@@ -93,13 +81,16 @@ function ThreadCard({ who, kind, unsaid = false, n = HIDDEN }: { who: keyof type
   </Card>;
 }
 const Cards = ({ children }: { children: ReactNode }) => <main className="flex flex-1 flex-col gap-4 overflow-y-auto pt-4">{children}</main>;
-const TP = fr ? ['La liste, telle qu’aujourd’hui, et la notification de Hugo', 'La carte, en bas du fil de chaque session', 'Sans texte d’agy, ou une seule ligne cachée', 'Question sans texte, demande ouverte']
-  : ['The list, as it is today, and Hugo’s notification', 'The card, at the foot of each session’s thread', 'No text from agy, or one hidden line', 'Question with no text, request open'];
+const phones = <>
+  <Phone id="liste" title={T[0]!}><RealList /></Phone>
+  <Phone id="fil" title={T[1]!}><Cards><ThreadCard who="nova" kind="unread" /><ThreadCard who="iris" kind="question" /><ThreadCard who="hugo" kind="cut" /></Cards></Phone>
+  <Phone id="accord" title={T[2]!}><Request who="nova" kind="unread" access="type" /></Phone>
+  <Phone id="question" title={T[3]!}><Request who="iris" kind="question" access="read" /></Phone><Phone id="commande" title={T[4]!}><Request who="hugo" kind="cut" access="type" /></Phone>
+  <Phone id="terminal" title={T[5]!}><Terminal /></Phone><Phone id="repondu" title={T[6]!}><Gone /></Phone></>;
+const TP = fr ? ['Sans texte d’agy, ou une seule ligne cachée', 'Question sans texte, demande ouverte'] : ['No text from agy, or one hidden line', 'Question with no text, request open'];
 const phonesMore = <>
-  <Phone id="vraie-liste" title={TP[0]!}><RealList /></Phone>
-  <Phone id="fil" title={TP[1]!}><Cards><ThreadCard who="nova" kind="unread" /><ThreadCard who="iris" kind="question" /><ThreadCard who="hugo" kind="cut" /></Cards></Phone>
-  <Phone id="fil-sans-texte" title={TP[2]!}><Cards><ThreadCard who="nova" kind="unread" unsaid /><ThreadCard who="iris" kind="question" unsaid /><ThreadCard who="hugo" kind="cut" n={1} /></Cards></Phone>
-  <Phone id="question-sans-texte" title={TP[3]!}><Request who="iris" kind="question" access="type" unsaid /></Phone></>;
+  <Phone id="fil-sans-texte" title={TP[0]!}><Cards><ThreadCard who="nova" kind="unread" unsaid /><ThreadCard who="iris" kind="question" unsaid /><ThreadCard who="hugo" kind="cut" n={1} /></Cards></Phone>
+  <Phone id="question-sans-texte" title={TP[1]!}><Request who="iris" kind="question" access="type" unsaid /></Phone></>;
 
 /* ── ledge tui ── */
 type Seg = [string, string?]; const COLS = 100; const len = (s: Seg[]) => s.reduce((n, [t]) => n + [...t].length, 0);

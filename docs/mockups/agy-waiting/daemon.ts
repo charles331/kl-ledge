@@ -39,7 +39,8 @@ function settle(id: string, how: 'terminal' | 'deny' | 'hide') {
   const { pending, ...rest } = s;
   sessions[i] = { ...rest, state: how === 'hide' ? 'idle' : 'working', lastActivityAt: new Date().toISOString() };
   all({ type: 'session.updated', session: sessions[i] });
-  if (how !== 'hide' && pending.kind !== 'question') {
+  // An unread request leaves no trace in the thread: agy does not say whether it was answered (owner's decision, 27 December).
+  if (how !== 'hide' && pending.terminal.why === 'cut') {
     const item = { kind: 'permission', id: `d-${id}`, at: new Date().toISOString(), turn: 1, tool: pending.tool ?? 'agy', text: pending.text, ...(how === 'deny' ? { decision: 'deny', by: { kind: 'pc' } } : { terminal: true }) } as unknown as ThreadItem;
     threads[id]!.push(item); all({ type: 'session.thread.item', id, item });
   }
