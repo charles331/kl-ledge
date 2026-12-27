@@ -511,10 +511,35 @@ describe('agy command with hidden lines', () => {
     try {
       expect(await text()).toBe(shown);
       expect(store.get('a')!.state).toBe('waiting_permission');
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'permission', noAlways: true, noNote: true, terminal: { why: 'cut', asks: 'permission', hidden: 26 } });
       held = [{ text: full, whole: true }];
       expect(await text()).toBe(full);
+      expect(store.get('a')!.pending).toEqual({ kind: 'permission', text: full, options: undefined, source: 'pane' });
       held = [...held, { text: full.replace('ligne 29', 'autre'), whole: true }];
       expect(await text()).toBe(shown);
+      expect(store.get('a')!.pending?.terminal?.why).toBe('cut');
+    } finally { p.stop(); }
+  });
+});
+
+describe('what the poller tells of an agy', () => {
+  it('says what each look read: a request, a window it does not read, half a request, the prompt at rest', async () => {
+    const seen: unknown[] = []; const waits = { step: (_: string, v: unknown) => { seen.push(v); }, forget: () => { seen.push('forgotten'); }, announced: async () => undefined };
+    const twoHeads = fx('agy-164-subagent').replace(' ┃ date +%Y', ' ┃ echo\n ┃ self: Other needs approval for Bash\n ┃ date +%Y');
+    store.upsert(mk('a', { tool: 'agy' })); store.upsert(mk('c'));
+    panes['ledge-c'] = PROMPT;
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, waits });
+    const look = async (pane: string) => { panes['ledge-a'] = pane; clock += 1000; await p.tick(); return seen.at(-1); };
+    try {
+      expect(await look(fx('agy-164-mcp'))).toEqual({ read: true, rest: false });
+      expect(await look(fx('agy-164-mcp').replace(/^MCP$/m, 'Plan approval'))).toEqual({ read: false, rest: false, window: 'maybe' });
+      expect(await look(twoHeads)).toEqual({ read: false, rest: false, window: 'sure' });
+      expect(await look(twoHeads)).toEqual({ read: false, rest: false, window: 'sure' });
+      await look(fx('agy-rest-ask')); await look(fx('agy-rest-ask'));
+      expect(await look(fx('agy-rest-ask'))).toEqual({ read: false, rest: true });
+      expect(seen).toHaveLength(7);
+      store.apply('a', { name: 'SessionEnd', at: now(), source: 'hook' }); await p.tick();
+      expect(seen.at(-1)).toBe('forgotten');
     } finally { p.stop(); }
   });
 });

@@ -87,15 +87,19 @@ export async function attach(id: string, opts: AttachOptions = {}): Promise<numb
     return 1;
   }
   let title = tmuxName;
+  let agent: string | undefined;
   try {
     const c = await connect({ port: opts.port ?? ledgePort(), timeoutMs: 800 });
     const snap = await c.next('snapshot');
-    title = snap.sessions.find(s => s.id === id)?.title ?? title;
+    const s = snap.sessions.find(x => x.id === id);
+    title = s?.title ?? title;
+    // An agy's request waits in its own pane: this terminal opens on it, not on one the user opened beside it.
+    if (s?.tool === 'agy' && s.pending) agent = (await tmux.agentPane?.(tmuxName))?.pane;
     await Promise.race([c.close(), new Promise(r => setTimeout(r, 500))]);
   } catch { /* no daemon: the pane is still there to attach to */ }
   const write = opts.write ?? (s => { if (process.stdout.isTTY) process.stdout.write(s); });
   write(`\u001b]0;${title}\u0007`); // rename the Windows Terminal tab
-  return (opts.attach ?? attachInherit)(tmux.attachArgs(tmuxName, { readOnly: opts.readOnly }), attachEnv(process.env));
+  return (opts.attach ?? attachInherit)(tmux.attachArgs(tmuxName, { readOnly: opts.readOnly, ...(agent ? { pane: agent } : {}) }), attachEnv(process.env));
 }
 
 /** The pane host's client of this Ledge folder; attach never starts a host: without one there is no pane to show. */

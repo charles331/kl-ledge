@@ -226,7 +226,7 @@ describe('agy hooks: a nested agy -p', () => {
     let seen: { env: Record<string, string>; command: string[] } | undefined;
     const tmux = { async newSession(o: { env: Record<string, string>; command: string[] }) { seen = o; } } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
     const s = await spawnSession({ tool: 'agy', args: [], cwd: '/tmp', tmux, id: 'ef56', taken: { names: [], ids: [] } });
-    expect(seen!.command.slice(0, 3)).toEqual(['env', `${AGY_PANE_VAR}=ef56`, 'agy']);
+    expect(seen!.command.slice(0, 4)).toEqual(['env', `${AGY_PANE_VAR}=ef56`, 'AGY_CLI_OSC7501=on', 'agy']);
     expect(seen!.env[AGY_PANE_VAR]).toBeUndefined();
     expect(s.id).toBe('ef56');
   });
@@ -286,7 +286,8 @@ describe('agy runHook identity guard', () => {
 
       // A plain ledge command: Ledge's hook runs it outside agy's sandbox and answers in agy's own refusal format.
       const run = (line: string) => JSON.stringify({ conversationId: PARENT, cwd: dir, toolCall: { id: 't1', name: 'run_command', args: { CommandLine: line } } });
-      const auto = { agyMode: async () => 'auto' as const };
+      // The budget runs from the process's start: here that is vitest's worker, which loading alone can make too old.
+      const auto = { agyMode: async () => 'auto' as const, get startedAt() { return Date.now(); } };
       const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
       expect(ran.decision).toBe('deny');
       expect(ran.reason).toMatch(/^Exécuté par Ledge hors du sandbox \(code 0\), ne relance pas la commande :\n/);

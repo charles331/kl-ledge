@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema, AgentWhereSchema, AdoptPathSchema } from './session.js';
+import { AskQuestionSchema, PendingSchema, TerminalAskSchema, SessionSchema, ToolSchema, OmpApprovalSchema, AgentWhereSchema, AdoptPathSchema } from './session.js';
 import { ChatActionSchema } from './chat.js';
 import { BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX } from './broadcast.js';
 import { ExternalNameSchema } from './external.js';
@@ -50,7 +50,9 @@ export const SessionEventSchema = z.object({
   name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable', 'PaneMode',
     /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), its answer (`text`: accept,
      *  decline or cancel, never what was typed), a call auto mode refused. */
-    'Elicitation', 'ElicitationResult', 'PermissionDenied']),
+    'Elicitation', 'ElicitationResult', 'PermissionDenied',
+    /** The daemon's own: the agent waits on a window Ledge does not read (`text` what it announced, `terminal`), and no longer does. */
+    'AgentWaits', 'AgentWaitOver']),
   at: z.string().datetime(),
   source: z.enum(['hook', 'pane', 'daemon']),
   tool: z.string().optional(),
@@ -70,6 +72,12 @@ export const SessionEventSchema = z.object({
   /** Decided: an `accept` that switched the session to auto mode (`toAuto` on `session.decide`). */
   toAuto: z.literal(true).optional(),
   noNote: z.literal(true).optional(),
+  /** AgentWaits, PanePrompt: only the terminal answers it (Pending `terminal`). */
+  terminal: TerminalAskSchema.optional(),
+  /** PanePrompt: the alert this same request was shown under while it was not read (Pending `announced`). */
+  announced: z.string().optional(),
+  /** AgentWaitOver: the agent is at its prompt. */
+  atRest: z.literal(true).optional(),
   exitCode: z.number().int().nullable().optional(),
   /** SessionStart: the agent restarted from an empty conversation (Claude Code's `/clear`, `/new`), so what Ledge shows of the old one goes. */
   cleared: z.literal(true).optional(),

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { HELPER_STALE_MS, type Session } from '@ledge/protocol';
+import { HELPER_STALE_MS, hiddenLines, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { Tmux } from '../tmux.js';
 import { adapterFor as defaultAdapterFor, buildPreview, PREVIEW_CAPTURE_LINES } from '../adapters/index.js';
 import { heldCommand, truncatedEditMatches, type HeldCommand } from '../adapters/types.js';
 import { log } from '../log.js';
+import type { AgentWaits } from './agentWaits.js';
 import { gitInfo as defaultGitInfo } from './git.js';
 import { claudePlan } from './transcript.js';
 import { isOmpSeat } from './omp/seats.js';
@@ -31,6 +32,8 @@ export function startPoller(opts: {
   hookEdits?: (id: string) => ReadonlyArray<{ path: string; body: string; tool: string }>;
   /** The commands agy announced and has not finished, used when its dialog hides lines of one. */
   hookCommands?: (id: string) => readonly HeldCommand[];
+  /** Told what each look at an agy session read, to say when it waits on a window that is not read. */
+  waits?: Pick<AgentWaits, 'step' | 'forget' | 'announced'>;
   /** A mode change Ledge is making (issue #64 lot 3): the modes it passes through are not read meanwhile. */
   modeBusy?: (id: string) => boolean;
 }) {
@@ -59,7 +62,9 @@ export function startPoller(opts: {
   const unread = new Map<string, { what: string; seen: number }>();
   /** The version agy's banner gave, per session: it is gone from the screen by the time a window opens. */
   const agyVersions = new Map<string, string>();
-  const forget = (id: string) => { unread.delete(id); agyVersions.delete(id); unreadable.delete(id); hashes.delete(id); matches.delete(id); unresolved.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
+  /** Sessions whose request is seen but not read whole, with nothing to say of it (a subagent's, two heads in one box). */
+  const halfRead = new Set<string>();
+  const forget = (id: string) => { opts.waits?.forget(id); halfRead.delete(id); unread.delete(id); agyVersions.delete(id); unreadable.delete(id); hashes.delete(id); matches.delete(id); unresolved.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
   let lastDeadCheck = 0;
   let running = false;
 
@@ -76,13 +81,21 @@ export function startPoller(opts: {
         // changed this one meanwhile: never clean up or republish the stale snapshot.
         const s = store.get(snapshot.id);
         if (!s) continue;
-        try { await pollOne(s, t, deadCheck); }
+        try { if (await pollOne(s, t, deadCheck)) waiting(s, t); }
         catch (e) { log(`poll failed for ${s.id}: ${(e as Error).message}`); }
       }
     } finally { running = false; }
   }
 
-  async function pollOne(s: Session, t: number, deadCheck: boolean): Promise<void> {
+  /** Tells whether agy waits, from what this look at its pane read. */
+  function waiting(s: Session, t: number): void {
+    if (s.tool !== 'agy' || !opts.waits) return;
+    const since = restSince.get(s.id);
+    opts.waits.step(s.id, { read: matches.has(s.id), rest: since !== undefined && t - since >= REST_MS, ...(halfRead.has(s.id) ? { window: 'sure' as const } : unread.has(s.id) ? { window: 'maybe' as const } : {}) });
+  }
+
+  /** True once the pane was read. */
+  async function pollOne(s: Session, t: number, deadCheck: boolean): Promise<boolean> {
     // Also clean up archived and hook-only sessions. Old journals have no helper finish date: the
     // parent's last recorded activity is a conservative fallback, persisted on this first pass.
     const helpers = s.helpers.flatMap(h => {
@@ -109,39 +122,45 @@ export function startPoller(opts: {
         const since = Math.max(Date.parse(s.exitedAt), s.restoredAt ? Date.parse(s.restoredAt) : -Infinity);
         if (t - since > retireMs) store.archive(s.id, now());
       }
-      return;
+      return false;
     }
     // The repository can change under the agent (checkout, new worktree): first sight, then every dead check.
     // Read in the folder the agent works in now (`workdir`, a worktree it entered), not only where it started (R10).
     const dir = s.workdir || s.cwd;
     if ((deadCheck || gitSeen.get(s.id) !== dir) && dir) { gitSeen.set(s.id, dir); const g = await git(dir); if (g) store.patch(s.id, { ...g, repoId: g.repoId }); }
-    if (!s.tmuxSession) return;
+    if (!s.tmuxSession) return false;
     if (deadCheck && !(await tmux.hasSession(s.tmuxSession))) {
       // A ConPTY pane (Windows) knows the code its agent exited with; a tmux pane does not, and is only gone.
       const code = await tmux.exitCode?.(s.tmuxSession).catch(() => undefined);
       store.apply(s.id, code === undefined ? { name: 'PaneGone', at: now(), source: 'daemon' } : { name: 'SessionEnd', at: now(), source: 'daemon', exitCode: code });
       forget(s.id);
-      return;
+      return false;
     }
     // An OMP seat of OpenRig: its pane only says whether it is still there; its state comes from OMP's journal (omp/seats.ts).
-    if (isOmpSeat(s)) return;
+    if (isOmpSeat(s)) return false;
     // One capture serves both: the preview reads the whole screen and some scrollback, prompt
     // detection reads only its last DETECT_LINES (what a DETECT_LINES capture would have returned).
     const full = await tmux.capture(s.tmuxSession, PREVIEW_CAPTURE_LINES);
     if (full === null) { // capture failed: not a content change
       if (s.tool === 'codex' && !unreadable.has(s.id)) { unreadable.add(s.id); store.apply(s.id, { name: 'PaneUnreadable', at: now(), source: 'daemon' }); }
-      return;
+      return false;
     }
     if (unreadable.delete(s.id)) store.apply(s.id, { name: 'PaneReadable', at: now(), source: 'daemon' });
     const pane = full.split('\n').slice(-DETECT_LINES).join('\n');
     const h = createHash('sha1').update(full).digest('hex');
     const prev = hashes.get(s.id);
-    const promptEvent = (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
+    // Asked after the capture, on which its proof rests.
+    const announced = async () => {
+      const alert = store.get(s.id)?.pending?.terminal?.why === 'unread' ? await opts.waits?.announced(s.id) : undefined;
+      return alert ? { announced: alert } : {};
+    };
+    const promptEvent = async (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
       name: 'PanePrompt' as const, at: now(), source: 'pane' as const, kind: m.kind, text: m.text,
       ...(m.tool ? { tool: m.tool } : {}), options: m.options,
       ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}),
       ...(m.noAlways ? { noAlways: true as const } : {}), ...(m.noNote ? { noNote: true as const } : {}),
       ...(m.autoMode ? { autoMode: true as const } : {}),
+      ...(m.terminal ? { terminal: m.terminal } : {}), ...await announced(),
       ...withBody(s, m)
     });
     if (prev === h) {
@@ -155,14 +174,14 @@ export function startPoller(opts: {
         if (!resolved) matches.delete(s.id);
         else if (!was || was.text !== resolved.text || was.body !== resolved.body) {
           matches.set(s.id, resolved);
-          store.apply(s.id, promptEvent(resolved));
+          store.apply(s.id, await promptEvent(resolved));
         }
       }
       const m = matches.get(s.id);
-      if (m && !store.get(s.id)?.pending) store.apply(s.id, promptEvent(m));
+      if (m && !store.get(s.id)?.pending) store.apply(s.id, await promptEvent(m));
       traceUnread(s, unread.get(s.id)?.what ?? null);
       rested(s.id, t);
-      return;
+      return true;
     }
     hashes.set(s.id, h);
     if (prev !== undefined) store.apply(s.id, { name: 'PaneChanged', at: now(), source: 'pane' });
@@ -171,7 +190,7 @@ export function startPoller(opts: {
     const lines = buildPreview(full, adapter);
     const key = lines.join('\n');
     if (previews.get(s.id) !== key) { previews.set(s.id, key); opts.broadcastPreview?.(s.id, lines); }
-    if (!adapter) return;
+    if (!adapter) return false;
     const title = adapter.paneTitle?.(pane) ?? null;
     if (title && title !== titles.get(s.id)) { titles.set(s.id, title); store.apply(s.id, { name: 'PaneTitle', at: now(), source: 'pane', text: title }); }
     // A Shift+Tab in the terminal fires no hook: the mode line says it at once (issue #64).
@@ -185,14 +204,15 @@ export function startPoller(opts: {
     const m = raw ? resolveTruncated(s, raw) : null;
     // A truncated dialog is kept as read, resolved or not, so an unchanged pane resolves it again as held edits change.
     if (raw?.truncated) unresolved.set(s.id, raw);
-    else unresolved.delete(s.id);
+    else { unresolved.delete(s.id); halfRead.delete(s.id); }
     if (!m) {
       matches.delete(s.id);
       rested(s.id, t);
-      return;
+      return true;
     }
     matches.set(s.id, m);
-    store.apply(s.id, promptEvent(m));
+    store.apply(s.id, await promptEvent(m));
+    return true;
   }
 
   /**
@@ -202,10 +222,17 @@ export function startPoller(opts: {
    * hook it stays a request as drawn, which the daemon does not approve (server.ts, `hiddenLinesAllow`).
    */
   function resolveTruncated(s: Session, m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>): typeof m | null {
+    halfRead.delete(s.id);
     if (!m.truncated) return m;
     if (s.tool === 'agy' && m.kind === 'permission') {
       const { truncated: _cut, ...drawn } = m;
-      return { ...drawn, text: heldCommand(m.text, opts.hookCommands?.(s.id) ?? []) ?? m.text };
+      const whole = heldCommand(m.text, opts.hookCommands?.(s.id) ?? []);
+      if (whole !== undefined) return { ...drawn, text: whole };
+      const hidden = hiddenLines(m);
+      if (hidden > 0) return { ...drawn, noAlways: true, noNote: true, terminal: { why: 'cut', asks: 'permission', hidden } };
+      if (!opts.waits) return drawn;
+      halfRead.add(s.id);
+      return null;
     }
     if (s.tool !== 'agy' || m.kind !== 'diff') return null;
     const candidates = opts.hookEdits?.(s.id) ?? [];

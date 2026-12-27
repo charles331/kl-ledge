@@ -16,7 +16,7 @@ import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
 import { latestTodos, TODO_TOOLS, type PhoneChecklist, type PhoneChecklistSummary } from '@ledge/protocol';
-import { BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/protocol';
+import { ledgeAnswers, BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/protocol';
 import { PHONE_ROW_SUMMARY_MAX, withOlderPhonePrefs } from '@ledge/protocol';
 import { folderSubject, newProjectSubject, normalizePath, FolderPathSchema, PHONE_FOLDER_ENTRIES_MAX, PHONE_RECENT_FOLDERS_MAX, projectNameKey, projectSubject, type BrainChoice, type PhoneFolderError, type PhoneServerMessage as PhoneOut, type Projects, type Routine, ROUTINES_MAX } from '@ledge/protocol';
 import { listFolder, resolveFolder } from '../daemon/folders.js';
@@ -32,7 +32,7 @@ import type { MobileService } from './service.js';
 import { adapterFor } from '../adapters/index.js';
 import { AttachmentError, type AttachmentStore } from '../daemon/attachments.js';
 import { createOutbox } from './outbox.js';
-import { createTerminalHost, type SpawnControl, type TerminalHost } from './terminal.js';
+import { createTerminalHost, type TerminalDeps, type SpawnControl, type TerminalHost } from './terminal.js';
 import { fingerprint, OperationRegistry, type Outcome, type PhoneOperation, type Report } from './operations.js';
 import { capabilities, clip, forPhone, phoneTasks, toPhoneFullRequest, toPhoneItem, toPhoneSession, toPhoneTask, toPhoneThread } from './project.js';
 import { atelierOf, toPhoneProjects, toPhoneSessionOrder } from './project.js';
@@ -212,7 +212,7 @@ export function createPhoneGateway(deps: {
    * The agent's terminal on the phone (spec 2026-11-02 mobile terminal): a read-only control client per open terminal, and typing
    * while the PC's setting allows it (`inputAllowed`) and the phone holds the hand after its passkey.
    */
-  terminal?: { controlArgs(tmuxName: string): string[] | null; inputAllowed(): boolean; typing?: Set<string>; onHolder?(sessionId: string, deviceId: string | null): void; spawn?: SpawnControl };
+  terminal?: { controlArgs(tmuxName: string): string[] | null; agentPane?: TerminalDeps['agentPane']; inputAllowed(): boolean; typing?: Set<string>; onHolder?(sessionId: string, deviceId: string | null): void; spawn?: SpawnControl };
   /**
    * « À toi » on this PC (lot 3): what OpenRig asks the person, and their answers, as the desktop has them (`openrig.asks` /
    * `openrig.answer`). `follow` starts following OpenRig's events, whose changes then come through `forward` (`openrig.asksChanged`).
@@ -360,7 +360,7 @@ export function createPhoneGateway(deps: {
   const push = (deviceId: string, msg: PhoneServerMessage, key?: string, o?: { last?: true }) => { if (!stopped) outbox.push(deviceId, msg, key, o); };
   /** The terminals the phones opened; none without the daemon's terminal. A session no longer live ended, one still live lost its tmux. */
   const terminals: TerminalHost | null = deps.terminal ? createTerminalHost({
-    controlArgs: n => deps.terminal!.controlArgs(n), spawn: deps.terminal.spawn, typing: deps.terminal.typing, onHolder: deps.terminal.onHolder,
+    controlArgs: n => deps.terminal!.controlArgs(n), agentPane: deps.terminal.agentPane, spawn: deps.terminal.spawn, typing: deps.terminal.typing, onHolder: deps.terminal.onHolder,
     send: (deviceId, msg, key) => push(deviceId, msg, key), queued: (deviceId, key) => outbox.queued(deviceId, key),
     exitWhy: id => { const s = live(id); return !s || s.state === 'exited' ? 'ended' : 'gone'; },
     log
@@ -436,7 +436,7 @@ export function createPhoneGateway(deps: {
       case 'session.decide':
         if (!s.pending || pendingKey(s.pending) !== msg.expect.key) return { status: 'rejected', reason: 'stale' };
         // OMP's dialogs are answered with `session.answer`, an MCP server's form or link in the terminal: refused before any challenge is spent.
-        if (backendOf(s) === 'omp-rpc' || s.pending.mcp) return { status: 'rejected', reason: 'not_offered' };
+        if (backendOf(s) === 'omp-rpc' || s.pending.mcp || ledgeAnswers(s.pending) === 'none' || (ledgeAnswers(s.pending) === 'deny' && msg.decision !== 'deny')) return { status: 'rejected', reason: 'not_offered' };
         // An assertion no check will bind means the request is not the one the phone confirmed: refused, its challenge untouched.
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };
         if (needsAssertion(msg, s)) { const refused = assertionOutcome(deviceId, msg, s); if (refused) return refused; }
@@ -447,7 +447,7 @@ export function createPhoneGateway(deps: {
         if (msg.text === '' && !msg.attachments?.length) return { status: 'rejected', reason: 'invalid' };
         // The reply is meant for the request the phone showed (or for none): a newer one would read it as its answer.
         if (msg.expect ? !s.pending || pendingKey(s.pending) !== msg.expect.key : !!s.pending) return { status: 'rejected', reason: 'stale' };
-        if (s.pending?.mcp) return { status: 'rejected', reason: 'not_offered' };
+        if (s.pending?.mcp || s.pending?.terminal) return { status: 'rejected', reason: 'not_offered' };
         const options = s.pending?.kind === 'question' ? s.pending.options : undefined;
         if (options?.length && /^[1-9]$/.test(msg.text) && Number(msg.text) > options.length) return { status: 'rejected', reason: 'invalid' };
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };

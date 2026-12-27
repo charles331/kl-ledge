@@ -1,4 +1,4 @@
-import { BACKGROUND_MAX, cleanTopic, offersAutoMode, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
+import { askedKind, readAtLast, BACKGROUND_MAX, cleanTopic, offersAutoMode, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
 import { codexEditIs, mcpToolAsked, sameQuestion } from '../adapters/types.js';
@@ -137,7 +137,7 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
     return { kind: 'question', text: ev.text ?? '', ...(ev.options?.length ? { options: ev.options } : {}), ...(ev.questions ? { questions: ev.questions } : {}), ...(ev.requestId ? { requestId: ev.requestId } : {}), source: 'rpc', tool: 'omp' };
   }
   if (ev.name === 'PanePrompt') {
-    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body, ...(ev.kind === 'diff' ? { whole: true as const } : {}) } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), ...(ev.autoMode ? { autoMode: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
+    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body, ...(ev.kind === 'diff' ? { whole: true as const } : {}) } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), ...(ev.autoMode ? { autoMode: true as const } : {}), ...(ev.terminal ? { terminal: ev.terminal } : {}), options: ev.options, ...details(ev), source: 'pane' };
   }
   return undefined;
 }
@@ -145,7 +145,8 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
 /** Richer wins: a hook pending is never replaced by a pane pending. */
 function mergePending(current: Pending | undefined, incoming: Pending): Pending {
   // A question answered by a message gives way to anything the agent asks after it: nothing on screen waits for it.
-  if (!current || isAsyncAsk(current)) return incoming;
+  // Nor does one not read whole keep anything: what is read in its place says all there is.
+  if (!current || isAsyncAsk(current) || current.terminal) return incoming;
   if (current.source === 'hook' && incoming.source === 'pane') return current;
   // The hook's request is the one the dialog read just before shows: what that dialog offers (auto mode) stays offered.
   if (incoming.source === 'hook' && current.source === 'pane') return offersAutoMode(current) && incoming.kind === 'permission' ? { ...incoming, autoMode: true } : incoming;
@@ -161,6 +162,16 @@ function mergePending(current: Pending | undefined, incoming: Pending): Pending 
   // What is known of the text goes with the text kept.
   const whole = incoming.text ? incoming.whole : current.whole;
   return { ...rest, kind, text: incoming.text || current.text, ...(whole ? { whole } : {}), tool: incoming.tool ?? current.tool, options, ...(optionDetails ? { optionDetails } : {}) };
+}
+
+/** The alert a request was first shown under stays with it, and only with it: read under the alert agy's signal still vouches for, the
+ *  same text again, or a cut command now whole. */
+function sameWait(was: Pending | undefined, now: Pending, announced: string | undefined): Pending {
+  const { announced: _old, ...rest } = now;
+  if (!was || was.helperId !== now.helperId) return rest;
+  const alert = was.terminal?.why === 'unread' ? (was.terminal.alert === announced && askedKind(was) === askedKind(now) ? announced : undefined)
+    : (was.kind === now.kind && was.text === now.text) || readAtLast(was, now) ? was.announced : undefined;
+  return alert ? { ...rest, announced: alert } : rest;
 }
 
 /** The tool whose PostToolUse means a hook pending was answered (in the terminal or from Ledge). */
@@ -290,6 +301,7 @@ function withAutoOffer(s: Session, shown: Pending): Session {
 
 function samePending(a: Pending, b: Pending): boolean {
   return a.kind === b.kind && a.text === b.text && a.body === b.body && a.tool === b.tool && a.source === b.source
+    && JSON.stringify(a.terminal) === JSON.stringify(b.terminal)
     && JSON.stringify(a.options) === JSON.stringify(b.options) && JSON.stringify(a.optionDetails) === JSON.stringify(b.optionDetails);
 }
 
@@ -450,8 +462,15 @@ function datedHelper(next: Session, ev: SessionEvent): Session {
   return { ...next, helpers };
 }
 
+/** An unread request ends by its own event, by what the user did from Ledge (closing the session), by the request read in its place, or with the session: another tool's hook, or a prompt seen
+ *  under the window, does not say it was answered. */
+function stillUnread(s: Session, next: Session, ev: SessionEvent): Session {
+  if (s.pending?.terminal?.why !== 'unread' || ev.name === 'AgentWaitOver' || ev.name === 'Decided' || next.pending || next.state === 'exited') return next;
+  return { ...next, state: s.state, pending: s.pending };
+}
+
 export function reduce(s: Session, ev: SessionEvent): Session {
-  const next = datedHelper(withBackground(withCalls(s, reduceEvent(s, ev), ev), ev), ev);
+  const next = datedHelper(withBackground(withCalls(s, stillUnread(s, reduceEvent(s, ev), ev), ev), ev), ev);
   if (next === s) return s;
   let changed = false;
   const helpers = next.helpers.map(h => {
@@ -577,6 +596,14 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       if (s.pending && !ev.interrupt && !clearedByToolRun(s.pending, ev.tool)) return { ...s, lastHookAt: at, lastActivityAt: at };
       return { ...s, state: rest, pending: undefined, lastHookAt: at, lastActivityAt: at };
     }
+    case 'AgentWaits': {
+      if (!ev.terminal) return s;
+      const pending: Pending = { kind: 'question', text: ev.text ?? '', source: 'pane', noAlways: true, noNote: true, terminal: ev.terminal };
+      if (s.pending && samePending(s.pending, pending)) return s;
+      return { ...s, state: ev.terminal.asks === 'question' ? 'waiting_input' : 'waiting_permission', pending, lastActivityAt: at };
+    }
+    case 'AgentWaitOver':
+      return s.pending?.source === 'pane' && !s.pending.helperId ? { ...s, state: ev.atRest ? 'idle' : 'working', pending: undefined, lastActivityAt: at } : s;
     case 'PanePrompt': {
       // An MCP server's dialog is the hook's: whatever the pane is read as meanwhile does not replace it.
       if (s.pending?.mcp) return s;
@@ -606,7 +633,7 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // the dialog is that request again before any key: an offer read off another one is refused then, never typed.
       if (s.pending?.source === 'hook' && !moved && !bare) return withAutoOffer(s, incoming);
       if (!moved && hooksReportPrompts(s) && lastHookAt && Date.parse(at) - Date.parse(lastHookAt) < HOOK_PRIORITY_MS) return s;
-      let pending = moved ? { ...incoming, ...(s.pending!.helperId ? { helperId: s.pending!.helperId } : {}) } : bare ? incoming : mergePending(s.pending, incoming);
+      let pending = moved ? { ...incoming, ...(s.pending!.helperId ? { helperId: s.pending!.helperId } : {}) } : bare ? incoming : sameWait(s.pending, mergePending(s.pending, incoming), ev.announced);
       // Codex asks "Implement this plan?" under the plan it just proposed: its last reply is what to review.
       if (pending.kind === 'plan' && !pending.body && s.tool === 'codex' && s.lastReply) pending = { ...pending, body: s.lastReply.text };
       if (s.pending && samePending(s.pending, pending)) return s;

@@ -166,3 +166,16 @@ describe('activity priority', () => {
     expect(outranks(toolA, null)).toBe(true);
   });
 });
+
+it('announces an unread request once, by what the agent asks, and not again when it is read', () => {
+  const feed = createActivityFeed(); feed.push(snapshot(session()));
+  const unread = (alert: string) => session({ tool: 'agy', state: 'waiting_permission', pending: { kind: 'question', text: 'Approve X', source: 'pane', terminal: { why: 'unread', asks: 'permission', alert } } });
+  const cut = session({ tool: 'agy', state: 'waiting_permission', pending: { kind: 'permission', text: 'date\n⋯ (2 lines hidden)', source: 'pane', announced: 'a2', terminal: { why: 'cut', asks: 'permission', hidden: 2 } } });
+  expect(feed.push(updated(unread('a1')))).toMatchObject({ reason: 'permission', text: 'Approve X' });
+  expect(feed.push(updated(unread('a1')))).toBeNull();
+  expect(feed.push(updated(unread('a2')))).toMatchObject({ reason: 'permission' });
+  expect(feed.push(updated(cut))).toBeNull();
+  expect(feed.push(updated(session({ ...cut, pending: { kind: 'permission', text: 'date\necho 1\necho 2', source: 'pane', announced: 'a2' } })))).toBeNull();
+  feed.push(updated(unread('a3')));
+  expect(feed.push(updated(session({ ...cut, pending: { kind: 'permission', text: 'ls', source: 'pane' } })))).toMatchObject({ reason: 'permission', text: 'ls' });
+});

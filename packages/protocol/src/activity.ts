@@ -1,5 +1,5 @@
 import type { ServerMessage } from './messages.js';
-import type { Pending, Session } from './session.js';
+import { askedKind, readAtLast, type Pending, type Session } from './session.js';
 
 /**
  * The closed notch's activity line: one line for every agent, made from what the daemon already broadcasts to every local
@@ -132,8 +132,9 @@ function fromTransition(prev: Session, next: Session): NotchActivity | null {
   const base = { kind: 'notification' as const, session: next.id, at };
   const p = next.pending;
   if (p && (next.state === 'waiting_permission' || next.state === 'waiting_input')) {
-    const same = prev.pending && prev.state === next.state && prev.pending.kind === p.kind && prev.pending.text === p.text;
-    return same ? null : { ...base, reason: p.kind, ...(p.text ? { text: p.text } : {}) };
+    // A request read, or read whole, after it was announced is the same one.
+    const same = prev.pending && (prev.state === next.state && prev.pending.kind === p.kind && prev.pending.text === p.text && prev.pending.terminal?.alert === p.terminal?.alert || readAtLast(prev.pending, p));
+    return same ? null : { ...base, reason: askedKind(p), ...(p.text ? { text: p.text } : {}) };
   }
   if (next.state === 'error' && prev.state !== 'error') return { ...base, reason: 'error', ...(next.lastError ? { text: next.lastError } : {}) };
   if (prev.state === 'working' && (next.state === 'idle' || next.state === 'waiting_input')) return { ...base, reason: 'finished' };

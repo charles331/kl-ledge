@@ -1,6 +1,7 @@
 // An agent's terminal on the phone (spec 2026-11-02 mobile terminal): a tmux control client per open terminal, never a
 // pseudo-terminal. It reads the pane's output, batches it within the relay's limits, and types what a phone that holds
 // the hand sends. Logs carry counts and reasons, never a byte of the terminal.
+import type { AgentPane } from '../tmux.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
@@ -190,6 +191,13 @@ export const spawnControl: SpawnControl = argv => {
   };
 };
 
+/** The size of one pane of a window that may have several, whose layout only gives the window's. */
+export async function paneSize(client: ControlClient, pane: string, then: (cols: number, rows: number) => void): Promise<void> {
+  const r = await client.command(`display-message -p -t '${pane}' '#{pane_id} #{pane_width} #{pane_height}'`);
+  const m = /^(%\d+) (\d+) (\d+)$/.exec(r.ok ? r.lines[0] ?? '' : '');
+  if (m?.[1] === pane) then(Number(m[2]), Number(m[3]));
+}
+
 /** Hex bytes for `send-keys -H`, in commands of at most `KEYS_PER_COMMAND` bytes. */
 export function keyCommands(target: string, data: string): string[] {
   const bytes = Buffer.from(data, 'utf8');
@@ -246,6 +254,9 @@ export interface TerminalHost {
 export interface TerminalDeps {
   /** The argv of `tmux … -C attach-session` on the session, read-only and never sizing its window. */
   controlArgs(tmuxName: string): string[] | null;
+  /** The pane to show when it is not the active one: an agy's own while it waits, for the user may have others open beside it. Asked
+   *  once, when the terminal opens: a view never changes pane under what the user types. */
+  agentPane?(tmuxName: string): Promise<AgentPane | null> | null;
   spawn?: SpawnControl;
   send(deviceId: string, msg: PhoneServerMessage, key: string): void;
   /** Whether the outbox still holds the device's message with this key. */
@@ -267,6 +278,8 @@ interface Term {
    *  follows is after the screen: kept, sent once `term.opened` is; `live`: kept and sent. */
   state: 'capturing' | 'pending' | 'live' | 'closed';
   pane: string | null; cols: number; rows: number;
+  /** Its agent's pane, null for the active one; settled when it opens. */
+  agent?: string | null;
   decoder: StringDecoder; buffer: string; since: number | null;
   /** Output after the capture, before `display-message` says which pane the screen is (a first open, or a pane switched since the
    *  last screen), with the pane it came from: only the watched pane's bytes are kept once it is known. */
@@ -324,7 +337,17 @@ export function createTerminalHost(deps: TerminalDeps): TerminalHost {
     t.since = null;
     t.early = [];
     t.decoder = new StringDecoder('utf8');
-    const target = `'=${t.tmuxName}:'`;
+    if (t.agent === undefined) {
+      const agent = deps.agentPane?.(t.tmuxName) ?? null;
+      t.agent = null;
+      if (agent) {
+        const at = await agent;
+        if ((t.state as Term['state']) === 'closed') return;
+        if (!at) return end(t, 'gone');
+        t.agent = at.pane;
+      }
+    }
+    const target = t.agent ? `'=${t.tmuxName}:.${t.agent}'` : `'=${t.tmuxName}:'`;
     // Written together, the capture first, so tmux runs both before reading the pane again: the cursor is the captured screen's. The
     // capture's reply is the boundary (#296): from it, output is after the screen and kept, not dropped.
     const [cap, info] = await Promise.all([
@@ -362,11 +385,15 @@ export function createTerminalHost(deps: TerminalDeps): TerminalHost {
         t.since ??= now();
         return;
       }
-      case 'layout':
-        if (t.state === 'closed' || (e.cols === t.cols && e.rows === t.rows)) return;
-        t.cols = e.cols; t.rows = e.rows;
-        if (t.state === 'live') send(t, { type: 'term.size', tid: t.tid, cols: e.cols, rows: e.rows }, `term.size:${t.tid}`);
+      case 'layout': {
+        const sized = (cols: number, rows: number) => {
+          if (t.state === 'closed' || (cols === t.cols && rows === t.rows)) return;
+          t.cols = cols; t.rows = rows;
+          if (t.state === 'live') send(t, { type: 'term.size', tid: t.tid, cols, rows }, `term.size:${t.tid}`);
+        };
+        if (t.agent && t.pane) void paneSize(t.client, t.pane, sized); else sized(e.cols, e.rows);
         return;
+      }
       // The phone sets no `pause-after` (#297 is Desktop's): tmux never pauses its panes.
       case 'pause': case 'continue': return;
       case 'exit': return end(t, deps.exitWhy?.(t.sessionId) ?? 'gone');
