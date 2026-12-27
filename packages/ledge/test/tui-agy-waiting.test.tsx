@@ -45,6 +45,8 @@ describe('tui: a request of agy’s that Ledge did not read whole', () => {
       expect(f).toMatch(/Ouvrir le terminal +a/);
       expect(f).toMatch(/Masquer +x/);
       expect(f).not.toMatch(/Autoriser|Refuser/);
+      // The owner kept these seven (2026-12-27): the terminal first, then what helps to understand the request; the help ends every bar.
+      expect(f.split('\n').at(-1)!.replace(/ +/g, ' ').trim()).toBe('esc retour t terminal a attacher (tmux) j k défiler espace déplier d diffs i interrompre ? aide');
       for (const k of ['y', '1', 'n']) await tui.press(k);
       await tui.press('r');
       await until(() => tui.frame().includes('Répondez à Nova dans son terminal : a pour l’ouvrir.'));
