@@ -4,6 +4,7 @@ import type { JSX, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { copy } from '../../../apps/mobile/src/copy';
 import { Badge } from '../../../apps/mobile/src/ui/Badge';
+import { TabBar } from '../../../apps/mobile/src/shell/Shell';
 import { buttonClass } from '../../../apps/mobile/src/ui/Button';
 import { BackHeader } from '../../../apps/mobile/src/ui/Header';
 import { MobileBot } from '../../../apps/mobile/src/ui/MobileBot';
@@ -14,7 +15,7 @@ import { Dot, RuntimeTag } from '../../../apps/mobile/src/ui/kit/marks';
 import { kitButtonClass, RequestCode } from '../../../apps/mobile/src/ui/kit/Controls';
 import './phone.css';
 import { CUT, HIDDEN, MCP_SAYS, W as WORDS, question } from './words';
-const mk = (window as any).__mk as { lang: 'fr' | 'en'; view: 'phone' | 'tui'; more: boolean };
+const mk = (window as any).__mk as { lang: 'fr' | 'en'; view: 'phone' | 'tui' | 'petit'; more: boolean };
 const lang = mk.lang, fr = lang === 'fr', A = WORDS[lang], w = A.phone, L = copy.terminal.live2;
 
 function Phone({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -36,9 +37,9 @@ function Request({ who, kind, access, unsaid = false }: { who: keyof typeof WHO;
       <div className="mt-4 flex items-start gap-3 rounded-card border border-line bg-surface p-3.5"><MobileBot tool="agy" seed={who} state={q ? 'waiting_input' : 'waiting_permission'} />
         <div className="min-w-0 flex-1"><strong className="block text-body">{s.task}</strong><p className="mt-0.5 text-meta text-muted">{s.name} · {copy.tools.agy}</p><p className="mt-0.5 text-meta text-muted">boutique · <code className="font-mono text-[.9em]">{s.branch}</code></p></div></div>
       <div className="mt-[22px] mb-3"><Badge kind={k} /><h1 className="mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px]">{q ? (unsaid ? w.questionTitle(s.name) : question(lang)) : kind === 'cut' ? copy.detail.commandTitle : w.permissionTitle(s.name)}</h1></div>
+      <p className="text-body">{q ? (unsaid ? w.unsaid : w.question) : kind === 'cut' ? w.cut(HIDDEN) : w.permission}</p>
       {kind === 'unread' && !unsaid && <Code says>{MCP_SAYS}</Code>}
       {kind === 'cut' && <Code>{CUT.join('\n')}{'\n'}<Gap /></Code>}
-      <p className="text-body">{q ? (unsaid ? w.unsaid : w.question) : kind === 'cut' ? w.cut(HIDDEN) : w.permission}</p>
     </main>
     <footer className="flex flex-none flex-col gap-2.5 border-t border-line bg-bg pt-3 pb-4">
       {access !== 'none' && <a href="#" className={buttonClass({ variant: 'primary', block: true })}><Icon name="terminal" />{A.openTerminal}</a>}
@@ -108,6 +109,34 @@ const phonesMore = <>
   <Phone id="fil-sans-texte" title={TP[0]!}><Cards><ThreadCard who="nova" kind="unread" unsaid /><ThreadCard who="iris" kind="question" unsaid /><ThreadCard who="hugo" kind="cut" n={1} /></Cards></Phone>
   <Phone id="question-sans-texte" title={TP[1]!}><Request who="iris" kind="question" access="type" unsaid /></Phone></>;
 
+/* ── A small phone, 390 × 664, the tab bar included: the actions pinned ── */
+/** The warning comes before the command or agy's text, so that the session, the warning and the actions stay in view however long that is. */
+function Small({ id, title, who, kind, code, says = MCP_SAYS, access = 'type' }: { id: string; title: string; who: keyof typeof WHO; kind: Kind; code?: string[]; says?: string; access?: 'type' | 'read' }) {
+  const s = WHO[who], q = kind === 'question', k = q ? 'question' : 'permission';
+  const why = <p data-why className="text-body">{q ? w.question : kind === 'cut' ? w.cut(HIDDEN) : w.permission}</p>;
+  const what = kind === 'cut' ? <Code>{(code ?? CUT).join('\n')}{'\n'}<Gap /></Code> : q ? null : <Code says>{says}</Code>;
+  return <figure className="mk-fig" id={`petit-${id}`}><figcaption>{title}</figcaption><div className="mk-phone"><div className="mk-screen mk-small"><div className="app flex flex-col">
+    <BackHeader title={copy.detail.heading[k]} fallback={{ name: 'sessions' }} label={copy.detail.back} link={{ fresh: true, pc: 'PC' } as any} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <main className="min-h-0 flex-1 overflow-y-auto pb-[22px]">
+        <div data-who className="mt-4 flex items-start gap-3 rounded-card border border-line bg-surface p-3.5"><MobileBot tool="agy" seed={who} state={q ? 'waiting_input' : 'waiting_permission'} />
+          <div className="min-w-0 flex-1"><strong className="block text-body">{s.task}</strong><p className="mt-0.5 text-meta text-muted">{s.name} · {copy.tools.agy}</p><p className="mt-0.5 text-meta text-muted">boutique · <code className="font-mono text-[.9em]">{s.branch}</code></p></div></div>
+        <div className="mt-[22px] mb-3"><Badge kind={k} /><h1 className="mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px]">{q ? question(lang) : kind === 'cut' ? copy.detail.commandTitle : w.permissionTitle(s.name)}</h1></div>
+        {why}{what}
+      </main>
+      <footer className="flex flex-none flex-col gap-2.5 border-t border-line bg-bg pt-3 pb-4">
+        <a href="#" data-open className={buttonClass({ variant: 'primary', block: true })}><Icon name="terminal" />{A.openTerminal}</a>
+        {kind === 'cut' ? <button type="button" className={buttonClass({ block: true })}>{A.deny}</button> : <button type="button" className={buttonClass({ variant: 'ghost', block: true })}>{A.desktop.hide}</button>}
+        <p className="text-center text-small text-muted">{access === 'type' ? w.canType : w.canRead}</p>
+      </footer>
+    </div>
+    <TabBar route={{ name: 'request' } as any} active="sessions" badges={{ sessions: { text: '3', tone: 'red' } }} />
+  </div></div></div></figure>;
+}
+const LONG = ['date +%Y', ...Array.from({ length: 11 }, (_, i) => `echo ligne ${i + 1}`)];
+const TS = fr ? ['Commande incomplète', 'La même, commande plus longue', 'Accord non lu', 'Le même, texte d’agy plus long', 'Question, terminal en lecture seule'] : ['Incomplete command', 'The same, a longer command', 'Unread approval', 'The same, a longer text from agy', 'Question, read-only terminal'];
+const smalls = <><Small id="commande" title={TS[0]!} who="hugo" kind="cut" /><Small id="longue" title={TS[1]!} who="hugo" kind="cut" code={LONG} /><Small id="accord" title={TS[2]!} who="nova" kind="unread" /><Small id="accord-long" title={TS[3]!} who="nova" kind="unread" says={`${MCP_SAYS}_for_the_whole_site_and_all_pages`} /><Small id="question" title={TS[4]!} who="iris" kind="question" access="read" /></>;
+
 /* ── ledge tui ── */
 type Seg = [string, string?]; /** What the seven keys and « ? aide » take in French; in a narrower terminal `fitKeys` drops the last keys and keeps « ? aide », as today. */
 const COLS = 120; const len = (s: Seg[]) => s.reduce((n, [t]) => n + [...t].length, 0);
@@ -129,4 +158,4 @@ const tuisMore = <>
   <Tui id="accord-sans-texte" title={TM[0]!} name="Nova" lines={[[[u.waits('Nova')]]]} note={u.permission} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} />
   <Tui id="question-sans-texte" title={TM[1]!} q name="Iris" lines={[[[u.asks('Iris')]]]} note={u.unsaid} buttons={[...btn(A.openTerminal, 'a', true), ...btn(u.hide, 'x')]} />
   <Tui id="une-ligne" title={TM[2]!} name="Hugo" lines={[[[`Hugo ${head.wants} `], ['(Bash)', 'dim'], [fr ? ' :' : ':']], ...CUT.map(c => [['  ' + c, 'bold']] as Seg[]), [['  ' + A.hidden(1), 'yellow']]]} note={u.cut(1)} buttons={[...btn(A.openTerminal, 'a', true), ...btn(A.deny, 'n')]} /></>;
-createRoot(document.getElementById('root')!).render(<div className="mk-main">{mk.view === 'tui' ? (mk.more ? tuisMore : tuis) : mk.more ? phonesMore : phones}</div>);
+createRoot(document.getElementById('root')!).render(<div className="mk-main">{mk.view === 'petit' ? smalls : mk.view === 'tui' ? (mk.more ? tuisMore : tuis) : mk.more ? phonesMore : phones}</div>);

@@ -9,6 +9,7 @@ body { background: transparent; color: var(--color-fg); }
 .mk-fig figcaption { margin-bottom: 10px; max-width: 390px; font-size: 14px; line-height: 20px; }
 .mk-phone { width: fit-content; padding: 10px; border-radius: 48px; background: #0b0b0c; box-shadow: 0 0 0 1.5px #3a3a3f; }
 .mk-screen { position: relative; width: 375px; height: 780px; overflow: hidden; border-radius: 38px; background: var(--color-bg); transform: translateZ(0); display: flex; flex-direction: column; }
+.mk-small { width: 390px; height: 664px; border-radius: 24px; } .mk-phone:has(.mk-small) { border-radius: 34px; } .mk-small .tabbar { margin-inline: -18px !important; width: calc(100% + 36px) !important; min-width: calc(100% + 36px); max-width: none !important; align-self: flex-start; pointer-events: none; }
 .mk-status { flex: none; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; font-size: 13px; font-weight: 600; }
 .mk-screen .app { height: auto !important; flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; max-width: none; }
 .mk-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--color-attention); border-radius: 5px; color: var(--color-attention); line-height: 20px; }

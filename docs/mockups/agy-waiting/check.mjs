@@ -16,4 +16,13 @@ await Promise.all([
   terminal('nova', '1'), terminal('iris', '2'), terminal('hugo', '1'), button('nova', 'Masquer cette alerte'), button('iris', 'Masquer cette alerte'), button('hugo', 'Refuser'),
   ...['nova', 'iris', 'hugo'].map(async s => { const [p, d] = await open(s); expect(`${s}: no « Autoriser »`, await d.getByRole('button', { name: /^Autoriser/ }).count() === 0); await p.waitForTimeout(500); await d.locator('.pending-card').click({ position: { x: 5, y: 5 } }); await p.keyboard.press('y'); await p.waitForTimeout(700); expect(`${s}: Y sends nothing`, await d.locator('.pending-card').count() === 1); })
 ]).catch(e => { console.log('FAIL', e.message.split('\n')[0]); process.exitCode = 1; });
+// A small phone: the session, the whole warning and « Ouvrir le terminal » in view without scrolling.
+for (const lang of ['fr', 'en']) {
+  const p = await browser.newPage({ viewport: { width: 1800, height: 1600 } }); await p.goto(`${url}?only=petit&lang=${lang}`); const f = p.frameLocator('iframe'); await f.locator('#petit-question').waitFor(); await p.waitForTimeout(1500);
+  for (const [id, r] of await f.locator('.mk-fig').evaluateAll(figs => figs.map(g => { const top = g.querySelector('.app > header').getBoundingClientRect().bottom, bar = g.querySelector('.tabbar').getBoundingClientRect().top, foot = g.querySelector('footer').getBoundingClientRect().top;
+    const say = (s, end) => { const b = g.querySelector(s).getBoundingClientRect(); return Math.round(end - b.bottom) * (b.top >= top ? 1 : -1); }; return [g.id, { who: say('[data-who]', bar), why: say('[data-why]', Math.min(foot, bar)), open: say('[data-open]', bar) }]; }))) {
+    const ok = r.who >= 0 && r.why >= 0 && r.open >= 0, line = `${lang} ${id}: name, warning and button in view (${r.who}, ${r.why}, ${r.open} px to spare)`;
+    expect(line, ok);
+  }
+}
 await browser.close();

@@ -32,6 +32,7 @@ shot('desktop-repondu-dark-fr', 'only=desktop', async (p, f) => {
   const d = p.frameLocator('iframe'); await d.getByRole('button', { name: 'Ouvrir le terminal' }).click(); await p.waitForTimeout(1500);
   await d.locator('.xterm').first().click(); await p.keyboard.press('1'); await p.waitForTimeout(800); await p.keyboard.press('Control+Backquote'); await p.waitForTimeout(1000); await sec('desktop')(p, f);
 });
+for (const [q, n] of [['theme=dark&lang=fr', 'dark-fr'], ['theme=light&lang=fr', 'light-fr'], ['theme=dark&lang=en', 'dark-en']]) shot(`petit-${n}`, `${q}&only=petit`, sec('petit'), { width: 1800, height: 1700 });
 // The page itself read on a phone (a check that nothing overflows).
 for (const s of ['desktop', 'ile', 'regles', 'choix']) shot(`lu-au-telephone-${s}-dark-fr`, `only=${s}`, sec(s), { width: 390, height: 844, scale: 2 });
 // Four pages at a time: quicker, and light on the machine.
