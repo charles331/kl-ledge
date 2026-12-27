@@ -60,7 +60,9 @@ export function resolvedFor(before: Session | undefined, after: Session, all: re
   if (!before?.pending || after.pending) return null;
   const badge = Math.min(999, all.filter(s => s.pending).length);
   const body = !by ? '' : by.kind === 'pc' ? 'sur le PC' : cut(`sur ${by.name}`, BODY_MAX);
-  return { v: 1, kind: 'resolved', title: cut(`${after.name} · traitée`, TITLE_MAX), name: cut(after.name, NAME_MAX), body, url: `/#/thread/${encodeURIComponent(after.id)}`, badge, tag: safeTag(after.id) };
+  // The agent does not say whether an unread request was answered.
+  const unread = before.pending.terminal?.why === 'unread' ? before.pending.terminal.asks : undefined;
+  return { v: 1, kind: 'resolved', ...(unread ? { terminal: unread } : {}), title: cut(`${after.name} · ${unread ? 'n’attend plus' : 'traitée'}`, TITLE_MAX), name: cut(after.name, NAME_MAX), body, url: `/#/thread/${encodeURIComponent(after.id)}`, badge, tag: safeTag(after.id) };
 }
 
 /** A decision a session just put to the user (`ledge task give ledge …`): it opens that session's thread, whose foot answers it

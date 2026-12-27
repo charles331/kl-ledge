@@ -57,6 +57,18 @@ describe('pushFor', () => {
     const next = unread('Approve X', 'permission', 'a2');
     expect(pushFor(a, next, [next])).not.toBeNull();
   });
+  it('an unread request that ends says it no longer waits; a cut command and any other say they were handled', () => {
+    const unread = mk({ pending: { kind: 'question', text: 'Approve X', source: 'pane', terminal: { why: 'unread', asks: 'permission', alert: 'a1' } } });
+    const p = resolvedFor(unread, mk(), [])!;
+    expect(p).toMatchObject({ kind: 'resolved', name: 'Otto', title: 'Otto · n’attend plus', body: '', terminal: 'permission' });
+    expect(PushPayloadSchema.parse(p)).toEqual(p);
+    const cut = mk({ pending: { ...req('date\n⋯ (2 lines hidden)'), terminal: { why: 'cut', asks: 'permission', hidden: 2 } } });
+    for (const s of [cut, mk({ pending: req('ls') })]) {
+      const r = resolvedFor(s, mk(), [])!;
+      expect(r.title).toBe('Otto · traitée');
+      expect(r.terminal).toBeUndefined();
+    }
+  });
   it('announces a question', () => {
     const a = mk({ pending: req('Which db?', 'question') });
     expect(pushFor(mk(), a, [a])).toMatchObject({ kind: 'question', title: 'Ledge', body: 'Otto · Which db?' });

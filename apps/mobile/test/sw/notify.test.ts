@@ -28,3 +28,15 @@ describe('the notifications\' words (Q29)', () => {
     expect([notifyLang('en'), notifyLang('fr'), notifyLang('de'), notifyLang(undefined), notifyLang(null)]).toEqual(['en', 'fr', 'fr', 'fr', 'fr']);
   });
 });
+
+describe('a request only the terminal answers, once it ended', () => {
+  const ended = { kind: 'resolved', name: 'Nova', title: 'Nova · n’attend plus', body: '', terminal: 'permission' } as const;
+  it('no longer waits: neither handled, nor still asking', () => {
+    expect(notifyText(ended, 'fr')).toEqual({ title: 'Nova · n’attend plus', body: '' });
+    expect(notifyText({ ...ended, terminal: 'question' }, 'en')).toEqual({ title: 'Nova · no longer waiting', body: '' });
+  });
+  it('any other keeps its words, which are what a phone that does not know `terminal` shows', () => {
+    const { terminal: _t, ...older } = ended;
+    expect(notifyText(older, 'fr')).toEqual({ title: 'Nova · traitée', body: '' });
+  });
+});

@@ -7,7 +7,7 @@ export type NotifyLang = 'fr' | 'en';
 
 type Titles = Record<PushPayload['kind'], (name: string) => string>;
 
-export const NOTIFY: Record<NotifyLang, { title: Titles; terminal: Record<'permission' | 'question', string>; fallbackTitle: string; fallbackBody: string }> = {
+export const NOTIFY: Record<NotifyLang, { title: Titles; terminal: Record<'permission' | 'question', string>; ended: (name: string) => string; fallbackTitle: string; fallbackBody: string }> = {
   fr: {
     title: {
       request: () => 'Ledge',
@@ -18,6 +18,7 @@ export const NOTIFY: Record<NotifyLang, { title: Titles; terminal: Record<'permi
       point: () => 'Ledge'
     },
     terminal: { permission: 'attend ton accord dans le terminal', question: 'te pose une question dans le terminal' },
+    ended: (name) => `${name} · n’attend plus`,
     fallbackTitle: 'Ledge',
     fallbackBody: 'Une demande attend'
   },
@@ -31,6 +32,7 @@ export const NOTIFY: Record<NotifyLang, { title: Titles; terminal: Record<'permi
       point: () => 'Ledge'
     },
     terminal: { permission: 'needs your approval in the terminal', question: 'asks you a question in the terminal' },
+    ended: (name) => `${name} · no longer waiting`,
     fallbackTitle: 'Ledge',
     fallbackBody: 'A request is waiting'
   }
@@ -47,6 +49,8 @@ export const notifyLang = (v: unknown): NotifyLang => (v === 'en' ? 'en' : 'fr')
 export function notifyText(p: Pick<PushPayload, 'kind' | 'name' | 'title' | 'body' | 'terminal'>, lang: NotifyLang): { title: string; body: string } {
   const t = NOTIFY[lang];
   if (p.kind === 'point') return { title: t.title.point(''), body: p.body };
+  // One the PC never read whole, now over: nothing says it was handled.
+  if (p.kind === 'resolved' && p.name && p.terminal) return { title: t.ended(p.name), body: p.body };
   const title = p.name ? t.title[p.kind](p.name) : p.title;
   // Only the terminal answers it (docs/mockups/ledge-agy-waiting.html): said in the phone's words, never the agent's own.
   if (p.name && (p.terminal === 'permission' || p.terminal === 'question')) return { title, body: `${p.name} · ${t.terminal[p.terminal]}` };
