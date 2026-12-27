@@ -33,7 +33,7 @@ export function startPoller(opts: {
   /** The commands agy announced and has not finished, used when its dialog hides lines of one. */
   hookCommands?: (id: string) => readonly HeldCommand[];
   /** Told what each look at an agy session read, to say when it waits on a window that is not read. */
-  waits?: Pick<AgentWaits, 'step' | 'forget'>;
+  waits?: Pick<AgentWaits, 'step' | 'forget' | 'announced'>;
   /** A mode change Ledge is making (issue #64 lot 3): the modes it passes through are not read meanwhile. */
   modeBusy?: (id: string) => boolean;
 }) {
@@ -149,13 +149,14 @@ export function startPoller(opts: {
     const pane = full.split('\n').slice(-DETECT_LINES).join('\n');
     const h = createHash('sha1').update(full).digest('hex');
     const prev = hashes.get(s.id);
+    const announced = () => { const alert = opts.waits?.announced(s.id); return alert ? { announced: alert } : {}; };
     const promptEvent = (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
       name: 'PanePrompt' as const, at: now(), source: 'pane' as const, kind: m.kind, text: m.text,
       ...(m.tool ? { tool: m.tool } : {}), options: m.options,
       ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}),
       ...(m.noAlways ? { noAlways: true as const } : {}), ...(m.noNote ? { noNote: true as const } : {}),
       ...(m.autoMode ? { autoMode: true as const } : {}),
-      ...(m.terminal ? { terminal: m.terminal } : {}),
+      ...(m.terminal ? { terminal: m.terminal } : {}), ...announced(),
       ...withBody(s, m)
     });
     if (prev === h) {

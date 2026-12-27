@@ -11,6 +11,8 @@ import { signalScanner, type AgySignal } from './agySignal.js';
 export const UNREAD_MS = 2000;
 /** The pause before a lost control client is opened again. */
 const REOPEN_MS = 5000;
+/** The signals kept until agy's pane is known. */
+const EARLY_MAX = 50;
 /** agy says this of a report it wrote, with its turn over and its prompt back (antigravity-cli#1765). */
 const PLAN_READY = 'Approve plan';
 
@@ -27,6 +29,8 @@ interface Watched {
   /** The one only the screen shows. */ seen?: Wait;
   /** When agy went on from a request the screen showed: its card closes once the screen moved on too. */ ended?: number;
   /** When this daemon first looked at it. */ from: number;
+  /** The pane agy runs in: the user may open others in its session. */ pane?: string;
+  /** When its control client was lost: agy may have gone on since, unheard. */ lost?: number;
   /** Its window was already there then: a request the last daemon may not have seen come. */ early?: true;
   client?: ControlClient; retryAt: number; view?: PaneView;
 }
@@ -37,6 +41,8 @@ export interface AgentWaits {
   /** « Masquer cette alerte »: false when it is not the alert shown. */
   hide(id: string, alert: string): boolean;
   signal(id: string, s: AgySignal): void;
+  /** The alert shown, while agy's signal says that request still waits: what is read then is the same one. */
+  announced(id: string): string | undefined;
   forget(id: string): void;
   stop(): void;
 }
@@ -63,37 +69,54 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     const argv = deps.controlArgs?.(s.tmuxSession) ?? null;
     if (!argv) return;
     const scans = new Map<string, ReturnType<typeof signalScanner>>();
-    let gone = false;
+    let gone = false, known = false;
+    const lost = () => { gone = true; w.client = undefined; w.lost = time(); };
+    const hear = (pane: string, sig: AgySignal) => { if (pane === w.pane) try { signal(s.id, sig); } catch (err) { log(`agy signal failed for ${s.id}: ${(err as Error).message}`); } };
+    /** What was said before agy's pane is known. */
+    const early: Array<[string, AgySignal]> = [];
     const client = openControl(argv, deps.spawn ?? spawnControl, e => {
       if (gone || watched.get(s.id) !== w) return;
-      if (e.kind === 'exit') { gone = true; w.client = undefined; return; }
+      if (e.kind === 'exit') { lost(); return; }
       if (e.kind !== 'output') return;
       let scan = scans.get(e.pane);
       if (!scan) scans.set(e.pane, scan = signalScanner());
-      for (const sig of scan(e.data)) try { signal(s.id, sig); } catch (err) { log(`agy signal failed for ${s.id}: ${(err as Error).message}`); }
+      for (const sig of scan(e.data)) if (known) hear(e.pane, sig); else if (early.push([e.pane, sig]) > EARLY_MAX) early.shift();
     });
-    if (!gone) w.client = client;
+    if (gone) return;
+    w.client = client;
+    // agy is the program the session was created with: its pane is the oldest, whichever one is active now.
+    void client.command(`list-panes -s -t '=${s.tmuxSession}' -F '#{pane_id}'`, r => {
+      if (gone || watched.get(s.id) !== w) return;
+      const panes = r.ok ? r.lines.filter(l => /^%\d+$/.test(l)) : [];
+      if (!panes.length) { lost(); client.kill(); return; }
+      if (!w.pane || !panes.includes(w.pane)) w.pane = panes.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))[0]!;
+      known = true;
+      for (const [pane, sig] of early.splice(0)) hear(pane, sig);
+    });
   }
 
   function signal(id: string, sig: AgySignal): void {
     const w = of(id);
     w.told = true;
-    delete w.early; delete w.seen;
+    delete w.early; delete w.seen; delete w.lost;
     if (sig.state !== 'blocked') { if (!w.said || w.said.read) w.ended = time(); delete w.said; settle(id, w); return; }
     delete w.ended;
     const asks = sig.kind === 'permission' ? 'permission' : 'question';
     if (w.said?.text === sig.msg && w.said.asks === asks) return;
     const old = shown(store.get(id));
     w.said = fresh(asks, sig.msg);
-    // The alert a daemon before this one showed is the same request.
-    if (old?.terminal?.alert && old.text === sig.msg && old.terminal.asks === asks) w.said = { ...w.said, alert: old.terminal.alert, since: 0 };
+    // agy writes on a change only: the alert shown was for the request before, this daemon's or the last one's.
+    if (old) over(id, false);
   }
 
   /** Shows the request agy waits on, or ends the one shown. */
   function settle(id: string, w: Watched): void {
     const s = store.get(id), v = w.view;
     if (!s || s.state === 'exited') return;
-    const wait = w.said ?? w.seen, mine = shown(s);
+    const mine = shown(s);
+    const signOf = (from: number) => v?.rest || (s.lastHookAt !== undefined && Date.parse(s.lastHookAt) > from);
+    if (w.said && w.lost !== undefined && signOf(w.lost)) { delete w.said; if (mine) { over(id, v?.rest === true); return; } }
+    const wait = w.said ?? w.seen;
     if (wait) {
       if (v?.read) { wait.read = true; return; }
       if (wait.text === PLAN_READY && v?.rest) { if (mine) over(id, true); return; }
@@ -110,7 +133,7 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     }
     if (!mine) return;
     // Without a word from agy, an alert the last daemon left ends on a sign of the agent: its prompt, or a hook.
-    if (w.told || !w.early && v?.window !== 'sure' && (v?.rest || (s.lastHookAt !== undefined && Date.parse(s.lastHookAt) > w.from))) over(id, v?.rest === true);
+    if (w.told || !w.early && v?.window !== 'sure' && signOf(w.from)) over(id, v?.rest === true);
   }
   const over = (id: string, rest: boolean) => store.apply(id, { name: 'AgentWaitOver', at: now(), source: 'daemon', ...(rest ? { atRest: true as const } : {}) });
 
@@ -118,6 +141,10 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
   const unsubscribe = store.onChange(c => { if (c.type === 'removed') forget(c.id); });
   return {
     signal,
+    announced(id) {
+      const w = watched.get(id), alert = shown(store.get(id))?.terminal?.alert;
+      return w?.said && w.lost === undefined && w.said.alert === alert ? alert : undefined;
+    },
     step(id, view) {
       const s = store.get(id);
       if (!s || s.tool !== 'agy') return;

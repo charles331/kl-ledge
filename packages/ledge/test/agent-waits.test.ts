@@ -117,11 +117,12 @@ describe('« Masquer cette alerte »', () => {
 describe('a daemon that starts again', () => {
   const left = { kind: 'question', text: MCP.msg, source: 'pane', noAlways: true, noNote: true, terminal: { why: 'unread', asks: 'permission', alert: 'old' } } as const;
   const restart = (extra: Partial<Session>) => { store = new Store(); store.upsert(mk(extra)); clock += 5000; return make(); };
-  it('keeps the alert the last one showed, and its id when agy says it again', () => {
+  it('keeps the alert the last one showed; what agy says after that is a new request', () => {
     const w = restart({ state: 'waiting_permission', pending: { ...left } });
     for (let i = 0; i < 5; i++) { clock += 1000; w.step('a', BUSY); }
     expect(pending()).toEqual(left);
-    w.signal('a', MCP); w.step('a', BUSY); expect(pending()?.terminal?.alert).toBe('old');
+    w.signal('a', MCP); expect(pending()).toBeUndefined();
+    clock += UNREAD_MS; w.step('a', BUSY); expect(pending()?.terminal?.alert).toMatch(/^[0-9a-f]{16}$/);
     w.signal('a', WORKING); expect(pending()).toBeUndefined();
   });
   it.each([['its prompt', () => {}, REST], ['a hook', () => ev('PostToolUse', { tool: 'x' }), BUSY]] as const)('drops one answered meanwhile on %s', (_n, act, view) => {
@@ -141,28 +142,83 @@ describe('a daemon that starts again', () => {
   });
 });
 
+describe('the same wait, read at last', () => {
+  const read = (w: ReturnType<typeof make>, more = {}) => ev('PanePrompt', { source: 'pane', kind: 'permission', text: 'date', announced: w.announced('a'), ...more });
+  const shownUnread = () => { const w = make(); w.step('a', BUSY); w.signal('a', MCP); clock += UNREAD_MS; w.step('a', BUSY); return { w, alert: pending()!.terminal!.alert! }; };
+  it('keeps the alert it was announced under, also once a cut command is whole', () => {
+    const { w, alert } = shownUnread();
+    read(w, { text: 'date\n⋯ (2 lines hidden)', terminal: { why: 'cut', asks: 'permission', hidden: 2 } });
+    expect(pending()?.announced).toBe(alert);
+    w.step('a', READ); expect(w.announced('a')).toBeUndefined();
+    read(w, { text: 'date\necho 1\necho 2' }); expect(pending()?.announced).toBe(alert);
+    read(w, { text: 'ls' }); expect(pending()).not.toHaveProperty('announced');
+  });
+  it('another nature, another announcement, or agy gone on in between is a new request', () => {
+    const { w } = shownUnread();
+    read(w, { kind: 'question', text: 'Tea?' }); expect(pending()).not.toHaveProperty('announced');
+    const b = shownUnread(); b.w.signal('a', { ...MCP, msg: 'Approve Bash: ls' });
+    expect(pending()).toBeUndefined(); read(b.w); expect(pending()).not.toHaveProperty('announced');
+    ev('PanePrompt', { source: 'pane', kind: 'permission', text: 'x' }); ev('AgentWaitOver', { source: 'daemon' });
+    const c = shownUnread(); c.w.signal('a', WORKING); c.w.signal('a', MCP); read(c.w); expect(pending()).not.toHaveProperty('announced');
+  });
+  it('is not claimed for an alert of the daemon before', () => {
+    store.upsert(mk({ state: 'waiting_permission', pending: { kind: 'question', text: MCP.msg, source: 'pane', terminal: { why: 'unread', asks: 'permission', alert: 'old' } } }));
+    const w = make(); w.step('a', BUSY); expect(w.announced('a')).toBeUndefined();
+    read(w); expect(pending()).not.toHaveProperty('announced');
+  });
+});
+
 describe('the control client', () => {
-  const fake = () => {
-    const procs: { data: (s: string) => void; exit: () => void; killed: boolean }[] = [];
+  /** Answers `list-panes` with `panes`, once `answer` is called. */
+  const fake = (panes = ['%1', '%2']) => {
+    const procs: { data: (s: string) => void; exit: () => void; killed: boolean; asked: string[]; answer: (ok?: boolean) => void }[] = [];
     const spawn = vi.fn((): ControlProcess => {
-      const p = { data: (_: string) => {}, exit: () => {}, killed: false };
+      const p = { data: (_: string) => {}, exit: () => {}, killed: false, asked: [] as string[],
+        answer: (ok = true) => p.data(`%begin 1 1 0\n%end 1 1 0\n%begin 1 2 1\n${ok ? `${panes.join('\n')}\n%end` : 'no\n%error'} 1 2 1\n`) };
       procs.push(p);
-      return { write() {}, kill() { p.killed = true; }, onData: fn => { p.data = s => fn(Buffer.from(s, 'latin1')); }, onExit: fn => { p.exit = fn; } };
+      return { write(t) { p.asked.push(t); }, kill() { p.killed = true; }, onData: fn => { p.data = x => fn(Buffer.from(x, 'latin1')); }, onExit: fn => { p.exit = fn; } };
     });
-    return { procs, spawn };
+    return { procs, spawn, panes };
   };
+  const says = (pane: string, body: string) => `%output ${pane} \\033]7501;${body}\\007\n`;
+  const ASKS = 'state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSBzdWJhZ2VudCBhY3Rpb24=', ON = 'state=working:app=antigravity';
+  const open = (f: ReturnType<typeof fake>) => make({ controlArgs: (n: string) => ['-C', n], spawn: f.spawn });
   it('is one per agy, opened again after a loss, and gone with the session', () => {
-    const { procs, spawn } = fake();
+    const f = fake(), { procs, spawn } = f;
     store.upsert(mk({ id: 'c', tool: 'claude' }));
-    const w = make({ controlArgs: (n: string) => ['-C', n], spawn });
+    const w = open(f);
     for (let i = 0; i < 3; i++) { w.step('a', BUSY); w.step('c', BUSY); }
     expect(spawn).toHaveBeenCalledTimes(1);
+    procs[0]!.answer();
     procs[0]!.data('%output %1 \\033]7501;state=blocked:kind=permission:app=anti\n%output %2 other\n%output %1 gravity:msg=QXBwcm92ZSBzdWJhZ2VudCBhY3Rpb24=\\007\n');
     clock += UNREAD_MS; w.step('a', BUSY); expect(pending()?.text).toBe('Approve subagent action');
     procs[0]!.exit(); w.step('a', BUSY); clock += 6000; w.step('a', BUSY); w.step('a', BUSY);
     expect(spawn).toHaveBeenCalledTimes(2);
     store.remove('a'); expect(procs[1]!.killed).toBe(true);
     w.stop();
+  });
+  it('hears only the pane agy was started in, whatever the user opens beside it', () => {
+    const f = fake(['%7', '%3', '%12']), w = open(f); w.step('a', BUSY); const p = f.procs[0]!;
+    // Said before the panes are known: kept, and sorted then.
+    p.data(says('%7', ASKS)); p.data(says('%3', ASKS)); p.answer();
+    clock += UNREAD_MS; w.step('a', BUSY); const alert = pending()?.terminal?.alert; expect(alert).toBeDefined();
+    p.data(says('%7', ON)); p.data(says('%12', 'state=idle:app=antigravity')); w.step('a', BUSY); expect(pending()?.terminal?.alert).toBe(alert);
+    p.data(says('%3', ON)); expect(pending()).toBeUndefined();
+    p.data(says('%7', ASKS)); clock += UNREAD_MS; w.step('a', BUSY); expect(pending()).toBeUndefined();
+  });
+  it('keeps the pane it knows when opened again, takes the session\'s new one, and tries again when tmux does not say', () => {
+    const f = fake(['%5']), w = open(f); w.step('a', BUSY); f.procs[0]!.answer(); f.procs[0]!.exit();
+    f.panes.splice(0, 9, '%2', '%5'); clock += 6000; w.step('a', BUSY); f.procs[1]!.answer();
+    f.procs[1]!.data(says('%2', ASKS)); clock += UNREAD_MS; w.step('a', BUSY); expect(pending()).toBeUndefined();
+    f.procs[1]!.exit(); clock += 6000; w.step('a', BUSY); f.procs[2]!.answer(false); expect(f.procs[2]!.killed).toBe(true);
+    f.panes.splice(0, 9, '%9'); clock += 6000; w.step('a', BUSY); f.procs[3]!.answer();
+    f.procs[3]!.data(says('%9', ASKS)); clock += UNREAD_MS; w.step('a', BUSY); expect(pending()).toBeDefined();
+  });
+  it('a loss leaves the alert until a sign of agy, and no longer vouches for it', () => {
+    const f = fake(['%1']), w = open(f); w.step('a', BUSY); const p = f.procs[0]!; p.answer(); p.data(says('%1', ASKS));
+    clock += UNREAD_MS; w.step('a', BUSY); expect(w.announced('a')).toBe(pending()?.terminal?.alert);
+    p.exit(); w.step('a', BUSY); expect(pending()).toBeDefined(); expect(w.announced('a')).toBeUndefined();
+    clock += 1000; w.step('a', REST); expect(pending()).toBeUndefined();
   });
   it('does without one where tmux gives none (a pane of the user\'s own server)', () => {
     const { spawn } = fake(); const w = make({ controlArgs: () => null, spawn });

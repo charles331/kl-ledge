@@ -74,6 +74,8 @@ export const SessionEventSchema = z.object({
   noNote: z.literal(true).optional(),
   /** AgentWaits, PanePrompt: only the terminal answers it (Pending `terminal`). */
   terminal: TerminalAskSchema.optional(),
+  /** PanePrompt: the alert this same request was shown under while it was not read (Pending `announced`). */
+  announced: z.string().optional(),
   /** AgentWaitOver: the agent is at its prompt. */
   atRest: z.literal(true).optional(),
   exitCode: z.number().int().nullable().optional(),

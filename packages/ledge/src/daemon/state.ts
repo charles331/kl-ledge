@@ -1,4 +1,4 @@
-import { BACKGROUND_MAX, cleanTopic, offersAutoMode, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
+import { askedKind, readAtLast, BACKGROUND_MAX, cleanTopic, offersAutoMode, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
 import { codexEditIs, mcpToolAsked, sameQuestion } from '../adapters/types.js';
@@ -162,6 +162,16 @@ function mergePending(current: Pending | undefined, incoming: Pending): Pending 
   // What is known of the text goes with the text kept.
   const whole = incoming.text ? incoming.whole : current.whole;
   return { ...rest, kind, text: incoming.text || current.text, ...(whole ? { whole } : {}), tool: incoming.tool ?? current.tool, options, ...(optionDetails ? { optionDetails } : {}) };
+}
+
+/** The alert a request was first shown under stays with it, and only with it: read under the alert agy's signal still vouches for, the
+ *  same text again, or a cut command now whole. */
+function sameWait(was: Pending | undefined, now: Pending, announced: string | undefined): Pending {
+  const { announced: _old, ...rest } = now;
+  if (!was || was.helperId !== now.helperId) return rest;
+  const alert = was.terminal?.why === 'unread' ? (was.terminal.alert === announced && askedKind(was) === askedKind(now) ? announced : undefined)
+    : (was.kind === now.kind && was.text === now.text) || readAtLast(was, now) ? was.announced : undefined;
+  return alert ? { ...rest, announced: alert } : rest;
 }
 
 /** The tool whose PostToolUse means a hook pending was answered (in the terminal or from Ledge). */
@@ -623,7 +633,7 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // the dialog is that request again before any key: an offer read off another one is refused then, never typed.
       if (s.pending?.source === 'hook' && !moved && !bare) return withAutoOffer(s, incoming);
       if (!moved && hooksReportPrompts(s) && lastHookAt && Date.parse(at) - Date.parse(lastHookAt) < HOOK_PRIORITY_MS) return s;
-      let pending = moved ? { ...incoming, ...(s.pending!.helperId ? { helperId: s.pending!.helperId } : {}) } : bare ? incoming : mergePending(s.pending, incoming);
+      let pending = moved ? { ...incoming, ...(s.pending!.helperId ? { helperId: s.pending!.helperId } : {}) } : bare ? incoming : sameWait(s.pending, mergePending(s.pending, incoming), ev.announced);
       // Codex asks "Implement this plan?" under the plan it just proposed: its last reply is what to review.
       if (pending.kind === 'plan' && !pending.body && s.tool === 'codex' && s.lastReply) pending = { ...pending, body: s.lastReply.text };
       if (s.pending && samePending(s.pending, pending)) return s;

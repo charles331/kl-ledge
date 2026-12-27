@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '@ledge/protocol';
 import { ensureLedgeDir } from '../src/paths.js';
-import { realTmux } from '../src/tmux.js';
+import { realTmux, run } from '../src/tmux.js';
 import { Store } from '../src/daemon/store.js';
 import { createAgentWaits } from '../src/daemon/agentWaits.js';
 import { killTestServer, until } from './helpers.js';
@@ -34,6 +34,12 @@ linuxOnly('tmux')('a real tmux hands over what agy says, and shows nothing of it
     await until(() => { look(); return store.get('w1')?.pending !== undefined; });
     expect(store.get('w1')?.pending).toMatchObject({ text: 'Approve subagent action', terminal: { why: 'unread', asks: 'permission' } });
     expect(await tmux.capture('ledge-w1', 20)).not.toContain('7501');
+    // The user splits the window: another agy there, now the active pane, speaks for itself only.
+    const other = `${say('working')}; ${say('idle')}; echo OTHER; cat`;
+    expect((await run(['-L', socket, 'split-window', '-t', '=ledge-w1:', 'sh', '-c', other])).code).toBe(0);
+    await until(async () => (await tmux.capture('ledge-w1', 20))?.includes('OTHER') ?? false);
+    await new Promise(r => setTimeout(r, 300)); look();
+    expect(store.get('w1')?.pending?.text).toBe('Approve subagent action');
     writeFileSync(`${go}2`, '');
     await until(() => store.get('w1')?.pending === undefined);
     expect(store.get('w1')?.state).toBe('working');
