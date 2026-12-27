@@ -1182,6 +1182,10 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   const inFlight = new Set<string>();
   // tmux is asked only once an agy is there: a daemon that only runs OMP has none.
   const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), controlArgs: n => opts.tmux.controlArgs?.(n) ?? null, spawn: args => (opts.tmux.spawnControl ?? spawnControl)(args) });
+  // An agy is read and answered in the pane its signal comes from, whichever one the user has active.
+  const followAgy = (x: Session) => { if (x.tool === 'agy' && x.tmuxSession && x.state !== 'exited') opts.tmux.followAgent?.(x.tmuxSession); };
+  for (const x of store.all()) followAgy(x);
+  const unfollow = store.onChange(c => { if (c.type === 'updated') followAgy(c.session); });
   /** How long a decision waits for a mode switch to stop (it stops at its next press, or its next read). */
   const MODE_SWITCH_WAIT_MS = 3000;
   /**
@@ -3086,6 +3090,6 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     hookCommands: (id: string) => heldCommands.list(id),
     modeBusy: (id: string) => modeSwitching.has(id),
     waits,
-    close: () => new Promise(res => { waits.stop(); updates?.close(); clearInterval(sweepTimer); void packUploads.clear(); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { waits.stop(); unfollow(); updates?.close(); clearInterval(sweepTimer); void packUploads.clear(); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

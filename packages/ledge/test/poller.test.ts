@@ -524,7 +524,7 @@ describe('agy command with hidden lines', () => {
 
 describe('what the poller tells of an agy', () => {
   it('says what each look read: a request, a window it does not read, half a request, the prompt at rest', async () => {
-    const seen: unknown[] = []; const waits = { step: (_: string, v: unknown) => { seen.push(v); }, forget: () => { seen.push('forgotten'); }, announced: () => undefined };
+    const seen: unknown[] = []; const waits = { step: (_: string, v: unknown) => { seen.push(v); }, forget: () => { seen.push('forgotten'); }, announced: async () => undefined };
     const twoHeads = fx('agy-164-subagent').replace(' ┃ date +%Y', ' ┃ echo\n ┃ self: Other needs approval for Bash\n ┃ date +%Y');
     store.upsert(mk('a', { tool: 'agy' })); store.upsert(mk('c'));
     panes['ledge-c'] = PROMPT;

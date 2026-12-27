@@ -49,6 +49,9 @@ export interface Tmux {
   resizeWindow?(name: string, cols: number, rows: number): Promise<void>;
   /** `readOnly` watches the pane without sending it keys (`attach-session -r`). */
   attachArgs(name: string, opts?: { readOnly?: boolean }): string[];
+  /** From now on this session is read and typed into in the pane its agent was started in (the oldest), not in the active one: the user
+   *  may open others beside it. Asked for an agy, whose own signal comes from that pane. */
+  followAgent?(name: string): void;
   /** A control client on the session (`-C`) that only reads and never counts for the window's size: the phone's terminal. */
   controlArgs?(name: string): string[] | null;
   /** Runs a control client from `controlArgs` when it is not the `tmux` binary (the ConPTY panes on Windows, panes/). */
@@ -160,13 +163,32 @@ export function wslgDisplayEnv(env: Record<string, string | undefined>, owner: (
 }
 
 /** `socket` null: the user's default tmux server (OpenRig's seats run there), with its own configuration. */
+/** The pane a session was created with, among its `#{pane_id}`: tmux numbers them in the order they are made. */
+export const oldestPane = (ids: string[]): string | undefined =>
+  ids.map(l => l.trim()).filter(l => /^%\d+$/.test(l)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))[0];
+
 export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean>; runFile?: typeof runFile; display?: (env: Record<string, string>) => Record<string, string> } = {}): Tmux {
   const scope = opts.scope ?? (async () => systemdAvailable());
   const exec = opts.runFile ?? runFile;
   const display = opts.display ?? (env => wslgDisplayEnv(env));
   const base = () => (socket === null ? [] : ['-L', socket, '-f', paths().tmuxConf]);
   const t = (args: string[], env?: NodeJS.ProcessEnv) => exec('tmux', [...base(), ...args], env);
+  /** The sessions followed in their agent's pane, and that pane once found. */
+  const followed = new Map<string, string | null>();
+  /** Runs a command on the session's pane: the active one, or its agent's. tmux refuses a pane that is not in that session (a session
+   *  made anew, a server started again): nothing was done then, and the pane is looked for once more. */
+  const onPane = async (name: string, args: (target: string) => string[]) => {
+    if (!followed.has(name)) return t(args(`=${name}:`));
+    const known = followed.get(name);
+    if (known) { const r = await t(args(`=${name}:.${known}`)); if (r.code === 0) return r; }
+    const list = await t(['list-panes', '-s', '-t', `=${name}`, '-F', '#{pane_id}']);
+    const pane = list.code === 0 ? oldestPane(list.stdout.split('\n')) : undefined;
+    if (!pane) return { ...list, code: list.code || 1 };
+    followed.set(name, pane);
+    return t(args(`=${name}:.${pane}`));
+  };
   return {
+    followAgent(name) { if (!followed.has(name)) followed.set(name, null); },
     async newSession({ name, cwd, env, unset = [], command }) {
       // tmux gives a detached session's pane the PATH of the client that created it, over `-e`: the client carries the pane's.
       // The client that starts the server gives it its global environment: never a seat's identity (SEAT_VARS).
@@ -192,26 +214,26 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       if (/[\r\n]/.test(text)) throw new Error('sendText: text must not contain newlines; flatten it first');
       // tmux treats an argv element ending in ';' as a command separator; '\;' sends a literal ';'.
       const arg = text.endsWith(';') ? `${text.slice(0, -1)}\\;` : text;
-      const r = await t(['send-keys', '-t', `=${name}:`, '-l', '--', arg]);
+      const r = await onPane(name, at => ['send-keys', '-t', at, '-l', '--', arg]);
       if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
     },
     async sendKeys(name, keys) {
-      const r = await t(['send-keys', '-t', `=${name}:`, ...keys]);
+      const r = await onPane(name, at => ['send-keys', '-t', at, ...keys]);
       if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
     },
     async capture(name, lines) {
       // History included, then trimmed to exactly the last `lines` lines.
-      const r = await t(['capture-pane', '-p', '-J', '-t', `=${name}:`, '-S', String(-lines)]);
+      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-t', at, '-S', String(-lines)]);
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
     async captureStyled(name, lines) {
-      const r = await t(['capture-pane', '-p', '-J', '-e', '-t', `=${name}:`, '-S', String(-lines)]);
+      const r = await onPane(name, at => ['capture-pane', '-p', '-J', '-e', '-t', at, '-S', String(-lines)]);
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
     async width(name) {
-      const r = await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_width}']);
+      const r = await onPane(name, at => ['display-message', '-p', '-t', at, '#{pane_width}']);
       const n = Number(r.stdout.trim());
       return r.code === 0 && Number.isInteger(n) && n > 0 ? n : null;
     },
@@ -366,6 +388,7 @@ export function routedTmux(own: Tmux, seats: Tmux, panes?: Tmux): Tmux {
     attachArgs: (n, opts) => of(n).attachArgs(n, opts),
     // A control client on the session's own server: a seat's is OpenRig's, so its stream, keys and size go there. The phone
     // still refuses a seat before asking for one (a `rig` session is read-only there).
-    controlArgs: n => of(n).controlArgs?.(n) ?? null
+    controlArgs: n => of(n).controlArgs?.(n) ?? null,
+    followAgent: n => of(n).followAgent?.(n)
   };
 }

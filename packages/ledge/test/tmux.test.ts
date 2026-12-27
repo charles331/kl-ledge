@@ -108,6 +108,21 @@ describe('tmux', () => {
   });
 });
 
+describe('the agent\'s pane', () => {
+  linuxOnly('tmux')('is followed whichever pane is active, and found again in a session made anew', async () => {
+    const n = 'ledge-follow', panes = async () => (await run(['-L', socket, 'list-panes', '-s', '-t', `=${n}`, '-F', '#{pane_id}'])).stdout.trim().split('\n');
+    const make = (word: string) => tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['sh', '-c', `echo ${word}; cat`] });
+    await make('AGENT'); await shows(n, 'AGENT');
+    await run(['-L', socket, 'split-window', '-t', `=${n}:`, 'sh', '-c', 'echo USER; cat']); await shows(n, 'USER');
+    tmux.followAgent!(n);
+    expect(await tmux.capture(n, 20)).toContain('AGENT');
+    await run(['-L', socket, 'new-window', '-t', `=${n}:`, 'sh', '-c', 'echo WINDOW; cat']);
+    expect(await tmux.capture(n, 20)).toContain('AGENT');
+    await run(['-L', socket, 'kill-session', '-t', `=${n}`]); expect(await tmux.capture(n, 20)).toBeNull();
+    await make('AGAIN'); await shows(n, 'AGAIN'); expect(await panes()).toHaveLength(1);
+  });
+});
+
 describe('test helpers', () => {
   linuxOnly('tmux')('killTestServer kills the throwaway server and removes its socket file', async () => {
     const sock = `ledge-test-helper-${process.pid}-${Date.now()}`;

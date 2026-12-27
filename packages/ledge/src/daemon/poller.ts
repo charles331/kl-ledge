@@ -149,14 +149,18 @@ export function startPoller(opts: {
     const pane = full.split('\n').slice(-DETECT_LINES).join('\n');
     const h = createHash('sha1').update(full).digest('hex');
     const prev = hashes.get(s.id);
-    const announced = () => { const alert = opts.waits?.announced(s.id); return alert ? { announced: alert } : {}; };
-    const promptEvent = (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
+    // Asked after the capture, on which its proof rests.
+    const announced = async () => {
+      const alert = store.get(s.id)?.pending?.terminal?.why === 'unread' ? await opts.waits?.announced(s.id) : undefined;
+      return alert ? { announced: alert } : {};
+    };
+    const promptEvent = async (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
       name: 'PanePrompt' as const, at: now(), source: 'pane' as const, kind: m.kind, text: m.text,
       ...(m.tool ? { tool: m.tool } : {}), options: m.options,
       ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}),
       ...(m.noAlways ? { noAlways: true as const } : {}), ...(m.noNote ? { noNote: true as const } : {}),
       ...(m.autoMode ? { autoMode: true as const } : {}),
-      ...(m.terminal ? { terminal: m.terminal } : {}), ...announced(),
+      ...(m.terminal ? { terminal: m.terminal } : {}), ...await announced(),
       ...withBody(s, m)
     });
     if (prev === h) {
@@ -170,11 +174,11 @@ export function startPoller(opts: {
         if (!resolved) matches.delete(s.id);
         else if (!was || was.text !== resolved.text || was.body !== resolved.body) {
           matches.set(s.id, resolved);
-          store.apply(s.id, promptEvent(resolved));
+          store.apply(s.id, await promptEvent(resolved));
         }
       }
       const m = matches.get(s.id);
-      if (m && !store.get(s.id)?.pending) store.apply(s.id, promptEvent(m));
+      if (m && !store.get(s.id)?.pending) store.apply(s.id, await promptEvent(m));
       traceUnread(s, unread.get(s.id)?.what ?? null);
       rested(s.id, t);
       return true;
@@ -207,7 +211,7 @@ export function startPoller(opts: {
       return true;
     }
     matches.set(s.id, m);
-    store.apply(s.id, promptEvent(m));
+    store.apply(s.id, await promptEvent(m));
     return true;
   }
 

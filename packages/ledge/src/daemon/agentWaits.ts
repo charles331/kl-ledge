@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { Session } from '@ledge/protocol';
 import { openControl, spawnControl, type ControlClient, type SpawnControl } from '../mobile/terminal.js';
 import { log } from '../log.js';
+import { oldestPane } from '../tmux.js';
 import type { Store } from './store.js';
 import { signalScanner, type AgySignal } from './agySignal.js';
 
@@ -13,6 +14,8 @@ export const UNREAD_MS = 2000;
 const REOPEN_MS = 5000;
 /** The signals kept until agy's pane is known. */
 const EARLY_MAX = 50;
+/** How long tmux may take to say that nothing agy wrote is still on its way. */
+const ORDER_MS = 500;
 /** agy says this of a report it wrote, with its turn over and its prompt back (antigravity-cli#1765). */
 const PLAN_READY = 'Approve plan';
 
@@ -41,8 +44,9 @@ export interface AgentWaits {
   /** « Masquer cette alerte »: false when it is not the alert shown. */
   hide(id: string, alert: string): boolean;
   signal(id: string, s: AgySignal): void;
-  /** The alert shown, while agy's signal says that request still waits: what is read then is the same one. */
-  announced(id: string): string | undefined;
+  /** The alert shown, when what was just read on the screen is sure to be that request: agy says so before it draws the next one, and
+   *  tmux answers a question only after all agy wrote before it. Undefined at the least doubt: the request then counts as a new one. */
+  announced(id: string): Promise<string | undefined>;
   forget(id: string): void;
   stop(): void;
 }
@@ -87,9 +91,9 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
     // agy is the program the session was created with: its pane is the oldest, whichever one is active now.
     void client.command(`list-panes -s -t '=${s.tmuxSession}' -F '#{pane_id}'`, r => {
       if (gone || watched.get(s.id) !== w) return;
-      const panes = r.ok ? r.lines.filter(l => /^%\d+$/.test(l)) : [];
-      if (!panes.length) { lost(); client.kill(); return; }
-      if (!w.pane || !panes.includes(w.pane)) w.pane = panes.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))[0]!;
+      const oldest = r.ok ? oldestPane(r.lines) : undefined;
+      if (!oldest) { lost(); client.kill(); return; }
+      if (!w.pane || !r.lines.includes(w.pane)) w.pane = oldest;
       known = true;
       for (const [pane, sig] of early.splice(0)) hear(pane, sig);
     });
@@ -142,8 +146,16 @@ export function createAgentWaits(deps: { store: Store; now?: () => string; contr
   return {
     signal,
     announced(id) {
-      const w = watched.get(id), alert = shown(store.get(id))?.terminal?.alert;
-      return w?.said && w.lost === undefined && w.said.alert === alert ? alert : undefined;
+      const w = watched.get(id), client = w?.client;
+      const same = () => {
+        const alert = shown(store.get(id))?.terminal?.alert;
+        return w?.said && w.lost === undefined && w.client === client && w.said.alert === alert ? alert : undefined;
+      };
+      if (!client || !same()) return Promise.resolve(undefined);
+      return new Promise(res => {
+        const late = setTimeout(() => res(undefined), ORDER_MS);
+        void client.command("display-message -p ''", r => { clearTimeout(late); res(r.ok ? same() : undefined); });
+      });
     },
     step(id, view) {
       const s = store.get(id);
