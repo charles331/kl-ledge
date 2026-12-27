@@ -4226,6 +4226,44 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
       }
       c.close();
     });
+    const UNREAD = { kind: 'question' as const, text: 'Approve McpTool: search/get', noAlways: true as const, noNote: true as const, source: 'pane' as const, terminal: { why: 'unread' as const, asks: 'permission' as const, alert: 'a1' } };
+    const CUT = { kind: 'permission' as const, text: shown, noAlways: true as const, noNote: true as const, source: 'pane' as const, terminal: { why: 'cut' as const, asks: 'permission' as const, hidden: 26 } };
+    it('no key for an unread request, whatever a front sends, even over a window it could read', async () => {
+      const c = await start();
+      for (const screen of ['164-mcp', 'rest-ask', '164-subagent']) for (const m of [
+        ...(['accept', 'deny', 'always'] as const).map(decision => ({ type: 'session.decide' as const, id: 'a', decision })),
+        { type: 'session.decide' as const, id: 'a', decision: 'accept' as const, expect: { kind: UNREAD.kind, text: UNREAD.text } },
+        ...['1', 'yes'].map(text => ({ type: 'session.reply' as const, id: 'a', text }))
+      ]) {
+        pane = fx(screen); store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: UNREAD }));
+        const err = c.next('error'); c.send(m);
+        expect((await err).code, JSON.stringify(m)).toBe('not_offered');
+      }
+      expect(sent).toEqual([]); expect(store.get('a')?.pending).toEqual(UNREAD); expect(store.get('a')?.state).toBe('waiting_permission');
+      c.close();
+    });
+    it('a cut command is only refused, and its card says how it ended', async () => {
+      const c = await start(); pane = fx('164-command-hidden-lines');
+      store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: CUT }));
+      for (const m of [{ type: 'session.decide' as const, id: 'a', decision: 'accept' as const }, { type: 'session.decide' as const, id: 'a', decision: 'always' as const }, { type: 'session.reply' as const, id: 'a', text: '1' }]) {
+        const err = c.next('error'); c.send(m); expect((await err).code).toBe('not_offered');
+      }
+      expect(sent).toEqual([]);
+      c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+      await until(() => store.get('a')?.pending === undefined);
+      expect(sent).toEqual(['4']);
+      c.close();
+    });
+    it('hides the alert it names, and refuses another', async () => {
+      const c = await start(); pane = fx('rest-ask');
+      store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending: UNREAD }));
+      const err = c.next('error'); c.send({ type: 'session.alert.hide', id: 'a', alert: 'a0' });
+      expect((await err).code).toBe('stale'); expect(store.get('a')?.pending).toEqual(UNREAD);
+      c.send({ type: 'session.alert.hide', id: 'a', alert: 'a1' });
+      await until(() => store.get('a')?.pending === undefined);
+      expect(sent).toEqual([]);
+      c.close();
+    });
     it('a reply with no request known is not typed into a window: a digit in it would answer', async () => {
       const c = await start(); pane = fx('164-mcp').replace(/^MCP$/m, 'Something new');
       const err = c.next('error');

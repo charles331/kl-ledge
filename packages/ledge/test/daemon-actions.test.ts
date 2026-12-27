@@ -367,3 +367,11 @@ describe('the operator actions', () => {
     expect(ok('pr.fix', { pr: 'github.com/a/api#226', session: 'Lu' }, ctx({ prs: [pr()] })).session).toBe('lu');
   });
 });
+
+it('decides nothing on a request not read whole, but refuses a cut command', () => {
+  const on = (terminal: NonNullable<typeof permission.terminal>) => ctx({ sessions: [mk('nova', 'Nova', { tool: 'agy', state: 'waiting_permission', pending: { ...permission, terminal } })] });
+  const cut = on({ why: 'cut', asks: 'permission', hidden: 2 });
+  expect(refused('session.decide', { session: 'Nova', decision: 'accept' }, cut)).toMatch(/answered in its terminal/);
+  expect(ok('session.decide', { session: 'Nova', decision: 'deny' }, cut).args).toMatchObject({ decision: 'deny' });
+  expect(refused('session.decide', { session: 'Nova', decision: 'deny' }, on({ why: 'unread', asks: 'permission' }))).toMatch(/answered in its terminal/);
+});

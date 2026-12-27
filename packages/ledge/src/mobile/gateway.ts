@@ -16,7 +16,7 @@ import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
 import { latestTodos, TODO_TOOLS, type PhoneChecklist, type PhoneChecklistSummary } from '@ledge/protocol';
-import { BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/protocol';
+import { ledgeAnswers, BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/protocol';
 import { PHONE_ROW_SUMMARY_MAX, withOlderPhonePrefs } from '@ledge/protocol';
 import { folderSubject, newProjectSubject, normalizePath, FolderPathSchema, PHONE_FOLDER_ENTRIES_MAX, PHONE_RECENT_FOLDERS_MAX, projectNameKey, projectSubject, type BrainChoice, type PhoneFolderError, type PhoneServerMessage as PhoneOut, type Projects, type Routine, ROUTINES_MAX } from '@ledge/protocol';
 import { listFolder, resolveFolder } from '../daemon/folders.js';
@@ -436,7 +436,7 @@ export function createPhoneGateway(deps: {
       case 'session.decide':
         if (!s.pending || pendingKey(s.pending) !== msg.expect.key) return { status: 'rejected', reason: 'stale' };
         // OMP's dialogs are answered with `session.answer`, an MCP server's form or link in the terminal: refused before any challenge is spent.
-        if (backendOf(s) === 'omp-rpc' || s.pending.mcp) return { status: 'rejected', reason: 'not_offered' };
+        if (backendOf(s) === 'omp-rpc' || s.pending.mcp || ledgeAnswers(s.pending) === 'none' || (ledgeAnswers(s.pending) === 'deny' && msg.decision !== 'deny')) return { status: 'rejected', reason: 'not_offered' };
         // An assertion no check will bind means the request is not the one the phone confirmed: refused, its challenge untouched.
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };
         if (needsAssertion(msg, s)) { const refused = assertionOutcome(deviceId, msg, s); if (refused) return refused; }
@@ -447,7 +447,7 @@ export function createPhoneGateway(deps: {
         if (msg.text === '' && !msg.attachments?.length) return { status: 'rejected', reason: 'invalid' };
         // The reply is meant for the request the phone showed (or for none): a newer one would read it as its answer.
         if (msg.expect ? !s.pending || pendingKey(s.pending) !== msg.expect.key : !!s.pending) return { status: 'rejected', reason: 'stale' };
-        if (s.pending?.mcp) return { status: 'rejected', reason: 'not_offered' };
+        if (s.pending?.mcp || s.pending?.terminal) return { status: 'rejected', reason: 'not_offered' };
         const options = s.pending?.kind === 'question' ? s.pending.options : undefined;
         if (options?.length && /^[1-9]$/.test(msg.text) && Number(msg.text) > options.length) return { status: 'rejected', reason: 'invalid' };
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };

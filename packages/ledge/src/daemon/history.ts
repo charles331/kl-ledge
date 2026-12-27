@@ -13,6 +13,7 @@ import { log } from '../log.js';
 import { filesOf } from './files.js';
 import { agentMessages, agyMessages } from './transcript.js';
 import type { ShellRun } from './shell.js';
+import { hidesLines } from '../adapters/types.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
 import { modeLabel } from './mode.js';
@@ -302,6 +303,13 @@ export class History {
         if (!ev.helperId) this.subs(id).asked.set(permId, this.subs(id).count);
         return this.put(id, { kind: 'permission', id: permId, ...common, tool: ev.tool, text: ev.text, ...(toolId ? { toolId } : {}) });
       }
+      case 'PanePrompt': {
+        // A command agy cuts (docs/mockups/ledge-agy-waiting.html): its card says how it ended. No other request of a screen has a row.
+        if (ev.terminal?.why !== 'cut' || !ev.text) return undefined;
+        const last = [...this.items(id)].reverse().find(i => i.kind === 'permission');
+        if (last?.kind === 'permission' && last.decision === undefined && !last.terminal && last.text === ev.text) return last;
+        return this.put(id, { kind: 'permission', id: `perm-${ev.at}-${this.items(id).length}`, ...common, tool: 'Bash', text: ev.text });
+      }
       case 'PermissionDenied': {
         // Claude Code's auto mode refused the call: nobody was asked, the call never ran. Its row (PreToolUse) fails with the
         // reason, and the refusal is said under it (docs/mockups/ledge-claude-mcp-forms.html, 3).
@@ -321,7 +329,8 @@ export class History {
           const q = [...this.items(id)].reverse().find((i): i is ToolItem => i.kind === 'tool' && QUESTION_TOOLS.has(i.tool) && i.status === 'running' && !i.helperId);
           return q ? this.put(id, { ...q, status: 'unknown', byClose: true as const }) : undefined;
         }
-        const perm = [...this.items(id)].reverse().find((i): i is PermissionItem => i.kind === 'permission' && i.decision === undefined);
+        // A cut command answered in the terminal stays so: agy's other requests have no row, and this decision is one of theirs.
+        const perm = [...this.items(id)].reverse().find((i): i is PermissionItem => i.kind === 'permission' && i.decision === undefined && !(i.terminal && hidesLines(i.text)));
         if (!perm) return undefined;
         // A Ledge answer that lands after the request was taken for one of the terminal's (its action ran first) corrects it.
         const { terminal: _t, ...asked } = perm;
@@ -642,6 +651,9 @@ export class History {
   private answeredInTerminal(id: string, mine: (i: PermissionItem) => boolean): void {
     for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) { this.put(id, { ...i, terminal: true }); this.submissions.get(id)?.asked.delete(i.id); }
   }
+
+  /** A cut command is no longer asked: answered in the terminal, unless Ledge refused it. */
+  cutOver(id: string): void { this.answeredInTerminal(id, i => hidesLines(i.text)); }
 
   private subs(id: string) {
     let s = this.submissions.get(id);

@@ -226,7 +226,7 @@ describe('agy hooks: a nested agy -p', () => {
     let seen: { env: Record<string, string>; command: string[] } | undefined;
     const tmux = { async newSession(o: { env: Record<string, string>; command: string[] }) { seen = o; } } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
     const s = await spawnSession({ tool: 'agy', args: [], cwd: '/tmp', tmux, id: 'ef56', taken: { names: [], ids: [] } });
-    expect(seen!.command.slice(0, 3)).toEqual(['env', `${AGY_PANE_VAR}=ef56`, 'agy']);
+    expect(seen!.command.slice(0, 4)).toEqual(['env', `${AGY_PANE_VAR}=ef56`, 'AGY_CLI_OSC7501=on', 'agy']);
     expect(seen!.env[AGY_PANE_VAR]).toBeUndefined();
     expect(s.id).toBe('ef56');
   });

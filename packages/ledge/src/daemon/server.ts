@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, isRemoteProjectKey, MachineIdSchema, ProjectIdSchema, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
-import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf, type ModeRefusal, CLAUDE_SWITCH_MODES } from '@ledge/protocol';
+import { ledgeAnswers, ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf, type ModeRefusal, CLAUDE_SWITCH_MODES } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
 import { cycleTo, DECISION_MODE_MS, ModeOrigins } from './mode.js';
@@ -26,6 +26,7 @@ import { answeredBy, codexAskOf, endsCodexAsk, isAsyncAsk, isCodexAsk, pendingTo
 import { claudeOpenCall, claudeOpenCommand, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
 import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
+import { createAgentWaits, type AgentWaits } from './agentWaits.js';
 import { agyCommands } from './agyCommands.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
@@ -247,6 +248,8 @@ export interface ServerHandle {
   boardSeen?(cardId: string): string | undefined;
   /** A mode switch under way (issue #64 lot 3): the poller does not read the modes it passes through. */
   modeBusy(id: string): boolean;
+  /** Which agy waits on a window that is not read, fed by the poller. */
+  waits: AgentWaits;
 }
 
 /**
@@ -826,6 +829,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       }
       history.record(id, ev);
     }),
+    store.onApply((before, after) => { if (before?.pending?.terminal?.why === 'cut' && !after.pending) history.cutOver(after.id); }),
     store.onChange(c => { if (c.type === 'removed') { history.forget(c.id); modeOrigins.forget(c.id); } })
   ] : [];
   // The `!` commands, which no hook sees, read from the live sessions' transcripts (docs/mockups/ledge-shell-mode.md).
@@ -1175,6 +1179,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   }
 
   const inFlight = new Set<string>();
+  const waits = createAgentWaits({ store, now, busy: id => inFlight.has(id), ...(opts.tmux.controlArgs ? { controlArgs: (n: string) => opts.tmux.controlArgs?.(n) ?? null } : {}), ...(opts.tmux.spawnControl ? { spawn: opts.tmux.spawnControl } : {}) });
   /** How long a decision waits for a mode switch to stop (it stops at its next press, or its next read). */
   const MODE_SWITCH_WAIT_MS = 3000;
   /**
@@ -1210,6 +1215,8 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       for (let t = 0; modeSwitching.has(id) && t < MODE_SWITCH_WAIT_MS; t += 25) await new Promise(res => setTimeout(res, 25));
       const adapter = adapterFor(s.tool);
       const decided = s.pending;
+      // Whatever sent it (an older front, a device, an action): no key for a request that was not read, and only a refusal for a cut one.
+      if (decided && terminalOnly(decided, decision)) throw new Refusal(IN_TERMINAL, 'not_offered');
       // The agy edit answered, with the tool of the held edit it came from, for the checks of what is on screen.
       const checked = s.tool === 'agy' && decided ? withHeldTool(decided, agyEdits.get(id) ?? []) : decided;
       const stillTheSame = () => {
@@ -1311,6 +1318,8 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   const FREE_TEXT = 'free-text answers are not supported yet, answer in the terminal';
   const NOT_OFFERED = 'this answer is not offered for this request, answer in the terminal';
   /** An MCP server's form or link is only shown by Ledge: typed blind, keys would fill its fields or pick its buttons. */
+  const IN_TERMINAL = 'Ledge did not read this request whole: answer it in the terminal';
+  const terminalOnly = (p: Pending, decision?: Decision) => { const can = ledgeAnswers(p); return can === 'none' || (can === 'deny' && decision !== 'deny'); };
   const MCP_IN_TERMINAL = 'an MCP server waits for this in the terminal: answer it there';
   const unknownSession = () => new Refusal('unknown session', 'unknown_session');
   const readOnly = () => new Refusal(READ_ONLY, 'read_only');
@@ -1466,6 +1475,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     if (backendOf(s) === 'omp-rpc') return replyOmp(s, text, how.steer === true, refs);
     if (refs.length > 0) text = withImages(text, ids.map(a => attachments.path(a)!));
     if (s.pending?.mcp) return new Refusal(MCP_IN_TERMINAL, 'not_offered');
+    if (s.pending && terminalOnly(s.pending)) return new Refusal(IN_TERMINAL, 'not_offered');
     // A select dialog ignores typed text and Enter would pick option 1: those take decide only.
     if (s.pending && s.pending.kind !== 'question') return new Refusal(`a ${s.pending.kind} prompt takes accept or deny, not a reply`, 'not_offered');
     if (text.trim() === '') return new Refusal('empty reply', 'invalid');
@@ -2453,6 +2463,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
           || (msg.expect.key !== undefined && pendingKey(s.pending) !== msg.expect.key))) return refuse(new Refusal(STALE, 'stale'), msg.id);
         if (!s.pending) return refuse(new Refusal('nothing to decide', 'nothing_to_decide'), msg.id);
         if (s.pending.mcp) return refuse(new Refusal(MCP_IN_TERMINAL, 'not_offered'), msg.id);
+        if (terminalOnly(s.pending, msg.decision)) return refuse(new Refusal(IN_TERMINAL, 'not_offered'), msg.id);
         // A request that came up during an aside sits behind its panel (#41): the aside closes it and lets the pane go first.
         await asides?.cancel(s.id);
         // OMP's requests are its own dialogs, answered with the option or the text they ask for (a reply), never accept/deny keys.
@@ -2475,6 +2486,11 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
           if (e instanceof NoteNotTyped) told();
           throw e;
         }
+        return;
+      }
+      case 'session.alert.hide': {
+        if (!store.get(msg.id)) return refuse(unknownSession(), msg.id);
+        if (!waits.hide(msg.id, msg.alert)) refuse(new Refusal(STALE, 'stale'), msg.id);
         return;
       }
       case 'session.reply': {
@@ -3067,6 +3083,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
     hookCommands: (id: string) => heldCommands.list(id),
     modeBusy: (id: string) => modeSwitching.has(id),
-    close: () => new Promise(res => { updates?.close(); clearInterval(sweepTimer); void packUploads.clear(); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    waits,
+    close: () => new Promise(res => { waits.stop(); updates?.close(); clearInterval(sweepTimer); void packUploads.clear(); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

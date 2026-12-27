@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import type { AskQuestion, Decision, Pending, RefusalCode, Tool } from '@ledge/protocol';
+import { cutParts, HIDDEN_LINES, type AskQuestion, type Decision, type Pending, type RefusalCode, type TerminalAsk, type Tool } from '@ledge/protocol';
 
 /**
  * Steps sent to the pane in order: literal text, tmux key names, a pause (some TUIs need one before Enter), or
@@ -44,6 +44,8 @@ export type PanePromptMatch = {
   noNote?: true;
   /** The dialog offers to allow the request and switch the session to auto mode (Pending `autoMode`). */
   autoMode?: true;
+  /** Only the terminal answers it, whole or in part: set by the poller, never by an adapter. */
+  terminal?: TerminalAsk;
 };
 
 export interface Adapter {
@@ -302,8 +304,6 @@ export function truncatedEditMatches(
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
 }
 
-/** The line agy draws in place of the lines of a long command it hides. */
-const HIDDEN_LINES = /^⋯ \((\d+) lines? hidden\)$/;
 export const hidesLines = (text: string): boolean => text.split('\n').some(l => HIDDEN_LINES.test(l.trim()));
 /** The lines an agy command dialog shows before and after the ones it hides, and how many those are; null unless exactly one such gap. */
 function gapOf(shown: string): { before: string[]; hidden: number; after: string[] } | null {

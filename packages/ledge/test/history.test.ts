@@ -900,3 +900,24 @@ describe('History.attachmentIds', () => {
     expect(await h.attachmentIds()).toEqual(new Set([id, other]));
   });
 });
+
+describe('a command agy cuts (docs/mockups/ledge-agy-waiting.html)', () => {
+  const at = '2026-12-27T10:00:00.000Z', cut = 'date\n⋯ (26 lines hidden)';
+  const asked = { name: 'PanePrompt', at, source: 'pane', kind: 'permission', text: cut, terminal: { why: 'cut', asks: 'permission', hidden: 26 } } as const;
+  const deny = { name: 'Decided', at, source: 'daemon', decision: 'deny', by: { kind: 'pc' } } as const;
+  it('has one row, refused from Ledge or answered in the terminal', () => {
+    const h = new History(); h.record('a', asked); h.record('a', asked);
+    expect(h.items('a')).toHaveLength(1);
+    h.record('a', deny); h.cutOver('a');
+    expect(h.items('a')[0]).toMatchObject({ kind: 'permission', text: cut, decision: 'deny' }); expect(h.items('a')[0]).not.toHaveProperty('terminal');
+    h.record('a', asked); h.cutOver('a');
+    expect(h.items('a')[1]).toMatchObject({ kind: 'permission', terminal: true });
+  });
+  it('is not taken for the request a later decision answers, which has no row; an unread request has none either', () => {
+    const h = new History(); h.record('a', asked); h.cutOver('a');
+    h.record('a', { name: 'PanePrompt', at, source: 'pane', kind: 'permission', text: 'ls' }); h.record('a', { ...deny, decision: 'accept' });
+    expect(h.items('a')).toHaveLength(1); expect(h.items('a')[0]).not.toHaveProperty('decision');
+    h.record('a', { name: 'AgentWaits', at, source: 'daemon', text: 'x', terminal: { why: 'unread', asks: 'permission', alert: 'a1' } }); h.record('a', { name: 'AgentWaitOver', at, source: 'daemon' });
+    expect(h.items('a')).toHaveLength(1);
+  });
+});

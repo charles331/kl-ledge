@@ -1,3 +1,4 @@
+import { AGY_SIGNAL_ENV } from './daemon/agySignal.js';
 import { rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -145,7 +146,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const project = basename(opts.cwd) || opts.cwd;
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
-  const marker = opts.tool === 'agy' ? ['env', `${AGY_PANE_VAR}=${id}`] : [];
+  const marker = opts.tool === 'agy' ? ['env', `${AGY_PANE_VAR}=${id}`, AGY_SIGNAL_ENV] : [];
   const agent = opts.command ?? [...marker, AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...opts.args];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;

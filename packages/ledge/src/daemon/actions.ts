@@ -1,7 +1,7 @@
 // The daemon's side of the action registry (spec 2026-10-26 action registry §2.1): whether an action is possible now, and
 // the message the daemon already handles that applies it. The chat's generic card and, in #93, the CLI share it.
 import { createHash } from 'node:crypto';
-import { backendOf, isArchived, projectOf, LEDGE_GIVER, offers, pendingKey, riskOf, taskClosed, actionById, COORDINATOR_RIG, COORDINATOR_SEAT, DETAIL_MAX, KERNEL_RIG, seatPlan, seatsByRole, type ActionErrorCode, type ActionId, type ChatAction, type ClientMessage, type Goal, type HumanAsk, type OpenRigAction, type OpenRigState, type Projects, type PullRequest, type Session, type Task } from '@ledge/protocol';
+import { ledgeAnswers, backendOf, isArchived, projectOf, LEDGE_GIVER, offers, pendingKey, riskOf, taskClosed, actionById, COORDINATOR_RIG, COORDINATOR_SEAT, DETAIL_MAX, KERNEL_RIG, seatPlan, seatsByRole, type ActionErrorCode, type ActionId, type ChatAction, type ClientMessage, type Goal, type HumanAsk, type OpenRigAction, type OpenRigState, type Projects, type PullRequest, type Session, type Task } from '@ledge/protocol';
 import { isOmpSeat } from './omp/seats.js';
 import { noteName } from '../brain/write.js';
 
@@ -159,6 +159,7 @@ const IMPLS: Partial<Record<ActionId, Impl>> = {
     if (!p || !(DECIDABLE as readonly string[]).includes(p.kind)) return no('no_request', `${s.name} has no permission, diff or plan pending`);
     if (backendOf(s) === 'omp-rpc') return no('in_session', `${s.name}'s requests are answered in the session`);
     const decision = a.decision as 'accept' | 'deny'; const note = a.note as string | undefined;
+    if (ledgeAnswers(p) === 'none' || (ledgeAnswers(p) === 'deny' && decision !== 'deny')) return no('in_session', `${s.name}'s request was not read whole: it is answered in its terminal`);
     if (note !== undefined && (decision !== 'deny' || !offers(s.tool, p.kind, 'note', p))) return no('no_note', `no note with this answer for ${s.tool}`);
     const kind = KIND[p.kind as (typeof DECIDABLE)[number]];
     return row('session.decide', { session: s.id, decision, ...(note ? { note } : {}), expect: { kind: p.kind, text: p.text, key: pendingKey(p) } },
