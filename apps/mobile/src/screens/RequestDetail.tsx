@@ -202,26 +202,28 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   }, [settled]);
   // A phone on its side (under 500 px of height) opens the request scrolled so its command sits whole just above the footer, or
   // starts at the top when it is taller than the room; the session and the pill stay above, a scroll up (design-ux 69be1d14, Q69).
+  // One its terminal answers opens so on any phone: its reason, the last of it, is whole above the footer (ledge-agy-waiting.html).
   // The elements as state: the effect below runs again when they appear or change, and cleans up what that run set up.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const [commandBox, setCommandBox] = useState<HTMLDivElement | null>(null);
+  const [reasonBox, setReasonBox] = useState<HTMLDivElement | null>(null);
   // The page settles after its first paint (the footer, a whole body asked again): placed again at each size change, until the
   // person scrolls or touches it themselves. Turning the phone on its side, from portrait or back to it, places it anew; a request
   // replaced in place starts over (review-qa).
   useLayoutEffect(() => {
-    const main = scroller, box = commandBox;
+    const main = scroller, box = reasonBox ?? commandBox;
     const side = globalThis.matchMedia?.(PHONE_SIDE);
     if (!main || !box || !side) return;
     let taken = false;
     const place = () => {
-      if (taken || !side.matches) return;
-      const cmd = box.firstElementChild ?? box;
+      if (taken || (!side.matches && !reasonBox)) return;
+      const cmd = reasonBox ?? box.firstElementChild ?? box;
       const room = main.getBoundingClientRect(), at = cmd.getBoundingClientRect();
       const top = at.top - room.top + main.scrollTop;
       const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
-      main.scrollTop = at.height > main.clientHeight - pad ? top : Math.max(0, top + at.height - (main.clientHeight - pad));
+      main.scrollTop = !reasonBox && at.height > main.clientHeight - pad ? top : Math.max(0, top + at.height - (main.clientHeight - pad));
     };
-    const turned = () => { if (side.matches) { taken = false; place(); } };
+    const turned = () => { if (side.matches || reasonBox) { taken = false; place(); } };
     const took = () => { taken = true; };
     place();
     const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
@@ -234,7 +236,7 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
       side.removeEventListener?.('change', turned);
       for (const e of HANDS) main.removeEventListener(e, took);
     };
-  }, [key, scroller, commandBox]);
+  }, [key, scroller, commandBox, reasonBox]);
   // A footer taller than half the visible height (a short phone in portrait with the auto-mode choice) would leave the request
   // little more than its session: it is then no longer pinned, and the whole screen scrolls as one in the mockup's order, from
   // the top. Keyed on the footer's own height, not the command's, so the layout holds from one request to the next on a phone;
@@ -378,7 +380,7 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
           <Badge kind={req.kind} risk={req.risk} />
           <h1 className={`mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere] ${req.kind === 'permission' && terminal?.why !== 'unread' ? 'phone-side:hidden' : ''}`}>{terminal?.why === 'unread' && req.kind === 'permission' ? copy.detail.terminal.permissionTitle(req.botName) : req.kind === 'permission' ? copy.detail.commandTitle : mcp ? copy.detail.mcp[mcp.mode](req.botName, mcp.server) : headline(req)}</h1>
         </div>
-        {terminal ? <TerminalBlock item={req} /> : isQuestion ? (
+        {terminal ? <div ref={setReasonBox}><TerminalBlock item={req} /></div> : isQuestion ? (
           <>
             {mcp && <McpBlock mcp={mcp} text={req.text} sessionId={sessionId} />}
             {askQuestions && <MultiQuestionForm questions={askQuestions} selected={selected} onToggle={toggle} disabled={busy} />}
