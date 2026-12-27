@@ -28,6 +28,8 @@ export const W = {
       noTerminal: 'Ce PC ne montre pas ses terminaux ici. Réponds sur le PC.',
       /** An unread request open when it ends: agy does not say whether it was answered. Every other request keeps `copy.gone`. */
       ended: 'Cette demande n’attend plus.', endedBody: 'Aucune nouvelle décision n’a été envoyée.',
+      /** The notification's title when an unread request ends, in place of « Nova · traitée »; no body. */
+      pushEnded: (name: string) => `${name} · n’attend plus`,
       push: 'attend ton accord dans le terminal', pushQuestion: 'te pose une question dans le terminal'
     },
     island: {
@@ -68,6 +70,7 @@ export const W = {
       canRead: 'From here, the terminal is read-only. Answer on the PC, or turn on typing from a linked device on the PC, in Mobile access.',
       noTerminal: 'This PC does not show its terminals here. Answer on the PC.',
       ended: 'This request is no longer waiting.', endedBody: 'No new decision was sent.',
+      pushEnded: (name: string) => `${name} · no longer waiting`,
       push: 'needs your approval in the terminal', pushQuestion: 'asks you a question in the terminal'
     },
     island: {
