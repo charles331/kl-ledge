@@ -45,6 +45,33 @@ describe('the island’s shortcuts', () => {
     expect(mock.received.filter(m => m.type === 'session.decide')).toEqual([]);
   });
 
+  it('a request Ledge did not read whole: said, never answered here; O opens it in Ledge (docs/mockups/ledge-agy-waiting.html)', async () => {
+    render(<Surface screenH={1080} screenW={1920} client={client} dnd={false} />);
+    const unread = (text: string, asks: 'permission' | 'question') => fakeSession('b', { name: 'Nova', tool: 'agy', state: asks === 'question' ? 'waiting_input' : 'waiting_permission', pending: { kind: 'question', text, source: 'pane', terminal: { why: 'unread', asks, alert: 'a1' } } });
+    await say(unread('Approve McpTool', 'permission'));
+    const card = () => document.querySelector('.di-card') as HTMLElement;
+    expect(card().textContent).toContain('needs your approval');
+    expect(card().textContent).toContain('agy says');
+    expect(card().textContent).toContain('Ledge could not read the whole request. Answer in the terminal.');
+    expect([...card().querySelectorAll('button')].map(b => b.textContent).join('|')).not.toMatch(/Allow|Deny|Hide/);
+    for (const k of ['y', 'n', '1']) await key({ key: k });
+    await say(unread('', 'question'));
+    expect(card().textContent).toContain('Ledge could not read the question. Answer in the terminal.');
+    expect(card().querySelector('.di-body')).toBeNull();
+    expect(mock.received.filter(m => m.type === 'session.decide' || m.type === 'session.reply')).toEqual([]);
+  });
+
+  it('a cut command shows its lines and what agy hides, and is not refused from the island', async () => {
+    render(<Surface screenH={1080} screenW={1920} client={client} dnd={false} />);
+    await say(fakeSession('b', { name: 'Hugo', tool: 'agy', state: 'waiting_permission', pending: { kind: 'permission', text: 'date\n⋯ (26 lines hidden)', source: 'pane', terminal: { why: 'cut', asks: 'permission', hidden: 26 } } }));
+    const text = document.querySelector('.di-card')!.textContent!;
+    expect(text).toContain('⋯ 26 hidden lines');
+    expect(text).toContain('agy hides 26 lines. Read all of it in the terminal before you allow it.');
+    expect(text).not.toContain('Deny');
+    await key({ key: 'n' });
+    expect(mock.received.filter(m => m.type === 'session.decide')).toEqual([]);
+  });
+
   it('D typed in the answer field is a letter, not Do not disturb', async () => {
     const onDnd = vi.fn();
     render(<Surface screenH={1080} screenW={1920} client={client} dnd={false} onDnd={onDnd} />);

@@ -56,7 +56,9 @@
 .di-preview[data-mono] { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; }
 .di-question { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .di-command { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--at-line); border-radius: 10px; background: var(--at-well); }
-.di-command code { min-width: 0; font: 12px/17px 'Geist Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
+/* Why a request is answered in the terminal, in the card's own ink (docs/mockups/ledge-agy-waiting.html). */
+.di-why { flex: none; margin: 0; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.di-command code { min-width: 0; white-space: pre-wrap; font: 12px/17px 'Geist Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
 .di-chip-k { flex: none; display: inline-block; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px !important; box-sizing: border-box; height: 18px; padding: 0 7px; border: 1px solid var(--at-line2); border-radius: 9px; font: 10.5px/1 'Geist Mono', ui-monospace, monospace; color: var(--muted-foreground); }
 
 /* The middle (command, question, answers, field) scrolls when the card would pass the height available; the head and the

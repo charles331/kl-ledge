@@ -55,7 +55,15 @@ const fr = {
     failed: (why: string) => `${why}. Réessaie ou ouvre la session.`,
     choose: 'Choisis une réponse ou écris-en une.',
     more: (n: number) => `+${n} ${n > 1 ? 'autres' : 'autre'}`,
-    openAria: (who: string) => `Ouvrir ${who} dans Ledge`
+    openAria: (who: string) => `Ouvrir ${who} dans Ledge`,
+    /** Une demande d'agy que Ledge n'a pas lue en entier (docs/mockups/ledge-agy-waiting.html). */
+    terminal: {
+      permissionSay: 'attend ton accord', says: 'agy annonce', hidden: (n: number) => `⋯ ${n} ${n === 1 ? 'ligne cachée' : 'lignes cachées'}`,
+      permission: 'Ledge n’a pas pu lire toute la demande. Réponds dans le terminal.',
+      question: 'Ledge n’a pas pu lire les réponses proposées. Réponds dans le terminal.',
+      unsaid: 'Ledge n’a pas pu lire la question. Réponds dans le terminal.',
+      cut: (n: number) => `agy cache ${n} ${n === 1 ? 'ligne' : 'lignes'}. Lis-la en entier dans le terminal avant de l’autoriser.`
+    }
   }
 };
 
@@ -101,7 +109,14 @@ const en: Messages = {
     failed: (why: string) => `${why}. Try again or open the session.`,
     choose: 'Choose an answer or write one.',
     more: (n: number) => `+${n} more`,
-    openAria: (who: string) => `Open ${who} in Ledge`
+    openAria: (who: string) => `Open ${who} in Ledge`,
+    terminal: {
+      permissionSay: 'needs your approval', says: 'agy says', hidden: (n: number) => `⋯ ${n} hidden ${n === 1 ? 'line' : 'lines'}`,
+      permission: 'Ledge could not read the whole request. Answer in the terminal.',
+      question: 'Ledge could not read the suggested answers. Answer in the terminal.',
+      unsaid: 'Ledge could not read the question. Answer in the terminal.',
+      cut: (n: number) => `agy hides ${n} ${n === 1 ? 'line' : 'lines'}. Read all of it in the terminal before you allow it.`
+    }
   }
 };
 

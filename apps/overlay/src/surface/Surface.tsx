@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_ISLAND_PREFS, labelledName, type IslandPrefs, type Session } from '@ledge/protocol';
+import { askedKind, cutParts, DEFAULT_ISLAND_PREFS, hiddenLines, labelledName, type IslandPrefs, type Session } from '@ledge/protocol';
 import { providerOf } from '@ledge/ui/logos/ProviderLogo';
 import { useDaemon } from '../daemon/store';
 import type { DaemonClient } from '../daemon/client';
@@ -16,6 +16,7 @@ import { useSounds } from '../sounds/useSounds';
 import { createSilentPlayer, type SoundPlayer } from '../sounds/player';
 import { useMotionPreferences } from '../motionPreferences';
 import { useI18n } from '../i18n/lang';
+import type { Messages } from '../i18n/messages';
 import { focusOverlay, releaseFocus } from '../tauri/bridge';
 import { useGlobalShortcuts } from '../useGlobalShortcuts';
 import { useNativeFrame } from '../tauri/useNativeFrame';
@@ -48,7 +49,7 @@ export interface SurfaceProps {
 const firstWords = (text: string) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS)}…` : flat; };
 
 /** What the island says of `item`, read from its session; null when there is nothing to draw (yet). */
-export function cardOf(item: Item, s: Session | undefined): Card | null {
+export function cardOf(item: Item, s: Session | undefined, t: Messages): Card | null {
   if (!s) return null;
   // Its nickname before its name when it has one, « KB Projet 1 (Otto) » (docs/mockups/ledge-sidebar-names.html, card 2).
   const base = { id: s.id, who: labelledName(s), provider: providerOf(s.tool), project: s.project, branch: s.branch };
@@ -56,6 +57,14 @@ export function cardOf(item: Item, s: Session | undefined): Card | null {
   if (item.kind === 'error') return { ...base, kind: 'error', text: s.lastError };
   if (item.kind !== 'ask' || !s.pending) return null;
   const p = s.pending;
+  // Not read whole (docs/mockups/ledge-agy-waiting.html): said here, answered in the terminal, which Ledge Desktop opens.
+  if (p.terminal) {
+    const c = t.island.terminal, hidden = p.terminal.why === 'cut' ? hiddenLines(p) : 0;
+    const why = { inDesktop: true as const };
+    if (askedKind(p) === 'question') return { ...base, ...why, kind: 'question', text: p.text, note: p.text ? c.question : c.unsaid };
+    if (p.terminal.why === 'cut') return { ...base, ...why, kind: 'permission', tool: p.tool, cmd: cutParts(p.text).map(x => (typeof x === 'string' ? x : c.hidden(x.hidden))).join('\n'), note: hidden > 0 ? c.cut(hidden) : c.permission };
+    return { ...base, ...why, kind: 'permission', say: c.permissionSay, tool: c.says, cmd: p.text, note: c.permission };
+  }
   if (p.kind === 'permission') return { ...base, kind: 'permission', cmd: p.text, tool: p.tool };
   if (p.kind === 'question') return { ...base, kind: 'question', text: p.text, options: p.options, ...(p.questions?.length || p.mcp ? { inDesktop: true as const } : {}) };
   return { ...base, kind: p.kind, text: p.text };
@@ -120,7 +129,7 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
   // The card stays drawn from its last known session while it closes, even once the daemon has dropped it.
   const lastCard = useRef<Card | null>(null);
   const ledgeItem = !!st.current && (st.current.kind === 'ledge' || st.current.kind === 'offline');
-  const found = st.current ? (ledgeItem ? ledge.card(st.current) : cardOf(st.current, byId.get(st.current.id))) : null;
+  const found = st.current ? (ledgeItem ? ledge.card(st.current) : cardOf(st.current, byId.get(st.current.id), t)) : null;
   if (found) lastCard.current = found;
   const card = st.current ? found ?? (lastCard.current?.id === st.current.id ? lastCard.current : null) : null;
   // An item with nothing to draw (its session gone before it opened) is closed at once.
@@ -183,6 +192,8 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
       if (k === 'd' && onDnd) { e.preventDefault(); onDnd(); return; }
       if (s.current.kind !== 'ask' || s.ack || !quick) return;
       const pending = byId.get(s.current.id)?.pending;
+      // Not read whole: no key answers it here (O opens it).
+      if (pending?.terminal) return;
       if (pending?.kind === 'permission' && k === 'y') { e.preventDefault(); decide(s.current.id, 'accept'); }
       else if (pending?.kind === 'permission' && k === 'n') { e.preventDefault(); decide(s.current.id, 'deny'); }
       else if (pending?.kind === 'question' && /^[1-9]$/.test(k)) { e.preventDefault(); cardEl.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[Number(k) - 1]?.click(); }

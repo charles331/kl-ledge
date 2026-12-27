@@ -31,6 +31,8 @@ export interface Card {
   /** A question no quick answer fits: a form of several questions, or an MCP server's form or link (answered in the terminal).
    *  Ledge Desktop opens it, as a plan. */
   inDesktop?: true;
+  /** A request Ledge did not read whole: why the terminal answers it, and the sentence in place of the kind's own. */
+  note?: string; say?: string;
   /** Ledge's cards: the sentence (`bold`, its part in bold), the line under it, a rig's proposed answers (the suggested one
    *  first), a routine's state (how many « Activer » covers, whether each was read with its key, a refusal for a change). */
   sentence?: string; bold?: string; meta?: string;
@@ -155,7 +157,7 @@ export function Island(p: IslandProps) {
   };
   /** A plan names itself after the sentence (its summary's first line). */
   const title = card.kind === 'plan' && card.text ? card.text.split('\n')[0] : undefined;
-  const hasBody = (card.kind === 'permission' && !!card.cmd) || (card.kind === 'question' && (!!card.text || quick));
+  const hasBody = (card.kind === 'permission' && !!card.cmd) || (card.kind === 'question' && (!!card.text || (quick && !card.inDesktop)));
   const logo = ledge || !card.provider ? <LedgeMark size={ISLAND.logo} /> : <ProviderLogo provider={card.provider} size={ISLAND.logo} />;
   const badge = ledge ? L.badge[card.kind === 'routineFailed' ? 'routine' : card.kind as Exclude<LedgeKind, 'routineFailed'>] : c.badge[card.kind as AgentKind];
   const meta = ledge ? card.meta : [card.project, card.branch].filter(Boolean).join(' · ');
@@ -178,7 +180,7 @@ export function Island(p: IslandProps) {
           </span>
           <div className="di-id">
             <span className="di-line"><span className="di-badge" data-kind={card.kind}>{badge}</span><span className="di-sentence">
-              {ledge ? <Bold text={card.sentence ?? card.who} bold={card.bold} /> : <><b>{card.who}</b> {c.say[card.kind as AgentKind]}{title ? ` · ${title}` : ''}</>}
+              {ledge ? <Bold text={card.sentence ?? card.who} bold={card.bold} /> : <><b>{card.who}</b> {card.say ?? c.say[card.kind as AgentKind]}{title ? ` · ${title}` : ''}</>}
             </span></span>
             {(meta || p.more > 0) && <span className="di-meta">{meta}{p.more > 0 ? <em>{meta ? ' · ' : ''}{c.more(p.more)}</em> : null}</span>}
           </div>
@@ -199,6 +201,7 @@ export function Island(p: IslandProps) {
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); answer(); } }} />
           </>}
         </div>}
+        {card.note && <p className="di-why">{card.note}</p>}
         {!notice && <>
           {nudge && !acting && <span className="di-note" data-tone="bad" role="alert">{c.choose}</span>}
           {card.routine?.stale && !p.failure && <span className="di-note" data-tone="warn" role="status">{card.routine.stale}</span>}
