@@ -259,6 +259,18 @@ export const en: Copy = {
       form: (n: string, server: string) => `${n} waits for your answer to ${server}`, url: (n: string, server: string) => `${n}: ${server} asks you to open a page`,
       inTerminal: 'This form is filled in the terminal.', openTerminal: 'Open the terminal', openPage: 'Open the page'
     },
+    terminal: {
+      says: 'agy says', open: 'Open the terminal', hidden: (n) => `⋯ ${n} hidden ${n === 1 ? 'line' : 'lines'}`,
+      permissionTitle: (n) => `${n} needs your approval`, questionTitle: (n) => `${n} asks you a question`,
+      permission: 'Ledge could not read the whole request. Answer in the terminal.',
+      question: 'Ledge could not read the suggested answers. Answer in the terminal.',
+      unsaid: 'Ledge could not read the question. Answer in the terminal.',
+      cut: (n) => `agy hides ${n} ${n === 1 ? 'line' : 'lines'} of this command. Read all of it in the terminal before you allow it.`,
+      canType: 'In the terminal, tap “Take over” to answer from here.',
+      canRead: 'From here, the terminal is read-only. Answer on the PC, or turn on typing from a linked device on the PC, in Mobile access.',
+      noTerminal: 'This PC does not show its terminals here. Answer on the PC.',
+      hide: 'Hide this alert'
+    },
     branch: 'Branch', asked: 'Asked',
     ago: (age: string) => `${age} ago`,
     context: 'Context of the request',

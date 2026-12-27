@@ -1,4 +1,4 @@
-import type { PhoneSession } from '@ledge/protocol';
+import { askedKind, type PhoneSession } from '@ledge/protocol';
 import { copy, locale } from '../copy';
 import { resendable, type Op } from '../state/operations';
 
@@ -177,7 +177,7 @@ export function closeCuts(session: PhoneSession): string[] {
   if (session.state === 'working') cuts.push(C.working(session.name));
   else if (session.state === 'waiting_permission' || session.state === 'waiting_input') cuts.push(C.turn(session.name));
   const p = session.pending;
-  if (p) cuts.push(p.kind === 'question' ? C.question : C.request);
+  if (p) cuts.push(askedKind(p) === 'question' ? C.question : C.request);
   else if (session.state === 'waiting_permission') cuts.push(C.request);
   else if (session.state === 'waiting_input') cuts.push(C.question);
   const helpers = session.helpers.filter(h => h.state !== 'exited').length;

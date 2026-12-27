@@ -1,6 +1,6 @@
 import { AutoResult } from './AutoMode';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
-import type { McpAsk } from '@ledge/protocol';
+import { readAtLast, type McpAsk, type PhonePending } from '@ledge/protocol';
 import { copy } from '../copy';
 import { consequenceFor, lowRiskNoticeFor } from '../model/consequence';
 import { checkFreeAnswer } from '../model/freeAnswer';
@@ -21,6 +21,7 @@ import { useBannerSlot } from '../ui/layout';
 import { usePlatform } from './device';
 import { DecisionFooter } from './DecisionFooter';
 import { Gone } from './Gone';
+import { CutCommand, whyTerminal } from './TerminalAsk';
 import { MultiQuestionForm, QuestionForm } from './QuestionForm';
 import { Result } from './Result';
 import { buttonClass, iconButtonClass } from '../ui/Button';
@@ -53,6 +54,21 @@ function McpBlock({ mcp, text, sessionId }: { mcp: McpAsk; text: string; session
         <a href={href({ name: 'terminal', sessionId })} className={buttonClass({ variant: url ? 'ghost' : 'primary' })}><Icon name="terminal" />{M.openTerminal}</a>
       </div>
     </div>
+  );
+}
+
+/** A request the PC did not read whole (docs/mockups/ledge-agy-waiting.html): what the agent announced or shows of its command, and why the terminal answers. */
+function TerminalBlock({ item }: { item: InboxItem }): JSX.Element {
+  const said = item.text.trim();
+  return (
+    <>
+      {item.terminal?.why === 'cut' ? <Command text={<CutCommand text={item.text} />} />
+        : item.kind !== 'question' && said ? <div className="my-3.5 rounded-control border border-line bg-well p-3.5">
+          <p className="mb-1 text-small text-muted">{copy.detail.terminal.says}</p>
+          <pre className="font-mono text-small leading-[1.8] break-words whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</pre>
+        </div> : null}
+      <p className="text-body">{whyTerminal(item)}</p>
+    </>
   );
 }
 
@@ -137,6 +153,14 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   const item = requestsOf(sessions).find(i => i.sessionId === sessionId && i.key === key);
   const last = useRef<InboxItem | undefined>(undefined);
   if (item) last.current = item;
+  // A request the PC ends up reading takes the place of the one it could not, for the same wait: this screen follows it.
+  const waiting = state.sessions.get(sessionId)?.pending;
+  const shownPending = useRef<PhonePending | undefined>(undefined);
+  if (item) shownPending.current = waiting;
+  const follows = !item && !!waiting?.key && readAtLast(shownPending.current, waiting);
+  const followed = follows ? waiting.key : undefined;
+  // « Masquer cette alerte » was tapped: once it is gone the screen leaves, as nothing was handled elsewhere.
+  const hiding = useRef(false);
   const outcome = outcomeFor({ sessionId, key }, sessions, ops);
 
   // A shortened request is asked whole once the PC can answer; the store keeps the whole body after.
@@ -155,16 +179,23 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
     try { globalThis.history?.replaceState(globalThis.history.state, '', href(panel ? { name: 'atelier', sessionId, requestKey: next } : { name: 'request', sessionId, key: next })); } catch { /* the page keeps its address */ }
   }, [outcome.kind, next, sessionId]);
 
+  useLayoutEffect(() => {
+    if (!followed) return;
+    setKey(followed);
+    try { globalThis.history?.replaceState(globalThis.history.state, '', href(panel ? { name: 'atelier', sessionId, requestKey: followed } : { name: 'request', sessionId, key: followed })); } catch { /* the page keeps its address */ }
+  }, [followed, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const link = linkView(state);
   const backRoute = { name: 'sessions' } as const;
   // In the panel (design-ux 12:17Z), a decision applied gives the thread back, which says what was decided; so does a request handled
   // elsewhere, but only from the PC's state now (offline, a request gone is never said handled). Every other outcome stays here.
-  const settled = outcome.kind === 'applied' || (item === undefined && !(outcome.kind === 'sending' || outcome.kind === 'uncertain' || outcome.kind === 'rejected' || outcome.kind === 'failed' || outcome.kind === 'changed') && fresh);
+  const settled = outcome.kind === 'applied' || (item === undefined && !follows && !(outcome.kind === 'sending' || outcome.kind === 'uncertain' || outcome.kind === 'rejected' || outcome.kind === 'failed' || outcome.kind === 'changed') && fresh);
   const back = panel?.onBack;
   useEffect(() => { if (settled && back) back(); }, [settled, back]);
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
   useEffect(() => {
+    if (settled && hiding.current && !panel) { if (settledRef.current) settledRef.current(); else globalThis.location.hash = href({ name: 'sessions' }); return; }
     if (!settled || !settledRef.current) return;
     const t = setTimeout(() => settledRef.current?.(), RECEIPT_MS);
     return () => clearTimeout(t);
@@ -259,11 +290,12 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   const caps = capabilities?.[req.tool];
   // An MCP server's form or link: nothing of it is answered from here.
   const mcp = req.mcp;
-  const canOther = isQuestion && !mcp && caps?.freeTextAnswer === true;
+  const terminal = req.terminal;
+  const canOther = isQuestion && !mcp && !terminal && caps?.freeTextAnswer === true;
   // OMP (capabilities say so): an ask of several questions is answered together; a dialog with options by tapping one. Else as before.
-  const askQuestions = isQuestion && caps?.questions === true && req.requestId !== undefined && req.questions?.length ? req.questions : undefined;
-  const optionMode = !askQuestions && !mcp && caps?.decide === false && options.length > 0;
-  const answerable = !askQuestions && !optionMode && !mcp && isQuestion && (options.length > 0 || canOther);
+  const askQuestions = isQuestion && !terminal && caps?.questions === true && req.requestId !== undefined && req.questions?.length ? req.questions : undefined;
+  const optionMode = !askQuestions && !mcp && !terminal && caps?.decide === false && options.length > 0;
+  const answerable = !askQuestions && !optionMode && !mcp && !terminal && isQuestion && (options.length > 0 || canOther);
   // The PC asks the device's check for any reply to an OMP dialog that is not low; a phone that cannot give it leaves it to the PC.
   const canConfirm = state.device?.confirm === true && platform;
   const guarded = req.risk !== 'low';
@@ -344,9 +376,9 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
         </div>}
         <div className="mt-[22px] mb-3">
           <Badge kind={req.kind} risk={req.risk} />
-          <h1 className={`mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere] ${req.kind === 'permission' ? 'phone-side:hidden' : ''}`}>{req.kind === 'permission' ? copy.detail.commandTitle : mcp ? copy.detail.mcp[mcp.mode](req.botName, mcp.server) : headline(req)}</h1>
+          <h1 className={`mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere] ${req.kind === 'permission' && terminal?.why !== 'unread' ? 'phone-side:hidden' : ''}`}>{terminal?.why === 'unread' && req.kind === 'permission' ? copy.detail.terminal.permissionTitle(req.botName) : req.kind === 'permission' ? copy.detail.commandTitle : mcp ? copy.detail.mcp[mcp.mode](req.botName, mcp.server) : headline(req)}</h1>
         </div>
-        {isQuestion ? (
+        {terminal ? <TerminalBlock item={req} /> : isQuestion ? (
           <>
             {mcp && <McpBlock mcp={mcp} text={req.text} sessionId={sessionId} />}
             {askQuestions && <MultiQuestionForm questions={askQuestions} selected={selected} onToggle={toggle} disabled={busy} />}
@@ -388,13 +420,17 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
         {!fresh && !across && outcome.kind !== 'uncertain' && <div className="mt-4"><Lost onReconnect={onReconnect} /></div>}
       </main>
       <DecisionFooter
-        item={req} outcome={outcome} fresh={fresh} changed={changed} stillPending={item !== undefined} threadHref={threadHref} withThread={!paneHead}
+        item={req} outcome={outcome} fresh={fresh} changed={changed} stillPending={item !== undefined} threadHref={threadHref} withThread={!paneHead && !terminal}
         onReread={() => { setChanged(false); setChoice(null); setPicked(null); setRefused(false); }} onDecide={d => setRefused(!store.decide(sessionId, d, { expect }))}
         answerable={answerable} choice={choosingOther ? options.length : choice} onAnswer={send}
         answerBlocked={choosingOther ? free.problem !== null : choice === null || choice >= options.length}
         onCheck={onReconnect} refused={refused} store={store} deviceConfirm={state.device?.confirm === true}
         optionReply={optionMode ? { canConfirm: guarded ? canConfirm : true, picked: guarded ? picked : null, onBack: () => setPicked(null), onReply: (a, expect) => picked === null ? null : store.reply(sessionId, String(picked + 1), { assertion: a, expect }) } : undefined}
         multi={askQuestions ? { missing, onSend: () => sendAnswers(false), onCancel: () => sendAnswers(true) } : undefined}
+        terminal={terminal ? {
+          access: !state.daemon?.terminal ? 'none' : state.daemon.terminalInput && !state.sessions.get(sessionId)?.readOnly ? 'type' : 'read',
+          onHide: terminal.alert ? () => { hiding.current = store.hideAlert(sessionId, terminal.alert!) !== null; setRefused(!hiding.current); } : undefined
+        } : undefined}
         keys={keys}
       />
       </div>

@@ -1,6 +1,7 @@
 // What the Rigs tab draws from OpenRig's state (docs/mockups/ledge-mobile-refonte/m4-rigs.html): a rig's status, what in it waits on
 // the person, its seats' states, its queue rows' tones, the kernel's routing words. Pure, so the screens and the tests share it.
 import {
+  askedKind,
   COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, KERNEL_RIG, seatsByRole,
   type HumanAsk, type PhoneOpenRigState, type PhoneSession, type RigGraphSeat, type RigSeat, type RigSeatPermission
 } from '@ledge/protocol';
@@ -55,7 +56,7 @@ export function attentionOf(rig: string, sessions: Iterable<PhoneSession>, asks:
   for (const s of sessions) {
     if (s.rig?.name !== rig || !s.pending) continue;
     // Plans and diffs count as permissions, as on the Sessions badge.
-    if (s.pending.kind === 'question') ask += 1; else perm += 1;
+    if (askedKind(s.pending) === 'question') ask += 1; else perm += 1;
   }
   for (const a of asks ?? []) if (a.from.rig === rig && a.kind !== 'update') ask += 1;
   return { perm, ask };
@@ -79,7 +80,7 @@ export function seatState(o: { session?: PhoneSession | undefined; node?: RigSea
   const { session, node, graph } = o;
   if (o.rigStatus === 'stopped') return 'off';
   if (session) {
-    if ((session.pending && session.pending.kind !== 'question') || session.state === 'waiting_permission' || session.state === 'error') return 'perm';
+    if ((session.pending && askedKind(session.pending) !== 'question') || session.state === 'waiting_permission' || session.state === 'error') return 'perm';
     if (session.pending || session.state === 'waiting_input') return 'ask';
     if (session.state === 'starting') return 'starting';
     if (session.state === 'working') return 'work';

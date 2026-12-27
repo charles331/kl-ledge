@@ -1,4 +1,4 @@
-import { isBrowserCapture, toolShortName, type AttachmentRef, type PhoneSession, type ThreadItem as PcItem } from '@ledge/protocol';
+import { askedKind, isBrowserCapture, toolShortName, type AttachmentRef, type PhoneSession, type ThreadItem as PcItem } from '@ledge/protocol';
 import { taskOf, type TaskNotice } from '@ledge/ui/thread/task';
 import { copy } from '../copy';
 import type { LinkState } from '../link/link';
@@ -213,7 +213,7 @@ export function composerState(session: PhoneSession, link: LinkState, sending: b
   if (session.state === 'exited' || session.state === 'error') return off(C.placeholder.ended, 'muted', C.status.ended);
   // As on the desktop: an accord waits in red, a question in amber.
   if (session.pending || session.state === 'waiting_permission' || session.state === 'waiting_input') {
-    const question = session.pending ? session.pending.kind === 'question' : session.state === 'waiting_input';
+    const question = session.pending ? askedKind(session.pending) === 'question' : session.state === 'waiting_input';
     return off(C.placeholder.awaiting, question ? 'attention' : 'approval', C.status.awaiting);
   }
   if (session.state === 'starting') return off(C.placeholder.starting, 'info', C.status.starting);

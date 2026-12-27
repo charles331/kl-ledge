@@ -235,6 +235,8 @@ export interface MobileStore {
   addFolder(id: string, path: string): Promise<ActionResult>;
   /** Removes a folder (of any machine) from a project. Resolves when the PC answers. */
   removeFolder(id: string, machine: string, path: string): Promise<ActionResult>;
+  /** « Masquer cette alerte » on a request the PC did not read (`terminal.alert`). The op's id, or null when nothing was sent. */
+  hideAlert(id: string, alert: string): string | null;
   interrupt(id: string): string | null;
   /** Closes the session (`session.close`) with the device's assertion over it. The op's id, or null when nothing was sent (not ready, a close already on its way). */
   sessionClose(id: string, assertion: Assertion): string | null;
@@ -1042,6 +1044,11 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
       entry.promise = promise;
       forgetting = entry;
       return promise;
+    },
+
+    hideAlert(id, alert) {
+      if (!state.sessions.has(id)) return null;
+      return write(op => ({ type: 'session.alert.hide', op, id, alert }));
     },
 
     interrupt(id) {

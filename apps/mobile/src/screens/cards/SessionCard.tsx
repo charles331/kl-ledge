@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { PhoneSession } from '@ledge/protocol';
+import { cutParts, type PhoneSession } from '@ledge/protocol';
 import { copy } from '../../copy';
 import { alwaysLabel, alwaysScope, type CardMode } from '../../model/cards';
 import { consequenceFor } from '../../model/consequence';
@@ -16,6 +16,7 @@ import { Dot, Pill, RuntimeTag } from '../../ui/kit/marks';
 import { isApple } from '../device';
 import { useDeviceCheck, type CheckProblem } from './check';
 import { Leaving, Receipt } from './Receipt';
+import { Gap, whyTerminal } from '../TerminalAsk';
 import { useShortcuts } from '../../ui/keys';
 import { useWideSide } from '../../ui/layout';
 
@@ -192,6 +193,8 @@ export function SessionCard(p: SessionCardProps) {
     switch (mode.kind) {
       case 'examine':
         return <a href={open} className={kitButtonClass({ size: 'sm', className: 'self-start' })}>{copy.cards.examine}<Icon name="chevron" className="size-4" /></a>;
+      case 'terminal':
+        return null;
       case 'readOnly':
         return hint(copy.decide.readOnly);
       case 'answerOnPc':
@@ -276,6 +279,29 @@ export function SessionCard(p: SessionCardProps) {
       }
     }
   })();
+
+  // Not read whole by the PC (docs/mockups/ledge-agy-waiting.html): what was read, why, and the way to the terminal; no answer here.
+  if (item.terminal) {
+    const T = copy.detail.terminal, asks = item.kind === 'question', cutCommand = item.terminal.why === 'cut';
+    return (
+      <Card tone={asks ? 'ask' : 'perm'} selected={selected} label={copy.cards.region(copy.cards.kindName[item.kind], bot, item.repo)}>
+        <a href={open} className="-m-1 flex min-w-0 items-center gap-[7px] rounded-md p-1 active:bg-raised">
+          <Dot state={asks ? 'ask' : 'perm'} />
+          <b className="min-w-0 truncate font-semibold">{asks ? kindWord : cutCommand ? copy.cards.line.permission : T.permissionTitle(bot)}</b>
+          <span className="flex-1" />
+          <span className="font-mono text-small whitespace-nowrap text-muted">{ageLabel(item.since, Date.now())}</span>
+        </a>
+        {rejectedWhy && hint(rejectedWhy, true)}
+        {cutCommand ? <a href={open} className="flex flex-col items-start gap-1.5">{cutParts(item.text).map((x, i) => (typeof x === 'string' ? <span key={i} className="block w-full"><RequestCode>{x}</RequestCode></span> : <span key={i} className="font-mono text-small"><Gap n={x.hidden} /></span>))}</a>
+          : !item.text.trim() ? null
+          : asks ? <a href={open} className="block text-body [overflow-wrap:anywhere]">{item.text}</a>
+          : <a href={open} className="block"><RequestCode>{item.text}</RequestCode></a>}
+        {hint(whyTerminal(item))}
+        {store.getState().daemon?.terminal && <a href={href({ name: 'terminal', sessionId: item.sessionId })} className={kitButtonClass({ size: 'sm', className: 'self-start' })}><Icon name="terminal" className="size-4" />{T.open}</a>}
+        {sending && hint(copy.decide.sending)}
+      </Card>
+    );
+  }
 
   const kindName = high ? copy.cards.kindName.permission : copy.cards.kindName[item.kind];
   return (

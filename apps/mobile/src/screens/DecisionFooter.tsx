@@ -10,6 +10,7 @@ import type { ConfirmedExpect, MobileStore } from '../state/store';
 import { usePlatform } from './device';
 import { OnPc, RiskConfirm, type ConfirmReason } from './RiskConfirm';
 import { buttonClass } from '../ui/Button';
+import { Icon } from '../ui/icons';
 import { useShortcuts } from '../ui/keys';
 import { alwaysLabel, alwaysScope } from '../model/cards';
 import { AutoButton, AutoLine, AutoNotice, useAutoMode } from './AutoMode';
@@ -48,6 +49,8 @@ export interface DecisionFooterProps {
    * PC (else the PC answers); `picked` the option tapped, awaiting the device's confirmation; `onReply` sends it with the assertion.
    */
   optionReply?: { canConfirm: boolean; picked: number | null; onBack: () => void; onReply: (assertion: Assertion, expect: ConfirmedExpect) => string | null } | undefined;
+  /** The request is answered in the terminal: what this PC lets the phone do there, and « Masquer cette alerte » where it can. */
+  terminal?: { access: 'type' | 'read' | 'none'; onHide?: (() => void) | undefined } | undefined;
   /** An OMP `ask` of several questions: how many have no choice yet, and what sending or declining does. */
   multi?: { missing: number; onSend: () => void; onCancel: () => void } | undefined;
   /** A wide screen (m1-a-toi.html §12): the buttons on one row, and Y / N decide from the keyboard. */
@@ -76,7 +79,7 @@ function reasonText(item: InboxItem, r: Extract<Outcome, { kind: 'rejected' | 'f
  * footer never offers one it could not honour. A high-impact accept is confirmed with the device when the PC checks it (`RiskConfirm`), else done on the PC.
  */
 export function DecisionFooter(p: DecisionFooterProps) {
-  const { item, outcome, fresh, changed, stillPending, onReread, onDecide, answerable = false, choice = null, onAnswer, answerBlocked = false, onCheck, refused = false, store, deviceConfirm = false, optionReply, multi, keys = false, withThread: threadShown = true } = p;
+  const { item, outcome, fresh, changed, stillPending, onReread, onDecide, answerable = false, choice = null, onAnswer, answerBlocked = false, onCheck, refused = false, store, deviceConfirm = false, optionReply, multi, terminal, keys = false, withThread: threadShown = true } = p;
   const D = copy.decide;
   const [checking, setChecking] = useBusy();
   const platform = usePlatform();
@@ -84,7 +87,7 @@ export function DecisionFooter(p: DecisionFooterProps) {
   const onPc = item.risk === 'high' || (outcome.kind === 'rejected' && outcome.reason === 'confirm_required');
   const live = fresh && !changed && stillPending;
   // Allow and Deny as two plain buttons (no question, no device check, nothing on the PC): the only footer Y / N may answer.
-  const plain = item.kind !== 'question' && !optionReply && !multi && !answerable && !onPc;
+  const plain = item.kind !== 'question' && !optionReply && !multi && !answerable && !onPc && !terminal;
   // « Toujours » where the agent offers it, in the words of what it grants (m2-toujours.html §1); never for a high-impact accept (m1-a-toi.html §4).
   const always = plain && offers(item.tool, item.kind, 'always', item);
   const scope = alwaysScope(item);
@@ -120,11 +123,19 @@ export function DecisionFooter(p: DecisionFooterProps) {
 
   // An MCP server's form or link: its card says it is answered in the terminal, and leads there; no free answer is missing.
   if (item.mcp) return wrap(null);
-  if (item.kind === 'question' && !answerable && !optionReply && !multi) return wrap(null, D.answerOnPc);
+  if (item.kind === 'question' && !terminal && !answerable && !optionReply && !multi) return wrap(null, D.answerOnPc);
 
   const confirmable = optionReply ? optionReply.canConfirm && guard !== undefined : onPc && !answerable && guard !== undefined;
   const deviceReason: ConfirmReason | undefined = outcome.kind === 'rejected' && (outcome.reason === 'assertion_expired' || outcome.reason === 'assertion_invalid' || outcome.reason === 'confirm_required') ? outcome.reason : undefined;
-  const buttons = (enabled: boolean) => optionReply ? (
+  const T = copy.detail.terminal;
+  const buttons = (enabled: boolean) => terminal ? (
+    <div className="flex flex-col gap-2.5">
+      {terminal.access !== 'none' && <a href={href({ name: 'terminal', sessionId: item.sessionId })} className={full('primary')}><Icon name="terminal" />{T.open}</a>}
+      {item.terminal?.why === 'cut' && <button type="button" disabled={!enabled} onClick={() => onDecide('deny')} className={full()}>{D.deny}</button>}
+      {terminal.onHide && <button type="button" disabled={!enabled} onClick={terminal.onHide} className={full('ghost')}>{T.hide}</button>}
+      <p className="text-center text-small text-muted">{!fresh ? D.offlineHint : terminal.access === 'type' ? T.canType : terminal.access === 'read' ? T.canRead : T.noTerminal}</p>
+    </div>
+  ) : optionReply ? (
     // The options are in the page; this is the card of the one tapped, or where the PC takes over.
     !confirmable ? <OnPc /> : optionReply.picked !== null && guard ? (
       <RiskConfirm store={guard} item={item} enabled={enabled} reason={deviceReason} onConfirm={optionReply.onReply} onDeny={optionReply.onBack} denyLabel={copy.answers.change} />
@@ -169,7 +180,7 @@ export function DecisionFooter(p: DecisionFooterProps) {
       {autoOffered && <AutoNotice problem={auto.problem} />}
     </div>
   );
-  const linkHint = !fresh ? D.offlineHint : optionReply ? (confirmable ? D.answerHint : D.onPcHint) : multi ? D.answerHint : onPc && !answerable && !confirmable ? D.onPcHint : answerable ? D.answerHint : D.hint;
+  const linkHint = terminal ? undefined : !fresh ? D.offlineHint : optionReply ? (confirmable ? D.answerHint : D.onPcHint) : multi ? D.answerHint : onPc && !answerable && !confirmable ? D.onPcHint : answerable ? D.answerHint : D.hint;
   const decide = (notice?: ReactNode) => wrap(<>{notice}{buttons(live)}</>, linkHint);
 
   // A decision in flight or of unknown delivery always comes first: a newer request never hides it.

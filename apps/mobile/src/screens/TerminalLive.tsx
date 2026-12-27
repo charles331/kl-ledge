@@ -20,7 +20,7 @@ import { useDeviceCheck } from './SessionClose';
 import { SessionHead } from './SessionHead';
 import { SessionFoot } from './Thread';
 import { useWide, useWideSide } from '../ui/layout';
-import { CONTEXT_NEAR } from '@ledge/protocol';
+import { askedKind, CONTEXT_NEAR } from '@ledge/protocol';
 import { isApple } from './device';
 
 const L = copy.terminal.live2;
@@ -189,7 +189,7 @@ export function TerminalLive({ store, link, session, storage, makeScreen, forge 
 
   // A request waits on the person: the context keys may show, and the read-only bar says where else it is.
   const waiting = !!session.pending || session.state === 'waiting_permission' || session.state === 'waiting_input';
-  const permission = session.pending?.kind === 'permission' || session.state === 'waiting_permission';
+  const permission = (session.pending && askedKind(session.pending) === 'permission') || session.state === 'waiting_permission';
 
   const backRoute = { name: 'thread', sessionId: session.id } as const;
   const phase = view?.phase ?? 'connecting';

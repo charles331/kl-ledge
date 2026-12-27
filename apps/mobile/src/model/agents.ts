@@ -46,7 +46,7 @@ function statusOf(s: PhoneSession, pending: InboxItem | undefined): AgentRow['st
 export const sessionStatus = (s: PhoneSession): AgentRow['status'] => statusOf(s, requestsOf([s])[0]);
 
 function lastOf(s: PhoneSession, pending: InboxItem | undefined): string {
-  if (pending) return pending.kind === 'question' ? pending.text : (firstLine(pending.text) || copy.kind[pending.kind]);
+  if (pending) return pending.kind === 'question' ? (pending.text || copy.kind.question) : (firstLine(pending.text) || copy.kind[pending.kind]);
   const reply = s.lastReply ? firstLine(s.lastReply.text) : '';
   if (reply) return reply;
   return s.state === 'working' ? copy.agents.working : '';

@@ -17,13 +17,16 @@ export type CardMode =
   | { kind: 'question'; options: string[]; other: boolean }
   | { kind: 'answerOnPc'; options: string[] }
   | { kind: 'readOnly' }
-  | { kind: 'examine' };
+  | { kind: 'examine' }
+  /** Only the terminal answers it: its card says why and opens it. */
+  | { kind: 'terminal' };
 
 /**
  * The card's mode. A plan or a change is examined (§11); so are OMP's own dialogs, which the full request answers
  * (`caps.decide === false`, `caps.questions`). A high-impact accept never offers « Toujours dans ce projet » (§4).
  */
 export function cardMode(item: InboxItem, caps: { decide?: boolean; freeTextAnswer?: boolean; questions?: boolean } | undefined, readOnly: boolean): CardMode {
+  if (item.terminal) return { kind: 'terminal' };
   // An MCP server's form or link is answered in the terminal: its full request says what it asks and opens the terminal.
   if (item.kind === 'plan' || item.kind === 'diff' || item.mcp) return { kind: 'examine' };
   if (caps?.decide === false || (item.kind === 'question' && caps?.questions === true && item.requestId !== undefined && item.questions?.length)) return { kind: 'examine' };
