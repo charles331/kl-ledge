@@ -1,5 +1,5 @@
 // The words « agy waits, answer in the terminal » adds to every surface, French and English. Every other word is the app's own
-// catalogue. Desktop says « vous », the phone, the island and Ledge's notices « tu », as today.
+// catalogue. Desktop and `ledge tui` say « vous », the phone and the island « tu », as today.
 export type Lang = 'fr' | 'en';
 export const HIDDEN = 26;
 export const W = {
@@ -31,11 +31,11 @@ export const W = {
       cut: (n: number) => `agy cache ${n} lignes. Lis-la en entier dans le terminal avant de l’autoriser.`
     },
     tui: {
-      waits: (n: string) => `${n} attend ton accord`, asks: (n: string) => `${n} te pose une question`,
-      permission: 'Ledge n’a pas pu lire toute la demande. Réponds dans le terminal.',
-      question: 'Ledge n’a pas pu lire les réponses proposées. Réponds dans le terminal.',
-      cut: (n: number) => `agy cache ${n} lignes de cette commande. Lis-la en entier dans le terminal avant de l’autoriser.`,
-      hide: 'Masquer', toast: (n: string) => `Réponds à ${n} dans son terminal : a pour l’ouvrir.`
+      waits: (n: string) => `${n} attend votre accord`, asks: (n: string) => `${n} vous pose une question`,
+      permission: 'Ledge n’a pas pu lire toute la demande. Répondez dans le terminal.',
+      question: 'Ledge n’a pas pu lire les réponses proposées. Répondez dans le terminal.',
+      cut: (n: number) => `agy cache ${n} lignes de cette commande. Lisez-la en entier dans le terminal avant de l’autoriser.`,
+      hide: 'Masquer', toast: (n: string) => `Répondez à ${n} dans son terminal : a pour l’ouvrir.`
     }
   },
   en: {
