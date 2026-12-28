@@ -2359,6 +2359,24 @@ export const en: Messages = {
         noRequest: 'No linked request.', noRequestLoose: 'No linked request: this task has no mission.',
         permissionNeeded: 'Permission needed', allowOnce: 'Allow once', refuse: 'Deny',
         unknownCommand: 'The exact command is not known here. Open the session to read it and answer.',
+        written: (who: string) => `${who} describes the action in its own words: there is no exact command. Read the details before you answer.`,
+        many: {
+          count: (i: number, n: number) => `${i} of ${n}`,
+          countTitle: (n: number) => `${n} requests wait for you on this mission. The card and the panel show the same one.`,
+          nav: (i: number, n: number) => `Request ${i} of ${n}`, oldest: 'the oldest', prev: 'Previous request', next: 'Next request',
+          afterSent: (who: string) => `Answer sent to ${who}. Here is the next one.`
+        },
+        refs: { number: 'Request number', cites: 'It cites', copy: 'Copy', copied: 'Copied' },
+        read: {
+          at: (t: string) => `live · read at ${t}`, partial: (t: string) => `partial read · last full read at ${t}`, offline: (t: string) => `offline · last read at ${t}`,
+          title: 'Ledge reads the board again every 15 seconds and whenever something changes in OpenRig.',
+          partialTitle: 'OpenRig is answering slowly: the last reads did not bring everything back. What was not read again stays on screen.'
+        },
+        maybe: {
+          label: 'maybe settled', title: (t: string) => `Not seen again since ${t}: it may have been settled or closed since.`,
+          note: (t: string) => `Maybe already settled: OpenRig could not read everything again since ${t}. You can answer; if it was, Ledge will tell you.`,
+          count: (k: number) => `${k} maybe settled`
+        },
         runnerCommand: 'The agent does not give the exact command. You can deny it here, or answer in OpenRig.', runnerOnly: 'The agent does not give the exact command. Answer in OpenRig.',
         active: 'The buttons are active.',
         maskedCommand: 'OpenRig masked a part of it that looks like a secret.',

@@ -280,7 +280,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
           <div role="row" className="orb-cells">
             {columns.map(c => (
               <div key={c} role="gridcell" className={`orb-cell c-${c}`}>
-                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x.holder?.seat)} attach={attachOf(x)} />)}
+                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x.holder?.seat)} attach={attachOf(x)} machine={machine} asks={asks} />)}
               </div>
             ))}
           </div>

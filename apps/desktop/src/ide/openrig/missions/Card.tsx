@@ -1,10 +1,11 @@
 import { useEffect, useRef, type JSX, type ReactNode } from 'react';
-import type { BoardCard } from '@ledge/protocol';
+import type { BoardCard, HumanAsk } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { spanOf } from '../../../list/time';
 import { AttachForm } from './AttachForm';
 import { DeniedMark, DeniedWaits, deniedOnCard } from './Denied';
 import { isLate, seatShown, type Attaching } from './model';
+import { asksOf, shownAsk, useShownAsks } from './shownAsk';
 
 /** « 3 min », « 2 h », « à l'instant »: how long ago `iso` was. */
 export function useAge(): (iso: string | undefined) => string {
@@ -70,13 +71,18 @@ export interface CardAttach {
  * nobody took for LATE_MS turns amber and says since when; a delivered one says its result (docs/mockups/ledge-suivi-demandes.html). The card is a container: a button stretched under its text opens the panel, and its own controls (the agent's name, « Sans mission ») sit above that button.
  * `openSeat` opens the holder's session, when Ledge knows it. `attach` absent: this machine cannot attach a task.
  */
-export function Card({ card, selected, onOpen, openSeat, attach }: {
+export function Card({ card, selected, onOpen, openSeat, attach, machine = 'local', asks = [] }: {
   card: BoardCard; selected: boolean; onOpen(): void;
+  /** The machine of the board, and the asks it knows: a card with several asks says which one it shows. */ machine?: string; asks?: readonly HumanAsk[];
   openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const age = useAge(), label = useKindLabel(), factOf = useFact();
+  // Several asks on the mission: the card shows the one its panel shows, and which of how many (docs/mockups/ledge-openrig-board-asks.md, 2–3).
+  useShownAsks();
+  const open = card.column === 'mine' ? asksOf(machine, card, asks) : [];
+  const showing = open.length > 1 ? shownAsk(machine, card.id, open) : undefined;
   const ended = card.column === 'delivered';
   const waiting = card.column === 'mine' || card.column === 'waiting';
   // #196: an « Autorisation » Ledge raised from an auto-mode refusal shows the refused action and its reason in place of its question.
@@ -85,7 +91,8 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
   const late = isLate(card);
   // The latest news not seen yet (card 2), with its blue dot: in place of the fact, but never of what waits on the person nor of a late take.
   const news = card.news && card.column !== 'mine' && !late && !denied ? card.news : undefined;
-  const fact: ReactNode = late && who ? m.follow.late(who, age(card.since))
+  const fact: ReactNode = showing ? showing.summary
+    : late && who ? m.follow.late(who, age(card.since))
     : news ? <><b title={news.by}>{seatShown(news.by, m.coordinatorName).name}</b>{m.follow.colon}{news.title}</>
     : card.column === 'delivered' && card.kind === 'delivered' && card.fact ? <><span className="orb-result-ok">{m.follow.result}</span> · {card.fact}</>
     : factOf(card);
@@ -110,6 +117,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
       <span className="kc-sl">
         <span className="kc-state">
           <span>{label(card)}</span>
+          {showing && <span className="kc-count" title={m.many.countTitle(open.length)}>{m.many.count(open.indexOf(showing) + 1, open.length)}</span>}
           {denied && <DeniedMark />}
           {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
           {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}

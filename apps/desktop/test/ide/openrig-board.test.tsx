@@ -7,8 +7,9 @@ import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
 import { QUIET_MS } from '../../src/ide/openrig/missions/model';
+import { forgetShownAsks } from '../../src/ide/openrig/missions/shownAsk';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); forgetShownAsks(); });
 afterEach(() => cleanup());
 
 function fake() {
@@ -1715,6 +1716,86 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     });
   });
 
+  // docs/mockups/ledge-openrig-board-asks.md (validated 2026-12-28 08:17Z).
+  describe('a permission its agent wrote itself, and several asks on one mission', () => {
+    const lead = { seat: 'pilot-lead@hold-app', rig: 'hold-app', role: 'lead' };
+    const written = (id: string, o: Partial<HumanAsk> = {}) => ask(id, { from: lead, summary: `Pousser ${id} et ouvrir sa PR`, body: `Demande d’accord : pousser la branche ${id}.`,
+      questions: [{ id: 'permission', question: `Pousser ${id} et ouvrir sa PR vers main ?`, options: [{ id: 'oui', label: 'Oui, autorisé', recommended: false }, { id: 'non', label: 'Non', recommended: false }], answer: null }], ...o });
+    const MISSION_ASKS = (...ids: string[]) => ({ ...PERMISSION, title: 'hold-sources-distantes', holder: { seat: lead.seat }, asks: ids });
+    const WRITTEN = 'pilot-lead décrit l’action en ses propres mots : il n’y a pas de commande exacte. Lis le détail avant de répondre.';
+
+    it('its own choices, none standing out, no « Répondre autrement… », the details unfolded, and the line that says so', async () => {
+      const m = await open(MISSION_ASKS('w1'), { asks: [written('w1')] });
+      expect(need()).toHaveTextContent(/^Autorisation requise · pilot-lead/);
+      expect(need()).toHaveTextContent(WRITTEN);
+      expect(need()).not.toHaveTextContent('La commande exacte n’est pas connue ici');
+      expect(need()!.querySelector(':scope > pre')).toBeNull();
+      expect(button('Oui, autorisé')).not.toHaveClass('p');
+      expect(button('Non')).not.toHaveClass('p');
+      expect(inPanel().queryByRole('button', { name: 'Répondre autrement…' })).toBeNull();
+      expect(button('Détails')).toHaveAttribute('aria-expanded', 'true');
+      expect(need()).toHaveTextContent('Demande d’accord : pousser la branche w1.');
+      await userEvent.click(button('Oui, autorisé'));
+      expect(m.answer).toHaveBeenCalledWith('local', 'w1', { kind: 'choice', questionId: 'permission', optionId: 'oui' });
+    });
+    it('a choice for good stays left out', async () => {
+      await open(MISSION_ASKS('w1'), { asks: [written('w1', { questions: [{ id: 'permission', question: 'Pousser ?', options: [{ id: 'oui', label: 'Oui', recommended: false }, { id: 'always', label: 'Oui, toujours', recommended: false }, { id: 'non', label: 'Non', recommended: false }], answer: null }] })] });
+      expect(inPanel().queryByRole('button', { name: 'Oui, toujours' })).toBeNull();
+      expect(button('Oui')).toBeTruthy();
+    });
+    it('with no choice at all, or a body that came cut, it stays what it was: the command is not known here', async () => {
+      await open(MISSION_ASKS('w1'), { asks: [written('w1', { questions: [{ id: 'permission', question: 'Pousser ?', options: [], answer: null }] })] });
+      expect(need()).toHaveTextContent('La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.');
+      expect(need()).not.toHaveTextContent(WRITTEN);
+      cleanup(); forgetShownAsks();
+      await open(MISSION_ASKS('w1'), { asks: [written('w1', { bodyTruncated: true })] });
+      expect(need()).toHaveTextContent('La commande exacte n’est pas connue ici');
+      expect(inPanel().queryByRole('button', { name: 'Oui, autorisé' })).toBeNull();
+    });
+    it('the ask\'s own number with « Copier », and what it cites, each named', async () => {
+      await open(MISSION_ASKS('w1'), { asks: [written('w1', { evidenceRef: 'qitem-review-1' })] });
+      const refs = need()!.querySelector('.orb-refs')!;
+      expect(refs).toHaveTextContent('Numéro de la demandew1Copier');
+      expect(refs).toHaveTextContent('Elle citeqitem-review-1');
+      cleanup(); forgetShownAsks();
+      await open(MISSION_ASKS('w1'), { asks: [written('w1')] });
+      expect(need()!.querySelector('.orb-refs')).not.toHaveTextContent('Elle cite');
+    });
+    it('« 1 sur 3 » on the card and « Demande 1 sur 3 » in the panel; ‹ › go through them, and the card follows', async () => {
+      const asks = [written('w1', { createdAt: ago(9) }), written('w2', { createdAt: ago(8) }), written('w3', { createdAt: ago(7) })];
+      await open(MISSION_ASKS('w3', 'w1', 'w2'), { asks });
+      const kc = cardOf('hold-sources-distantes');
+      expect(kc.querySelector('.kc-count')).toHaveTextContent('1 sur 3');
+      expect(kc.querySelector('.kc-count')).toHaveAttribute('title', '3 demandes t’attendent sur cette mission. La carte et le panneau montrent la même.');
+      expect(kc).toHaveTextContent('Pousser w1 et ouvrir sa PR');
+      expect(panel().querySelector('.orb-nav')).toHaveTextContent('Demande 1 sur 3 · la plus ancienne');
+      expect(button('Demande précédente')).toBeDisabled();
+      await userEvent.click(button('Demande suivante'));
+      expect(panel().querySelector('.orb-nav-n')).toHaveTextContent(/^Demande 2 sur 3$/);
+      expect(need()).toHaveTextContent('Pousser w2 et ouvrir sa PR vers main ?');
+      expect(kc.querySelector('.kc-count')).toHaveTextContent('2 sur 3');
+      expect(kc).toHaveTextContent('Pousser w2 et ouvrir sa PR');
+      await userEvent.click(button('Demande suivante'));
+      expect(button('Demande suivante')).toBeDisabled();
+      expect(kc.querySelector('.kc-count')).toHaveTextContent('3 sur 3');
+    });
+    it('after an answer, the next one with « Réponse envoyée à … Voici la suivante. », and the card counts one fewer', async () => {
+      const asks = [written('w1', { createdAt: ago(9) }), written('w2', { createdAt: ago(8) }), written('w3', { createdAt: ago(7) })];
+      await open(MISSION_ASKS('w1', 'w2', 'w3'), { asks });
+      await userEvent.click(button('Oui, autorisé'));
+      await act(async () => {});
+      expect(panel().querySelector('.orb-after')).toHaveTextContent('Réponse envoyée à pilot-lead. Voici la suivante.');
+      expect(panel().querySelector('.orb-nav')).toHaveTextContent('Demande 1 sur 2 · la plus ancienne');
+      expect(need()).toHaveTextContent('Pousser w2 et ouvrir sa PR vers main ?');
+      expect(cardOf('hold-sources-distantes').querySelector('.kc-count')).toHaveTextContent('1 sur 2');
+    });
+    it('a single ask: no count, no way through, the card\'s own words', async () => {
+      await open(MISSION_ASKS('w1'), { asks: [written('w1')] });
+      expect(cardOf('hold-sources-distantes').querySelector('.kc-count')).toBeNull();
+      expect(panel().querySelector('.orb-nav')).toBeNull();
+    });
+  });
+
   describe('only what was read whole can be approved', () => {
     const UNKNOWN = 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.';
     const FENCE = (action: string, after = 'Shown as Claude Code gave it.', tool = 'Bash') => `dev-back's Claude Code is waiting.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\n${after} OpenRig changes nothing in the request.`;
@@ -1750,7 +1831,6 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     it.each([
       ['cut by OpenRig', FENCE('git push', 'Shown as Claude Code gave it, cut at 4000 characters.'), {}],
       ['masked', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'), {}],
-      ['not quoted', 'dev-back is waiting.', {}],
       ['in a body that came cut', FENCE('git push'), { bodyTruncated: true }]
     ])('on the queue, an action %s: no button', async (_what, body, o) => {
       await open(QUEUED, { asks: [perm('ask-p', body, o)] });
