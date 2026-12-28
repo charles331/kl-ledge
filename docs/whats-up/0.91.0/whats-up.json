@@ -1,0 +1,16 @@
+{
+  "version": "0.91.0",
+  "items": [
+    {
+      "id": "missions-asks",
+      "title": "Plusieurs demandes sur une mission",
+      "text": "Une carte de mission dit combien de demandes t’attendent : réponds-y l’une après l’autre depuis son panneau. Une autorisation écrite par l’agent s’y règle avec ses propres réponses.",
+      "video": "missions-asks.mp4",
+      "poster": "missions-asks-poster.png",
+      "en": {
+        "title": "Several requests on one mission",
+        "text": "A mission’s card says how many requests wait for you: answer them one after the other from its panel. A permission the agent wrote itself is settled there with its own answers."
+      }
+    }
+  ]
+}

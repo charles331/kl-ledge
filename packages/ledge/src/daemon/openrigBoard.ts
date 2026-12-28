@@ -299,6 +299,9 @@ export function createBoard(deps: BoardDeps): BoardService {
   const sent = createSent(now);
   let stalled: BoardCard[] = [];
   let missed = false;
+  /** When the board was last read in full (ISO): « dernière lecture complète à 07:12 » while reads are partial. */
+  let fullReadAt: string | undefined;
+  const full = (): Pick<BoardRead, 'fullReadAt'> => (fullReadAt ? { fullReadAt } : {});
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
   let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), askCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
@@ -578,7 +581,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   const read = async (): Promise<BoardRead> => {
     const st = await deps.state();
     const where = reach(st);
-    if (!('url' in where)) { stalled = []; return { openrig: where.openrig, missions: [], cards: [] }; }
+    if (!('url' in where)) { stalled = []; return { openrig: where.openrig, missions: [], cards: [], ...full() }; }
     const q = queueReader({ http: deps.http, url: where.url, journals, closed });
     let partial = false;
     const t = now();
@@ -603,7 +606,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     ]);
     // Without the open rows the board would look emptied: say OpenRig cannot be read, so a front keeps its last board. No `offline`: that word
     // is a machine's that does not answer, and this one does.
-    if (!open) return { openrig: 'unreachable', missions: [], cards: [] };
+    if (!open) return { openrig: 'unreachable', missions: [], cards: [], ...full() };
     const listed = new Map<string, Json>();
     for (const r of [...(changed ?? []), ...open]) { q.keep(r); const id = str(r.qitemId); if (id) listed.set(id, r); }
 
@@ -839,7 +842,9 @@ export function createBoard(deps: BoardDeps): BoardService {
     } : undefined;
     if (q.partial() || out.some(c => c.partial)) partial = true;
     missed = q.missed();
-    return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}) };
+    const readAt = iso(t);
+    if (!partial) fullReadAt = readAt;
+    return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}), readAt, ...full() };
   };
 
   /** Each card's news of its last detail, for `newsOf`; the oldest cards leave past `CARD_NEWS_MAX`. */

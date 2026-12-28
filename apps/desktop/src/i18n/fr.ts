@@ -2529,6 +2529,26 @@ export const fr = {
         /** What the mission needs from the person, on top of its panel. */
         permissionNeeded: 'Autorisation requise', allowOnce: 'Autoriser une fois', refuse: 'Refuser',
         unknownCommand: 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.',
+        /** docs/mockups/ledge-openrig-board-asks.md: a permission its agent wrote itself, several asks on one mission, an ask's number, when the board was read, an ask that may be settled. */
+        written: (who: string) => `${who} décrit l’action en ses propres mots : il n’y a pas de commande exacte. Lis le détail avant de répondre.`,
+        many: {
+          count: (i: number, n: number) => `${i} sur ${n}`,
+          countTitle: (n: number) => `${n} demandes t’attendent sur cette mission. La carte et le panneau montrent la même.`,
+          nav: (i: number, n: number) => `Demande ${i} sur ${n}`, oldest: 'la plus ancienne', prev: 'Demande précédente', next: 'Demande suivante',
+          afterSent: (who: string) => `Réponse envoyée à ${who}. Voici la suivante.`
+        },
+        refs: { number: 'Numéro de la demande', cites: 'Elle cite', copy: 'Copier', copied: 'Copié' },
+        read: {
+          at: (t: string) => `en direct · lu à ${t}`, partial: (t: string) => `lecture partielle · dernière lecture complète à ${t}`, offline: (t: string) => `hors ligne · dernière lecture à ${t}`,
+          partialNone: 'lecture partielle · pas encore de lecture complète',
+          title: 'Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig.',
+          partialTitle: 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.'
+        },
+        maybe: {
+          label: 'peut-être réglée', title: (t: string) => `Pas revue depuis ${t} : elle a peut-être été réglée ou close entre-temps.`,
+          note: (t: string) => `Peut-être déjà réglée : OpenRig n’a pas pu tout relire depuis ${t}. Tu peux répondre ; si elle l’était, Ledge te le dira.`,
+          count: (k: number) => `dont ${k} peut-être ${k > 1 ? 'réglées' : 'réglée'}`
+        },
         runnerCommand: 'L’agent ne donne pas la commande exacte. Tu peux refuser ici, ou répondre dans OpenRig.', runnerOnly: 'L’agent ne donne pas la commande exacte. Réponds dans OpenRig.',
         /** Said to a screen reader when a decision that took the place of another can be answered. */ active: 'Les boutons sont actifs.',
         maskedCommand: 'Une partie est masquée par OpenRig : elle ressemble à un secret.',

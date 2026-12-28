@@ -465,7 +465,12 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
   let known = new Map<string, HumanAsk>();
   /** Whose asks `known` (and the rows read) are: a change of default person forgets them, so one person never sees another's. */
   let knownFor: string | null = null;
-  const forget = () => { known = new Map(); rows.clear(); knownFor = null; };
+  const forget = () => { known = new Map(); rows.clear(); knownFor = null; seenAt.clear(); };
+  /** When a read last listed each ask (ISO): one kept since without being listed again (a partial or failed read) is « peut-être
+   *  réglée », « pas revue depuis » that time. */
+  const seenAt = new Map<string, string>();
+  const keep = (a: HumanAsk): HumanAsk => { const at = seenAt.get(a.id); return a.keptSince || !at ? a : { ...a, keptSince: at }; };
+  const seen = ({ keptSince: _, ...a }: HumanAsk): HumanAsk => a;
   const sorted = (channel: HumanChannel, asks: HumanAsk[], partial: boolean): HumanList => {
     // The pressing first (critical, then urgent: the team's rule is `--priority urgent`, never `--alert`), then the most recent.
     asks.sort((x, y) => RANK[x.priority] - RANK[y.priority] || y.updatedAt.localeCompare(x.updatedAt));
@@ -476,7 +481,7 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     const b = await base();
     if ('channel' in b) {
       if (b.channel.state !== 'unreachable') forget();
-      return sorted(b.channel, [...known.values()], b.channel.state === 'unreachable' && known.size > 0);
+      return sorted(b.channel, [...known.values()].map(keep), b.channel.state === 'unreachable' && known.size > 0);
     }
     // `view=default`: the default person's queue only. Without it OpenRig's Feed shows every registered person's asks, and an answer
     // here would settle someone else's with the primary user's authority.
@@ -484,7 +489,7 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     if (a.status !== 200 || !AttentionShape.safeParse(a.json).success) {
       const message = a.status === 200 ? 'attention answered something Ledge cannot read' : a.status ? `attention answered HTTP ${a.status}` : "OpenRig's daemon did not answer";
       const channel: HumanChannel = { state: 'unreachable', person: null, slack: false, message };
-      return sorted(channel, [...known.values()], known.size > 0);
+      return sorted(channel, [...known.values()].map(keep), known.size > 0);
     }
     const perspective = obj(obj(a.json).perspective);
     const address = str(obj(perspective.actingAs).person);
@@ -513,12 +518,17 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     for (const r of refs) {
       const got = await row(b.url, r.id, r.at);
       if (got === 'gone') continue;
-      const ask = got === 'failed' ? (partial = true, known.get(r.id) ?? fromAttention(r.item, r.kind)) : toAsk(got.row, r.kind);
+      // Listed by this read, though its row could not be read: still open, so not « peut-être réglée ».
+      const had = known.get(r.id);
+      const ask = got === 'failed' ? (partial = true, had ? seen(had) : fromAttention(r.item, r.kind)) : toAsk(got.row, r.kind);
       if (ask) next.set(ask.id, ask);
     }
-    if (sourcePartial) for (const [id, ask] of known) if (!next.has(id) && !refs.some(r => r.id === id)) next.set(id, ask);
+    if (sourcePartial) for (const [id, ask] of known) if (!next.has(id) && !refs.some(r => r.id === id)) next.set(id, keep(ask));
     for (const id of rows.keys()) if (!next.has(id)) rows.delete(id);
     known = next;
+    const at = new Date(now()).toISOString();
+    for (const r of refs) seenAt.set(r.id, at);
+    for (const id of seenAt.keys()) if (!next.has(id)) seenAt.delete(id);
     return sorted(channel, [...next.values()], partial);
   };
   /** One read at a time: an older read never lands after a newer one, nor mixes its cache with a later person's. */
