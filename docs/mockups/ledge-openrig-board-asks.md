@@ -162,6 +162,12 @@ about 15 s):
 
 Point 6 is not in it: it only shows when OpenRig is slow.
 
+Its entry in `whats-up.json` (id `missions-asks`, asked by dev-front 2026-12-28 08:42Z):
+- title: « Plusieurs demandes sur une mission » / « Several requests on one mission »;
+- text: « Une carte de mission dit combien de demandes t’attendent : réponds-y l’une après l’autre depuis son panneau. Une autorisation
+  écrite par l’agent s’y règle avec ses propres réponses. » / « A mission’s card says how many requests wait for you: answer them one
+  after the other from its panel. A permission the agent wrote itself is settled there with its own answers. »
+
 ## Questions put to the owner (settled above)
 
 1. Request written by hand: none of its buttons stands out, and there is no « Répondre autrement… ». Is that right, or should « Oui »
