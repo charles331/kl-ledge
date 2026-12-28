@@ -19,6 +19,7 @@ export const WORDS = {
     readAt: (t: string) => `en direct · lu à ${t}`,
     readPartial: (t: string) => `lecture partielle · dernière lecture complète à ${t}`,
     readOffline: (t: string) => `hors ligne · dernière lecture à ${t}`,
+    readPartialNone: 'lecture partielle · pas encore de lecture complète',
     readTitle: 'Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig.',
     partialTitle: 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.',
     // 6. An ask that may already be settled.
@@ -42,6 +43,7 @@ export const WORDS = {
     readAt: (t: string) => `live · read at ${t}`,
     readPartial: (t: string) => `partial read · last full read at ${t}`,
     readOffline: (t: string) => `offline · last read at ${t}`,
+    readPartialNone: 'partial read · no full read yet',
     readTitle: 'Ledge reads the board again every 15 seconds and whenever something changes in OpenRig.',
     partialTitle: 'OpenRig is answering slowly: the last reads did not bring everything back. What was not read again stays on screen.',
     maybe: 'maybe settled',

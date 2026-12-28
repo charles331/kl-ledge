@@ -102,6 +102,7 @@ The line next to the gateway no longer gives the gateway's last event (« dernie
 |---|---|
 | reads come through | « en direct · lu à 07:42:15 », to the second, so that it visibly moves every 15 s |
 | the last reads were partial | « lecture partielle · dernière lecture complète à 07:12 », in the warning colour |
+| partial, and no full read yet (the daemon just started while OpenRig is slow) | « lecture partielle · pas encore de lecture complète », warning colour, same tooltip; no « peut-être réglée » mark, since no full read kept anything |
 | hors ligne (unchanged meaning) | « hors ligne · dernière lecture à 07:12 » |
 
 The tooltip says « Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig. ». When reads are partial it says
