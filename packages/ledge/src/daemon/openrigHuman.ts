@@ -465,10 +465,11 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
   let known = new Map<string, HumanAsk>();
   /** Whose asks `known` (and the rows read) are: a change of default person forgets them, so one person never sees another's. */
   let knownFor: string | null = null;
-  const forget = () => { known = new Map(); rows.clear(); knownFor = null; fullAt = undefined; };
-  /** When the last full read was made (ISO): an ask kept since, not brought back by a partial or failed read, is « peut-être réglée ». */
-  let fullAt: string | undefined;
-  const keep = (a: HumanAsk): HumanAsk => (a.keptSince || !fullAt ? a : { ...a, keptSince: fullAt });
+  const forget = () => { known = new Map(); rows.clear(); knownFor = null; seenAt.clear(); };
+  /** When a read last listed each ask (ISO): one kept since without being listed again (a partial or failed read) is « peut-être
+   *  réglée », « pas revue depuis » that time. */
+  const seenAt = new Map<string, string>();
+  const keep = (a: HumanAsk): HumanAsk => { const at = seenAt.get(a.id); return a.keptSince || !at ? a : { ...a, keptSince: at }; };
   const seen = ({ keptSince: _, ...a }: HumanAsk): HumanAsk => a;
   const sorted = (channel: HumanChannel, asks: HumanAsk[], partial: boolean): HumanList => {
     // The pressing first (critical, then urgent: the team's rule is `--priority urgent`, never `--alert`), then the most recent.
@@ -525,7 +526,9 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     if (sourcePartial) for (const [id, ask] of known) if (!next.has(id) && !refs.some(r => r.id === id)) next.set(id, keep(ask));
     for (const id of rows.keys()) if (!next.has(id)) rows.delete(id);
     known = next;
-    if (!partial) fullAt = new Date(now()).toISOString();
+    const at = new Date(now()).toISOString();
+    for (const r of refs) seenAt.set(r.id, at);
+    for (const id of seenAt.keys()) if (!next.has(id)) seenAt.delete(id);
     return sorted(channel, [...next.values()], partial);
   };
   /** One read at a time: an older read never lands after a newer one, nor mixes its cache with a later person's. */

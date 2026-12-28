@@ -518,8 +518,9 @@ export const HumanAskSchema = z.object({
   questions: z.array(HumanQuestionSchema), createdAt: z.string(), updatedAt: z.string(),
   /** Max's proposal for this goal (the ask's `ledge-goal:<id>` tag), and the team it names when its block reads. */
   goalId: z.string().optional(), team: TeamProposalSchema.optional(),
-  /** « Peut-être réglée » (docs/mockups/ledge-openrig-board-asks.md, 6): the ask is kept from the full read made at this time (ISO), and the
-   *  partial reads since did not bring it back, so it may have been settled meanwhile. Absent: seen by the last read, or an older daemon. */
+  /** « Peut-être réglée » (docs/mockups/ledge-openrig-board-asks.md, 6): the ask was last listed by a read at this time (ISO), and the
+   *  partial or failed reads since did not bring it back, so it may have been settled meanwhile. Absent: listed by the last read, or an
+   *  older daemon. */
   keptSince: z.string().optional()
 });
 export type HumanAsk = z.infer<typeof HumanAskSchema>;

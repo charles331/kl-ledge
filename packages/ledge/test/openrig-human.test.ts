@@ -132,16 +132,43 @@ describe('« À toi » reading', () => {
     const partial = await h.list();
     expect(partial.asks.find(a => a.id === 'qitem-1')?.keptSince).toBe('2026-12-28T07:12:00.000Z');
     expect(partial.asks.filter(a => a.id !== 'qitem-1').every(a => a.keptSince === undefined)).toBe(true);
-    // OpenRig not answering at all: every ask known is kept, each since that same full read.
+    // OpenRig not answering at all: every ask known is kept, each since the last read that listed it.
     up = false; t += 60_000;
     const down = await h.list();
-    expect(down.asks.length).toBeGreaterThan(0);
-    expect(down.asks.every(a => a.keptSince === '2026-12-28T07:12:00.000Z')).toBe(true);
+    expect(down.asks.length).toBeGreaterThan(1);
+    for (const a of down.asks) expect(a.keptSince, a.id).toBe(a.id === 'qitem-1' ? '2026-12-28T07:12:00.000Z' : '2026-12-28T07:42:00.000Z');
     // Listed again by a full read: no mark.
     up = true; attention = ATTENTION; t += 60_000;
     const again = await h.list();
     expect(again.partial).toBeUndefined();
     expect(again.asks.every(a => a.keptSince === undefined)).toBe(true);
+  });
+
+  it('« pas revue depuis » is when a read last listed the ask, a partial one included; one listed whose row cannot be read is not marked', async () => {
+    const without1 = { ...ATTENTION, items: ATTENTION.items.filter(i => i.id !== 'queue:qitem-1') };
+    // Each listing moves qitem-1's time, so its row is read again (a row unchanged is taken from the cache, never re-read).
+    const listing = (at: string, partial: boolean) => ({ ...ATTENTION, items: ATTENTION.items.map(i => (i.id === 'queue:qitem-1' ? { ...i, at } : i)),
+      ...(partial ? { sources: [{ source: 'queue', state: 'partial' }] } : {}) });
+    const PARTIAL_WITHOUT1 = { ...without1, sources: [{ source: 'queue', state: 'partial' }] };
+    let t = Date.parse('2026-12-28T07:12:00.000Z'), attention: unknown = without1, rowDown = false, rowReads = 0;
+    const f = fake({ detail: id => { if (id !== 'qitem-1') return undefined; rowReads++; return rowDown ? { status: 500, json: {} } : undefined; } });
+    const h = createHumanChannel({ state: async () => RUNNING, run: f.run, now: () => t, http: async (m, u, b) =>
+      (u.endsWith('/api/attention?view=default') ? { status: 200, json: attention } : f.http(m, u, b)) });
+    const one = async () => (await h.list()).asks.find(a => a.id === 'qitem-1');
+    // A full read without qitem-1, then a partial one that lists it: listed, no mark.
+    await h.list();
+    t = Date.parse('2026-12-28T07:30:00.000Z'); attention = listing('2026-12-28T07:30:00.000Z', true);
+    expect((await one())?.keptSince).toBeUndefined();
+    // A partial read leaves it out: not seen since 07:30, the last read that listed it, not since the older full read (07:12).
+    t = Date.parse('2026-12-28T07:42:00.000Z'); attention = PARTIAL_WITHOUT1;
+    expect((await one())?.keptSince).toBe('2026-12-28T07:30:00.000Z');
+    // Listed again with its row unreadable: OpenRig says it is open, so the mark goes although the row was not read.
+    t = Date.parse('2026-12-28T07:50:00.000Z'); rowDown = true; attention = listing('2026-12-28T07:50:00.000Z', false);
+    const before = rowReads;
+    const unread = await h.list();
+    expect(rowReads).toBeGreaterThan(before);
+    expect(unread.partial).toBe(true);
+    expect(unread.asks.find(a => a.id === 'qitem-1')?.keptSince).toBeUndefined();
   });
 
   it('OpenRig unreachable keeps the asks known, partial; stopped clears them', async () => {
