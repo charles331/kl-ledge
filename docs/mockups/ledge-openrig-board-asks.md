@@ -1,7 +1,11 @@
 # Ledge Desktop · Missions: several requests on one mission, permissions written by hand (complement to #217)
 
-Status: **to approve** by the owner. Asked by pilot-lead (qitem-20261228071537-d7dce51919dca7dc) after the owner's « oui » to the four
-questions of 2026-12-28 07:14Z (qitem-human-answer-70a2c7e43a80b48537c8). It starts from the approved board
+Status: **approved** by the owner, 2026-12-28 08:17Z (« Oui, validée »: qitem-human-answer-55073ad245e1341130d7, in answer to
+qitem-20261228073801-e1926947747d8a16). His answers: no button stands out on a request written by hand; « lu à 07:42:15 » with the
+seconds; yes to the clip with the story below. Question 3 was not put to him: the shown request holds while Ledge runs, as drawn.
+The rule of §1 was tightened after his approval, with no change on screen (dev-front, 08:24Z): a cut, masked or truncated permission
+keeps today's state. Asked by pilot-lead (qitem-20261228071537-d7dce51919dca7dc).
+It starts from the approved board
 `ledge-missions-answer.html` (#217, 75d0bc9f5) and changes only what is below. The endless « Chargement… » is fixed apart, with no new
 screen: it is not drawn here.
 
@@ -158,7 +162,7 @@ about 15 s):
 
 Point 6 is not in it: it only shows when OpenRig is slow.
 
-## Open questions for the owner
+## Questions put to the owner (settled above)
 
 1. Request written by hand: none of its buttons stands out, and there is no « Répondre autrement… ». Is that right, or should « Oui »
    stand out as on the phone?
