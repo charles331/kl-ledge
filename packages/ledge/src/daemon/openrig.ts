@@ -480,6 +480,8 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   let changes = 0, readingAt = 0;
   /** The state last read, kept when an action makes `last` stale (the next read replaces it). */
   let seen: OpenRigState | undefined;
+  /** The process and port of the last read that found OpenRig running: what a read OpenRig was too slow to confirm still goes by. */
+  let lastRunning: { pid: number; port: number } | undefined;
   /** A rig's permissions already read: any action may change them, so each one forgets all. */
   const perms = new Map<string, { at: number; read: Promise<{ policy?: string; seats?: RigSeatPermission[]; error?: string }> }>();
   /** OpenRig config values already read (`rig config get`): an action may change them, so each one forgets all. */
@@ -510,10 +512,19 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (status.code === null) { version = undefined; return absent(); }
     // Read again now and then: an OpenRig upgraded under a running Ledge shows its new version and features.
     if (held || !version || now() - versionAt > VERSION_TTL_MS) { const v = await run(['--version'], STATUS_MS); version = v.code === 0 ? v.stdout.trim().split(/\s+/)[0] || undefined : undefined; versionAt = now(); }
-    const parsed = parse(status.stdout);
+    let parsed = parse(status.stdout);
     if (parsed === undefined) log(`openrig: rig status printed no JSON (${failure(status)})`);
-    const daemon = obj(obj(parsed).daemon);
-    if (daemon.state !== 'running' || daemon.reachable === false) return readState({ status: parsed, version, at });
+    let daemon = obj(obj(parsed).daemon);
+    // `rig status` gives its own health check 5 s: a loaded OpenRig that answers in 7 s is `unverified`, without its port, and every
+    // reader would refuse it before trying. The same process as the last running read keeps that read's port; Ledge's own calls, with
+    // their own limits, then say whether it answers.
+    const kept = lastRunning;
+    if (daemon.state === 'unverified' && kept && typeof daemon.pid === 'number' && daemon.pid === kept.pid) {
+      daemon = { ...daemon, state: 'running', reachable: null, port: kept.port };
+      parsed = { ...obj(parsed), daemon };
+    }
+    if (daemon.state !== 'running' || daemon.reachable === false) { lastRunning = undefined; return readState({ status: parsed, version, at }); }
+    if (typeof daemon.pid === 'number' && typeof daemon.port === 'number') lastRunning = { pid: daemon.pid, port: daemon.port };
     const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
     const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
     await settle(st.rigs);
