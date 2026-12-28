@@ -343,7 +343,8 @@ describe('#162 board: reads that fail', () => {
     expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
     down = true;
     // OpenRig is what does not answer: the machine is not said offline.
-    expect(await board.read()).toEqual({ openrig: 'unreachable', missions: [], cards: [] });
+    // The time of the last full read stays, for « hors ligne · dernière lecture à … ».
+    expect(await board.read()).toEqual({ openrig: 'unreachable', missions: [], cards: [], fullReadAt: new Date(NOW).toISOString() });
     expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
   });
 
@@ -353,6 +354,23 @@ describe('#162 board: reads that fail', () => {
     const r = await boardOf({ rows, fail: p => p.includes('updatedSince') }).board.read();
     expect(r.partial).toBe(true);
     expect(card(r.cards, 'x1')).toBeDefined();
+  });
+  it('a read says when it was made, and when the last full one was: a partial or failed read keeps the full one\'s time', async () => {
+    const rows = [row('x1', PERSON, BACK, 'pending', '19:00')];
+    let at = Date.parse('2026-12-28T07:12:00.000Z'), partial = false, up = true;
+    const { board } = boardOf({ rows, now: () => at, fail: p => !up || (partial && p.includes('updatedSince')) });
+    const first = await board.read();
+    expect(first).toMatchObject({ readAt: '2026-12-28T07:12:00.000Z', fullReadAt: '2026-12-28T07:12:00.000Z' });
+    expect(first.partial).toBeUndefined();
+    partial = true; at = Date.parse('2026-12-28T07:42:15.000Z');
+    expect(await board.read()).toMatchObject({ partial: true, readAt: '2026-12-28T07:42:15.000Z', fullReadAt: '2026-12-28T07:12:00.000Z' });
+    up = false; at += 15_000;
+    const down = await board.read();
+    expect(down.openrig).toBe('unreachable');
+    expect(down.readAt).toBeUndefined();
+    expect(down.fullReadAt).toBe('2026-12-28T07:12:00.000Z');
+    up = true; partial = false; at += 15_000;
+    expect(await board.read()).toMatchObject({ readAt: '2026-12-28T07:42:45.000Z', fullReadAt: '2026-12-28T07:42:45.000Z' });
   });
 });
 
@@ -376,6 +394,24 @@ describe('#162 board: the cost of a read', () => {
 });
 
 describe('#162 board: a card\'s detail', () => {
+  it('a card\'s detail stops at its budget on a slow OpenRig and gives what it read, marked partial', async () => {
+    // A mission of hundreds of rows, each read taking its time: read one after another, the detail took minutes and the panel waited on.
+    const rows = Array.from({ length: 300 }, (_, i) => row(`m${i}`, LEAD, BACK, 'done', '10:00', { tags: ['mission:big'] }));
+    const f = fakeRig({ rows });
+    const slow: typeof f.http = async (m, url, body) => { await new Promise(r => setTimeout(r, 20)); return f.http(m, url, body); };
+    const board = createBoard({ state: async () => stateWith(), http: slow, now: () => NOW, asks: async () => [], journal: async () => [], seen: () => undefined, detailBudgetMs: 300 });
+    const started = Date.now();
+    const d = await board.detail('mission:big');
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(d.error).toBe('partial');
+    expect(d.history.length).toBeGreaterThan(0);
+  });
+
+  it('a card whose row OpenRig does not give back is unreachable, not « not found »', async () => {
+    const { board } = boardOf({ rows: [row('r1', LEAD, BACK, 'in-progress', '10:00')], fail: path => path.startsWith('/api/queue/r1') });
+    expect(await board.detail('r1')).toMatchObject({ id: 'r1', error: 'unreachable', history: [] });
+  });
+
   it('detail(id) returns thread (notes + asks + answers in time order), proofs, history (handoffs)', async () => {
     const r1 = row('r1', PERSON, COORD, 'handed-off', '17:00', { handedOffTo: LEAD, tsUpdated: t('17:05') });
     const r2 = row('r2', COORD, LEAD, 'blocked', '17:05', { handedOffFrom: 'r1', blockedOn: 'ask1', evidenceRef: 'https://ci.example/run/1', tags: ['pr:12', 'branch:fix/code-block', 'review:approved', 'mission:site-v2'], tsUpdated: t('17:40') });

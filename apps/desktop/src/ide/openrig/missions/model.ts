@@ -96,6 +96,11 @@ export function permissionOptions(options: readonly AskOption[]): Array<{ id: st
   const kept = options.filter(o => !isAlways(o)).map(o => ({ id: o.id, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }));
   return (['allow', 'refuse'] as const).flatMap(as => { const one = kept.find(o => o.as === as); return one ? [{ id: one.id, as }] : []; });
 }
+/** The choices of a permission its agent wrote itself, in prose and with no exact action (docs/mockups/ledge-openrig-board-asks.md, 1):
+ *  its own labels, none standing out, and still none that is for good. */
+export function writtenOptions(options: readonly AskOption[]): AskOption[] {
+  return options.filter(o => !isAlways(o));
+}
 /** What the session of a seat holds that its « Autoriser une fois » and « Refuser » can answer: a permission shown by its terminal, that
  *  Ledge drives and sees now, and knows whole (`whole`, absent from an older daemon): a command, or a change with its lines. Anything else,
  *  a plan, a form or a harness's own dialog is read and answered in the session. */

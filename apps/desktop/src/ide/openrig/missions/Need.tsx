@@ -7,11 +7,12 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { endOf } from '../../../asks/model';
 import { useI18n } from '../../../i18n/lang';
 import { cls } from '../../../shell/cls';
-import { useAge } from './Card';
+import { useAge, useTimeOfDay } from './Card';
 import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
-import { decidable, isLate, isPermissionAsk, permissionOptions, QUIET_MS, seatName, seatShown } from './model';
+import { decidable, isLate, isPermissionAsk, permissionOptions, QUIET_MS, seatName, seatShown, writtenOptions } from './model';
 import { useLostFocus } from './useLostFocus';
+import { answeredAsk, chooseAsk, chosenAsk, showAsk, useShownAsks } from './shownAsk';
 import { usePrompt, type Prompt } from './usePrompt';
 
 /** The person's own words for an ask, and whether their field is unfolded. */
@@ -60,6 +61,7 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const box = useRef<HTMLDivElement>(null);
+  useShownAsks();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [ended, setEnded] = useState<ReadonlyMap<string, 'sent' | 'already'>>(new Map());
   // Answers that may have gone: when their ask leaves the list, nothing says that someone else settled it.
@@ -67,6 +69,8 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
   // Choices kept while other questions of the same ask wait, before the next push says so.
   const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
   const [flying, setFlying] = useState<string | null>(null);
+  // The ask just answered, while the next one takes its place.
+  const [after, setAfter] = useState<{ id: string; seat: string } | null>(null);
   const session = card.holder && sessionOf(card.holder.seat);
   const prompt = usePrompt(client, session, card);
   const wake = useWake({ client, machine, card, perTask, onSent });
@@ -89,12 +93,17 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
   const refused = card.column === 'mine' && card.holder ? card.denied : undefined;
   const onScreen = card.column === 'mine' && card.kind === 'permission' && !card.sent && !queued && !refused;
   const held = (flying ? seen.current.get(flying) : undefined) ?? open.find(a => a.id === current.current);
-  const first = held ?? open[0];
+  // The ask the person went to with ‹ ›, else the one shown, else the oldest: after an answer, the oldest left
+  // (docs/mockups/ledge-openrig-board-asks.md, 3). The one being answered stays.
+  const want = chosenAsk(machine, card.id);
+  const first = (flying ? seen.current.get(flying) : undefined) ?? open.find(a => a.id === want) ?? held ?? open[0];
   const pending = decidable(session), older = !first || Date.parse(card.since) <= Date.parse(first.createdAt);
   // One that can only be answered in its session does not hold back the question that waits behind it: both are then in view.
   const screenFirst = onScreen && !prompt.sent && (pending ? !held && (older || current.current === SCREEN) : older);
   const now = screenFirst && pending ? undefined : first;
   if (now) current.current = now.id; else if (screenFirst) current.current = SCREEN;
+  // The card shows the same ask.
+  useEffect(() => { if (now) showAsk(machine, card.id, now.id); }, [machine, card.id, now?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const draftOf = (id: string) => drafts.get(id) ?? NO_DRAFT;
   const idle = !now && !screenFirst && !card.sent && !refused;
   const silent = idle && !!card.holder && (card.kind === 'stalled' || card.kind === 'unclaimed');
@@ -121,6 +130,8 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
       <p role="status" className="visually-hidden">{guard.ready ? m.active : ''}</p>
       {refused && <Notice className="stall dn-block" refocus={refocus}><DeniedNeed d={refused} seat={card.holder!.seat} asked={!deniedOnCard(card) || open.some(a => a.from.seat === card.holder!.seat)} open={openSeat(card.holder!.seat)} /></Notice>}
       {screenFirst && <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} guard={guard} openSeat={openSeat} refocus={refocus} />}
+      {card.column === 'mine' && now && <AskNav open={open} now={now} after={after && after.id !== now.id ? after.seat : null}
+        go={id => { setAfter(null); chooseAsk(machine, card.id, id); }} />}
       {[...gone, ...(now ? [now] : [])].map(a => (
         <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} partial={partial(a)} second={!!refused} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
           onDraft={d => setDrafts(was => new Map(was).set(a.id, d))}
@@ -128,6 +139,7 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
           onRecorded={q => setRecorded(was => new Set(was).add(`${a.id}:${q}`))} onUnsure={() => setUnsure(was => new Set(was).add(a.id))}
           onEnd={end => {
             setEnded(was => new Map(was).set(a.id, end));
+            if (end === 'sent') { answeredAsk(machine, a.id); setAfter({ id: a.id, seat: a.from.seat }); }
             if (end === 'sent') setDrafts(was => { const next = new Map(was); next.delete(a.id); return next; });
           }} />
       ))}
@@ -138,6 +150,27 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
           <b>{m.sentLabels[sent.what]}</b> · <span title={sent.seat}>{seatName(sent.seat)}</span><span className="orb-note">{m.notResumed}</span>
         </Notice>
       )}
+    </div>
+  );
+}
+/** Above the ask: which of the mission's asks it is, the way to the others, and the answer that just went (docs/mockups/ledge-openrig-board-asks.md, 2–3). */
+function AskNav({ open, now, after, go }: { open: readonly HumanAsk[]; now: HumanAsk; /** Whom the answer just went to. */ after: string | null; go(id: string): void }): JSX.Element | null {
+  const { t } = useI18n();
+  const w = t.ide.openrigPage.missions.many;
+  const i = open.indexOf(now), kept = open.filter(a => a.keptSince).length;
+  const sentLine = after !== null && <p className="orb-after" role="status">{w.afterSent(seatName(after))}</p>;
+  if (open.length < 2 || i < 0) return sentLine ? <div className="orb-nav">{sentLine}</div> : null;
+  const to = (d: number) => open[i + d];
+  return (
+    <div className="orb-nav">
+      {sentLine}
+      <div className="orb-nav-row">
+        <span className="orb-nav-n"><b>{w.nav(i + 1, open.length)}</b>{i === 0 && <> · {w.oldest}</>}{kept > 0 && <> · {t.ide.openrigPage.missions.maybe.count(kept)}</>}</span>
+        <span className="orb-nav-go">
+          <button type="button" aria-label={w.prev} title={w.prev} disabled={!to(-1)} onClick={() => { const a = to(-1); if (a) go(a.id); }}>‹</button>
+          <button type="button" aria-label={w.next} title={w.next} disabled={!to(1)} onClick={() => { const a = to(1); if (a) go(a.id); }}>›</button>
+        </span>
+      </div>
     </div>
   );
 }
@@ -183,7 +216,7 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions, a = t.asks;
-  const errorText = useErrorText();
+  const errorText = useErrorText(), timeOf = useTimeOfDay();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ text: string; uncertain: boolean } | null>(null);
   // Two clicks in the same frame see the first send before React renders again.
@@ -196,10 +229,14 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
   const runner = permission ? runnerRequest(ask) : null;
   const action = useMemo(() => (permission && runner === null ? exactAction(ask) : null), [permission, runner, ask]);
   const whole = !!action?.whole && !partial;
+  // A permission its agent wrote itself, in prose with choices of its own and no exact action: those choices, none standing out
+  // (docs/mockups/ledge-openrig-board-asks.md, 1). An exact action that is cut, masked or in a body that came cut is no such thing: it
+  // stays unread.
+  const written = permission && runner === null && action === null && !ask.bodyTruncated && !!q && writtenOptions(q.options).length > 0;
   // An action that is not all there cannot be answered from here.
-  const unread = permission && runner === null && !whole;
-  // All that is known of it is then in view.
-  const [details, setDetails] = useState(unread);
+  const unread = permission && runner === null && !whole && !written;
+  // All that is known of it is then in view; for one written by hand, its body is the action itself.
+  const [details, setDetails] = useState(unread || written);
   const text = runner ?? q?.question ?? ask.summary;
   const body = ask.body === ask.summary || ask.body === text ? '' : ask.body;
   // The question is what the block says; what the summary adds to it is with the rest.
@@ -222,7 +259,7 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
   };
   const words = draft.text.trim();
   const sendWords = () => { if (words) void send(ask.kind === 'parked' ? { kind: 'resolve', text: words } : { kind: 'words', text: words }); };
-  const options = !q || gone || unread ? [] : permission ? permissionOptions(q.options).filter(o => runner === null || o.as === 'refuse').map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
+  const options = !q || gone || unread ? [] : written ? writtenOptions(q.options).map(o => ({ id: o.id, label: o.label, as: null, title: undefined })) : permission ? permissionOptions(q.options).filter(o => runner === null || o.as === 'refuse').map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
   const first = second ? undefined : permission ? options.find(o => o.as === 'allow')?.id : (q?.options.find(o => o.recommended) ?? q?.options[0])?.id;
   // With no choice to press, the field is the answer.
   const free = !permission && !q?.options.length;
@@ -235,8 +272,10 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
     <Notice className={cls('orb-ask', gone && 'sent')} refocus={refocus}>
       <b>{permission ? m.permissionNeeded : ask.goalId ? m.kinds.team_choice : m.kinds.question}</b> · <Agent seat={ask.from.seat} openSeat={openSeat} />
       <div className="orb-q">{text}</div>
+      {ask.keptSince && !gone && <span className="orb-note orb-maybe-note">{m.maybe.note(timeOf(ask.keptSince))}</span>}
       {action && whole && <Command text={action.text} tool={action.tool} />}
       {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}
+      {written && !gone && <span className="orb-note orb-written">{m.written(seatName(ask.from.seat))}</span>}
       {runner !== null && !gone && <span className="orb-note">{options.length ? m.runnerCommand : m.runnerOnly}</span>}
       {action?.masked && !gone && <span className="orb-note">{m.maskedCommand}</span>}
       {gone && <span className="orb-note">{gone}</span>}
@@ -261,7 +300,7 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
       )}
       {several && !gone && <span className="orb-note">{a.progress(ask.questions.length - left.length, ask.questions.length)}</span>}
       {failed && !gone && <p className="orb-err" role="alert">{failed.text}</p>}
-      {(about || body || ask.detail || ask.evidenceRef) && (
+      {(
         <>
           <button type="button" className="ask-fold" aria-expanded={details} onClick={() => setDetails(d => !d)}><span className={cls('ask-chev', details && 'open')}><Icon d={ICONS.chevronRight.d} size={11} /></span>{a.details}</button>
           {details && (
@@ -269,12 +308,32 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
               {about && <p className="ask-body">{about}</p>}
               {body && <div className="ask-body ask-md"><ThreadMarkdown text={body} copyCode /></div>}
               {ask.detail && <div className="ask-body ask-md"><ThreadMarkdown text={ask.detail} copyCode /></div>}
-              {ask.evidenceRef && <span className="ask-src" title={ask.evidenceRef}>{ask.evidenceRef}</span>}
+              <AskRefs ask={ask} />
             </div>
           )}
         </>
       )}
     </Notice>
+  );
+}
+
+/** The ask's own number, with a way to copy it, then what it cites (`evidenceRef`), each with its name: a cited row is not taken for the ask. */
+function AskRefs({ ask }: { ask: HumanAsk }): JSX.Element {
+  const { t } = useI18n();
+  const r = t.ide.openrigPage.missions.refs;
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = () => { void navigator.clipboard?.writeText(ask.id).then(() => setCopied(true), () => {}); };
+  return (
+    <dl className="orb-refs">
+      <dt>{r.number}</dt>
+      <dd><code>{ask.id}</code><button type="button" className="orb-copy" onClick={copy}>{copied ? r.copied : r.copy}</button></dd>
+      {ask.evidenceRef && <><dt>{r.cites}</dt><dd><code title={ask.evidenceRef}>{ask.evidenceRef}</code></dd></>}
+    </dl>
   );
 }
 

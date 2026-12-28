@@ -255,10 +255,10 @@ function fakeBoard() {
     sent: (row, what) => { sent.push([row, what]); }, sentTo: (seat, what) => { sent.push([seat, what]); }, standing: () => [],
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     newsOf: id => (id === 'req' ? new Set(['n1']) : undefined),
-    async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
+    async detail(id) { if (id === 'boom') throw new Error('OpenRig went away'); return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
     lastRow: () => undefined, cardOf: () => undefined, cardShowing: () => undefined, newsCardOf: () => undefined, missed: () => false, openRows: () => [], missionOf: () => undefined, missionOfRow: async () => null, teamOf: () => undefined, ownRow: () => undefined, merged: () => new Map(), ended: () => new Map(), asked: () => new Set(),
-    async archive(o) { archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
+    async archive(o) { if (o?.before === 'boom') throw new Error('OpenRig went away'); archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
   };
   return { board, archives, sent, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
 }
@@ -462,6 +462,20 @@ describe('#162 the server', () => {
     await until(() => existsSync(join(paths().dir, 'openrig', 'board-seen.json')));
     const again = await serve();
     expect(again.srv.boardSeen?.('a')).toMatch(/^\d{4}-/);
+  });
+
+  it('a card\'s detail that fails is answered with its requestId, as OpenRig not answering, never left without an answer', async () => {
+    const { c } = await serve();
+    c.send({ type: 'openrig.card', requestId: 'c9', id: 'boom' });
+    await until(() => of(c.got, 'openrig.cardDetail').length > 0);
+    expect(of(c.got, 'openrig.cardDetail')[0]).toEqual({ type: 'openrig.cardDetail', requestId: 'c9', id: 'boom', thread: [], proofs: [], history: [], error: 'unreachable' });
+  });
+
+  it('any request that fails gives its requestId back with the error, so the front waiting on it stops waiting', async () => {
+    const { c } = await serve();
+    c.send({ type: 'openrig.archive', requestId: 'a9', before: 'boom' });
+    await until(() => of(c.got, 'error').length > 0);
+    expect(of(c.got, 'error')[0]).toMatchObject({ request: 'openrig.archive', requestId: 'a9', message: 'OpenRig went away' });
   });
 
   it('the « Livré » delay: 1 day by default and on the board; a value not offered is refused; a new one is kept, pushed with the board, and read back after a restart', async () => {

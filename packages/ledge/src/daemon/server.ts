@@ -2088,7 +2088,11 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
         void writeSeen(seenPath, boardSeen).catch(e => log(`openrig board: seen not kept: ${(e as Error).message}`));
         // Its delivered result, opened, is not said on the island any more.
         if (results.dismiss(msg.id)) tellNotices();
-        const d = await board.detail(msg.id, { seenBefore: before });
+        // A detail that fails is answered as one OpenRig did not give: the panel already says so, a Desktop of any version included.
+        const d = await board.detail(msg.id, { seenBefore: before }).catch((e: unknown) => {
+          log(`openrig.card failed: ${(e as Error).message}`);
+          return { id: msg.id, thread: [], proofs: [], history: [], error: 'unreachable' };
+        });
         pushBoard();
         return reply({ type: 'openrig.cardDetail', requestId: msg.requestId, ...d });
       }
@@ -2909,7 +2913,9 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     return handle(msg, reply).catch(e => {
       if (msg.type === 'document.read') return reply({ type: 'document.error', requestId: msg.requestId, path: msg.path, code: 'read_failed' });
       log(`${msg.type} failed: ${(e as Error).message}`);
-      reply({ type: 'error', ...(msg.type.startsWith('session.') && 'id' in msg ? { id: msg.id } : {}), message: (e as Error).message, request: msg.type, ...(e instanceof Refusal ? { code: e.code } : {}) });
+      // The request's own id goes back with the error: a front waiting on that id (a card's detail) would otherwise wait for ever.
+      const requestId = 'requestId' in msg && typeof msg.requestId === 'string' ? msg.requestId : undefined;
+      reply({ type: 'error', ...(msg.type.startsWith('session.') && 'id' in msg ? { id: msg.id } : {}), message: (e as Error).message, request: msg.type, ...(requestId !== undefined ? { requestId } : {}), ...(e instanceof Refusal ? { code: e.code } : {}) });
     });
   }
 

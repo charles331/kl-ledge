@@ -59,6 +59,21 @@ describe('the ledge entry (bin)', () => {
     expect(run(['hook', 'codex', 'Stop'], 'x').stdout).toBe('Stop|codex|x\n');
   });
 
+  it('a Claude Code tool call tries the short path first: the full hook runs only when it says « full » or cannot load', () => {
+    writeFileSync(join(dir, 'hook.js'), 'export const runHook = async (ev) => `full ${ev}`;\n');
+    // No short path on disk (npm rewriting the package): the full hook answers.
+    expect(run(['hook', 'PostToolUse']).stdout).toBe('full PostToolUse\n');
+    writeFileSync(join(dir, 'hookFast.js'), 'export const runFastHook = async (ev, stdin) => (stdin === "full" ? "full" : "sent");\n');
+    expect(run(['hook', 'PreToolUse'], 'x')).toMatchObject({ status: 0, stdout: '', stderr: '' });
+    expect(run(['hook', 'PostToolUse'], 'full').stdout).toBe('full PostToolUse\n');
+    // Another event, or another agent's tool call, never takes it.
+    expect(run(['hook', 'Stop'], 'x').stdout).toBe('full Stop\n');
+    expect(run(['hook', 'codex', 'PostToolUse'], 'x').stdout).toBe('full PostToolUse\n');
+    // A short path that throws: the full hook still runs, the exit is 0.
+    writeFileSync(join(dir, 'hookFast.js'), 'export const runFastHook = async () => { throw new Error("boom"); };\n');
+    expect(run(['hook', 'PostToolUse'], 'x')).toMatchObject({ status: 0, stdout: 'full PostToolUse\n', stderr: '' });
+  });
+
   it('every other command runs main.js with its arguments; main.js missing says so and exits 1', () => {
     writeFileSync(join(dir, 'main.js'), 'export const runCli = argv => { console.log(argv.join(" ")); process.exit(3); };\n');
     expect(run(['status', '--json'])).toMatchObject({ status: 3, stdout: 'status --json\n' });

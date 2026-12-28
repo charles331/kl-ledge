@@ -159,6 +159,36 @@ describe('createOpenRig', () => {
       expect(calls.includes('start --last')).toBe(runs);
     }
   });
+  it('an OpenRig too slow for `rig status`\'s 5 s check (`unverified`) keeps the port of the same process, so its readers still try it', async () => {
+    // What `rig status --json` prints when its health check did not answer in time (OpenRig 0.8.4): no port.
+    const UNVERIFIED = { daemon: { state: 'unverified', reachable: null, message: 'OpenRig could not confirm the daemon', pid: STATUS.daemon.pid }, kernel: null, rigs: null };
+    let t = 0;
+    const answers: Record<string, { code: number | null; stdout?: string }> = { 'status': { code: 0, stdout: JSON.stringify(STATUS) }, '--version': { code: 0, stdout: '0.8.4' }, 'ps': { code: 0, stdout: JSON.stringify(PS) }, 'ps --nodes -A': { code: 0, stdout: JSON.stringify(NODES) } };
+    const rig = createOpenRig({ run: fakeRig(answers).run, now: () => t });
+    expect((await rig.state()).daemon).toEqual({ state: 'running', pid: STATUS.daemon.pid, port: 7433 });
+    answers.status = { code: 0, stdout: JSON.stringify(UNVERIFIED) };
+    t += 5000;
+    expect((await rig.state()).daemon).toEqual({ state: 'running', pid: STATUS.daemon.pid, port: 7433 });
+    // Another process, or none named, keeps nothing: that is not the OpenRig whose port Ledge knew.
+    for (const daemon of [{ ...UNVERIFIED.daemon, pid: 999 }, { state: 'unverified', reachable: null }]) {
+      answers.status = { code: 0, stdout: JSON.stringify({ ...UNVERIFIED, daemon }) };
+      t += 5000;
+      const s = await rig.state();
+      expect(s.daemon.state, JSON.stringify(daemon)).toBe('unknown');
+      expect(s.daemon.port).toBeUndefined();
+    }
+    // Nor does a stop it confirmed, even for the same pid read before.
+    answers.status = { code: 0, stdout: JSON.stringify(STATUS) };
+    t += 5000; await rig.state();
+    answers.status = { code: 0, stdout: JSON.stringify(STOPPED) };
+    t += 5000; expect((await rig.state()).daemon.state).toBe('stopped');
+    answers.status = { code: 0, stdout: JSON.stringify(UNVERIFIED) };
+    t += 5000; expect((await rig.state()).daemon.state).toBe('unknown');
+  });
+  it('a running OpenRig whose health check did not answer (`healthy: false`, `reachable: null`) is running, with its port', () => {
+    const slow = { daemon: { state: 'running', reachable: null, pid: STATUS.daemon.pid, port: 7433, healthy: false, reason: 'unresponsive' }, kernel: null, rigs: null };
+    expect(readState({ status: slow, at: AT }).daemon).toEqual({ state: 'running', pid: STATUS.daemon.pid, port: 7433 });
+  });
   it('a stopped daemon is read from status alone', async () => {
     const { run, calls } = fakeRig({ 'status': { code: 0, stdout: JSON.stringify(STOPPED) }, '--version': { code: 0, stdout: '0.6.14' } });
     expect((await createOpenRig({ run }).state()).daemon.state).toBe('stopped');

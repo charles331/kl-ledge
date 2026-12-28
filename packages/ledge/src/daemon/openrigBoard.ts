@@ -50,6 +50,24 @@ const WORKING = new Set(['running', 'working', 'busy']);
 const ONE_GESTURE_MS = 10_000;
 /** How many cards' news `newsOf` keeps. */
 const CARD_NEWS_MAX = 200;
+/** How long a card's detail may spend reading OpenRig, the read in flight included. A mission of hundreds of rows, read one after another
+ *  from a slow OpenRig, never ended and left the panel on « Chargement… »; past this, the detail gives what it read, marked partial.
+ *  Desktop waits longer than this before it says OpenRig does not answer. */
+export const DETAIL_BUDGET_MS = 15_000;
+
+/** `http` that answers nothing once `ms` have passed since it was made: a read in flight then, or asked after, fails as a lost answer
+ *  does, so each reader of the detail stops at once and says it read in part. */
+export const withDeadline = (http: RigHttp, ms: number): RigHttp => {
+  const end = Date.now() + ms;
+  const lost = { status: 0, json: undefined };
+  return async (method, url, body) => {
+    const left = end - Date.now();
+    if (left <= 0) return lost;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<typeof lost>(res => { timer = setTimeout(res, left, lost); });
+    try { return await Promise.race([http(method, url, body), late]); } finally { clearTimeout(timer); }
+  };
+};
 
 export type BoardRead = Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId' | 'gate'>;
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
@@ -71,6 +89,7 @@ export interface BoardDeps {
    *  not a count, so the journal keeping only its last envelopes never hides a new one. */ seen: (cardId: string) => string | undefined;
   /** Ouvrir les maquettes (2A): the mockups the rows give as evidence or cite in their text; absent, a card shows none. */
   mockups?: (rows: readonly CardRow[]) => Promise<Mockup[]>;
+  /** How long a card's detail may read OpenRig; default `DETAIL_BUDGET_MS`. */ detailBudgetMs?: number;
 }
 export interface BoardService {
   read(): Promise<BoardRead>;
@@ -280,6 +299,9 @@ export function createBoard(deps: BoardDeps): BoardService {
   const sent = createSent(now);
   let stalled: BoardCard[] = [];
   let missed = false;
+  /** When the board was last read in full (ISO): « dernière lecture complète à 07:12 » while reads are partial. */
+  let fullReadAt: string | undefined;
+  const full = (): Pick<BoardRead, 'fullReadAt'> => (fullReadAt ? { fullReadAt } : {});
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
   let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), askCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
@@ -559,7 +581,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   const read = async (): Promise<BoardRead> => {
     const st = await deps.state();
     const where = reach(st);
-    if (!('url' in where)) { stalled = []; return { openrig: where.openrig, missions: [], cards: [] }; }
+    if (!('url' in where)) { stalled = []; return { openrig: where.openrig, missions: [], cards: [], ...full() }; }
     const q = queueReader({ http: deps.http, url: where.url, journals, closed });
     let partial = false;
     const t = now();
@@ -584,7 +606,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     ]);
     // Without the open rows the board would look emptied: say OpenRig cannot be read, so a front keeps its last board. No `offline`: that word
     // is a machine's that does not answer, and this one does.
-    if (!open) return { openrig: 'unreachable', missions: [], cards: [] };
+    if (!open) return { openrig: 'unreachable', missions: [], cards: [], ...full() };
     const listed = new Map<string, Json>();
     for (const r of [...(changed ?? []), ...open]) { q.keep(r); const id = str(r.qitemId); if (id) listed.set(id, r); }
 
@@ -820,7 +842,9 @@ export function createBoard(deps: BoardDeps): BoardService {
     } : undefined;
     if (q.partial() || out.some(c => c.partial)) partial = true;
     missed = q.missed();
-    return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}) };
+    const readAt = iso(t);
+    if (!partial) fullReadAt = readAt;
+    return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}), readAt, ...full() };
   };
 
   /** Each card's news of its last detail, for `newsOf`; the oldest cards leave past `CARD_NEWS_MAX`. */
@@ -830,11 +854,12 @@ export function createBoard(deps: BoardDeps): BoardService {
     const st = await deps.state();
     const where = reach(st);
     if (!('url' in where)) return empty(where.openrig);
-    const q = queueReader({ http: deps.http, url: where.url, journals, closed, fresh: true });
+    const q = queueReader({ http: withDeadline(deps.http, deps.detailBudgetMs ?? DETAIL_BUDGET_MS), url: where.url, journals, closed, fresh: true });
     const known = shown.get(id) ?? archived.get(id);
     const named = id.startsWith('mission:') ? id.slice(8) : null;
     const root = named ? null : await q.row(id);
-    if (!named && !root) return empty('not_found');
+    // A row OpenRig did not give back in time is not a row that does not exist.
+    if (!named && !root) return empty(q.failed(id) ? 'unreachable' : 'not_found');
     const rows = new Map<string, Json>(), scope = scopeOf(st, q);
     /** The rows of the card's own work, as the board follows it: none of another mission, nor of work given by someone else. */
     const work = new Map<string, Json>();

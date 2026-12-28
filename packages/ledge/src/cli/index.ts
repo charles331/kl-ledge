@@ -7,6 +7,7 @@
  * bundled back into this one).
  */
 import type { runHook as RunHook } from './hook.js';
+import type { runFastHook as RunFastHook } from './hookFast.js';
 import type { runCli as RunCli } from './main.js';
 
 /** A module beside this one: `hook.js` once built, `hook.ts` when tsx runs the sources. */
@@ -32,8 +33,19 @@ async function hookMain(args: string[]): Promise<void> {
   try {
     const chunks: Buffer[] = [];
     for await (const c of process.stdin) chunks.push(c as Buffer);
+    const stdin = Buffer.concat(chunks).toString('utf8');
+    // Claude Code's tool calls, the most frequent hooks by far, first try the short path, which does not load the protocol.
+    // A short path that cannot load (a bundle missing while npm rewrites the package) leaves the call to the full hook.
+    if (!tool && (event === 'PreToolUse' || event === 'PostToolUse')) {
+      let fast = 'full';
+      try {
+        const { runFastHook } = await import(sibling('hookFast')) as { runFastHook: typeof RunFastHook };
+        fast = await runFastHook(event, stdin);
+      } catch { /* the full hook below */ }
+      if (fast !== 'full') done();
+    }
     const { runHook } = await import(sibling('hook')) as { runHook: typeof RunHook };
-    const out = await runHook(event, Buffer.concat(chunks).toString('utf8'), { tool });
+    const out = await runHook(event, stdin, { tool });
     // SessionStart: the identity Claude Code and Codex add to the agent's context.
     if (out) process.stdout.write(`${out}\n`);
   } catch { /* swallowed on purpose */ }
