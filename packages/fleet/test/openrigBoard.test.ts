@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 // #162: the Missions board through the fleet — its messages routed to their machine, an older daemon refused here, and the board
 // hook keeping its last read, marked stale, when the machine cannot give a fresh one.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { BoardCard, ClientMessage, OpenRigBoardChanged, ServerMessage } from '@ledge/protocol';
 import type { DaemonClient, DaemonStatus } from '../src/client';
 import { createFleetClient } from '../src/fleet';
 import { LOCAL_MACHINE } from '../src/machines';
 import { fakeSession } from './mockDaemon';
-import { sendAttach, sendNote, sendRequest, sendUnblock, setArchiveAfter, setupGate, useCardDetail, useOpenRigArchive, useOpenRigBoard } from '../src/openrigBoard';
+import { CARD_DETAIL_MS, sendAttach, sendNote, sendRequest, sendUnblock, setArchiveAfter, setupGate, useCardDetail, useOpenRigArchive, useOpenRigBoard } from '../src/openrigBoard';
 
 const remote = { id: 'server', label: 'dev-server', url: 'ws://127.0.0.1:47832', ssh: 'dev-server' };
 function peer() {
@@ -224,6 +224,31 @@ describe('#162 card detail and senders', () => {
     rerender({ rev: 2, id: 'a' });
     answer(4, 'four');
     expect(result.current.detail).toMatchObject({ thread: [{ text: 'four' }] });
+  });
+
+  it('useCardDetail gives up on a detail that never comes, says OpenRig did not answer, and still takes a late answer', () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sent, emit } = fake();
+      const { result, rerender } = renderHook(({ rev }) => useCardDetail(client, 'local', 'a', rev), { initialProps: { rev: 0 } });
+      act(() => { vi.advanceTimersByTime(CARD_DETAIL_MS - 1); });
+      expect(result.current).toEqual({ loading: true });
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(result.current).toEqual({ loading: false, detail: { id: 'a', thread: [], proofs: [], history: [], error: 'unreachable' } });
+      emit({ type: 'openrig.cardDetail', requestId: rid(sent[0]), machineId: 'local', id: 'a', thread: [{ at: 't', by: 'b', text: 'late', kind: 'note' }], proofs: [], history: [] });
+      expect(result.current.detail).toMatchObject({ thread: [{ text: 'late' }] });
+      expect(result.current.detail!.error).toBeUndefined();
+      // A read again that never comes keeps what was read, with the error added.
+      rerender({ rev: 1 });
+      act(() => { vi.advanceTimersByTime(CARD_DETAIL_MS); });
+      expect(result.current.detail).toMatchObject({ thread: [{ text: 'late' }], error: 'unreachable' });
+      // An answer in time stops its timer.
+      rerender({ rev: 2 });
+      emit({ type: 'openrig.cardDetail', requestId: rid(sent[2]), machineId: 'local', id: 'a', thread: [{ at: 't', by: 'b', text: 'now', kind: 'note' }], proofs: [], history: [] });
+      act(() => { vi.advanceTimersByTime(CARD_DETAIL_MS); });
+      expect(result.current.detail).toMatchObject({ thread: [{ text: 'now' }] });
+      expect(result.current.detail!.error).toBeUndefined();
+    } finally { vi.useRealTimers(); }
   });
 
   it('each sender sends its message to one machine and resolves with its own answer only', async () => {
