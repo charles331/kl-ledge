@@ -2,7 +2,7 @@
 
 Status: **approved** by the owner, 2026-12-28 08:17Z (« Oui, validée »: qitem-human-answer-55073ad245e1341130d7, in answer to
 qitem-20261228073801-e1926947747d8a16). His answers: no button stands out on a request written by hand; « lu à 07:42:15 » with the
-seconds; yes to the clip with the story below. Question 3 was not put to him: the shown request holds while Ledge runs, as drawn.
+seconds; yes to the clip with the story below. His approval covers question 3 too: pilot-lead's row said « La demande choisie reste choisie tant que Ledge tourne, même panneau fermé ».
 The rule of §1 was tightened after his approval, with no change on screen (dev-front, 08:24Z): a cut, masked or truncated permission
 keeps today's state. Asked by pilot-lead (qitem-20261228071537-d7dce51919dca7dc).
 It starts from the approved board
