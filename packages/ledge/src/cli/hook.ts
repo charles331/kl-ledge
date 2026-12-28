@@ -27,8 +27,9 @@ import { toolImages } from './toolImages.js';
 import { agentWhere } from './where.js';
 import { routineLive, routinesOf, scheduleText, targetNames } from '../routine-text.js';
 
-type Payload = Record<string, unknown>;
-const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+import { cap, describeTool, INPUT_MAX, mappedOf, REPLY_MAX, str, toolCallEvent, trimInput, type MappedHook, type Payload } from './hookTool.js';
+
+export { INPUT_MAX, REPLY_MAX, toolOutput, trimInput, type MappedHook } from './hookTool.js';
 
 /** The longest prompt sent: the thread shows it whole (a typed reply, a Ledge message or notice, another agent's report),
  *  and the reducer cuts the topic it yields to one line of TOPIC_MAX. */
@@ -60,63 +61,19 @@ const promptText = (p: Payload) => {
   return { ...(t ? { text: t.slice(0, PROMPT_MAX) } : {}), ...(ids.length ? { attachments: ids } : {}) };
 };
 
-function describeTool(tool: string | undefined, input: unknown): string {
-  const i = (input && typeof input === 'object' ? input : {}) as Payload;
-  if (tool === 'Bash') return str(i.command) ?? '';
-  if (tool === 'Edit' || tool === 'Write' || tool === 'MultiEdit' || tool === 'Read') return str(i.file_path) ?? '';
-  if (tool === 'SendMessage') return str(i.summary) || `→ ${str(i.to) ?? ''}`;
-  if (tool === 'ExitPlanMode') return str(i.plan)?.split('\n')[0] ?? 'plan';
-  // Codex: the patch names its files on `*** Update File: <path>` (Add, Delete) lines.
-  if (tool === 'apply_patch') {
-    const files = [...(str(i.command) ?? '').matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(m => m[1]!.trim());
-    return files.length ? files.join(', ') : 'patch';
-  }
-  return str(i.description) ?? JSON.stringify(i).slice(0, 200);
-}
 
-/** The longest reply kept from a Stop hook: enough for a long report, never a whole transcript. */
-export const REPLY_MAX = 24_000;
 /** The agent's last message (Claude Code 2.1: `last_assistant_message` on Stop), trimmed and capped. */
 function lastReply(p: Payload): string | undefined {
   return cap(str(p.last_assistant_message)?.trim());
 }
 
-function cap(text: string | undefined): string | undefined {
-  if (!text) return undefined;
-  return text.length > REPLY_MAX ? `${text.slice(0, REPLY_MAX)}\n\n[…]` : text;
-}
 
-/** Each string of a tool input is capped: a Write carries a whole file, the daemon only shows a diff of it. */
-export const INPUT_MAX = 8_000;
 
-/** The tool's input, strings capped, or nothing when the harness gave no object. */
-export function trimInput(input: unknown, max = INPUT_MAX): Record<string, unknown> | undefined {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
-  const trim = (v: unknown): unknown => typeof v === 'string' ? v.slice(0, max)
-    : Array.isArray(v) ? v.map(trim)
-    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, trim(x)])) : v;
-  return trim(input) as Record<string, unknown>;
-}
 
-/** A tool_response as text: a string as is, `{stdout, stderr}` joined, content blocks' texts, anything else as JSON. */
-export function toolOutput(response: unknown): string | undefined {
-  if (response === null || response === undefined) return undefined;
-  let text: string;
-  if (typeof response === 'string') text = response;
-  else if (Array.isArray(response)) text = response.map(b => str((b as Payload)?.text) ?? '').filter(Boolean).join('\n');
-  else if (typeof response === 'object' && ('stdout' in response || 'stderr' in response)) {
-    const r = response as Payload;
-    text = [str(r.stdout), str(r.stderr)].filter(Boolean).join('\n');
-  } else {
-    try { text = JSON.stringify(response); } catch { text = String(response); }
-  }
-  return text.slice(0, REPLY_MAX);
-}
 
 /** SessionEnd reasons after which the same agent process keeps running (Claude Code 2.1). */
 const NON_TERMINAL_END_REASONS = new Set(['clear', 'resume']);
 
-export type MappedHook = { id: string; event: SessionEvent; agent: Tool; cwd?: string };
 
 /** Claude Code hooks (the payload shapes Codex hooks share), see `mapHook`. */
 export function mapClaudeHook(eventName: string, payload: unknown, at: string): MappedHook | null {
@@ -186,31 +143,11 @@ export function mapHook(agent: Tool, eventName: string, payload: unknown, at: st
   const launched = !!ledgeId;
   const id = ledgeId || str(p.session_id);
   if (!id) return null;
-  const cwd = str(p.cwd) || undefined;
   const event = mapEvent(eventName, p, at, launched);
   if (!event) return null;
-  const task = agent === 'claude' && event.helperId ? helperDescription(str(p.transcript_path), event.helperId) : undefined;
-  // The agent's own conversation id, which `--resume` takes; a subagent's hooks share the session's, so they add none.
-  const agentSessionId = !event.helperId ? str(p.session_id) : undefined;
-  // Codex says `clear` for /clear but `startup` for /new, as for a launch: the daemon, which knows the conversation before, tells them apart.
-  const fresh = agent === 'codex' && event.name === 'SessionStart' && !event.helperId && p.source === 'startup';
-  // The session's permission mode at this hook (issue #64); a subagent's hooks speak for the session's, so they add none.
-  const permissionMode = !event.helperId ? str(p.permission_mode)?.slice(0, 40) || undefined : undefined;
-  return { id, event: { ...event, ...(task ? { task } : {}), ...(fresh ? { fresh: true as const } : {}), ...(agentSessionId ? { agentSessionId } : {}), ...(permissionMode ? { permissionMode } : {}) }, agent, ...(cwd ? { cwd } : {}) };
+  return mappedOf(agent, id, p, event);
 }
 
-/**
- * The first line of a Claude Code subagent's description, from the `.meta.json` beside the session transcript
- * (`<session>/subagents/agent-<id>.meta.json`). SubagentStart carries none and the file is written just after it, so
- * it is read on each of the subagent's events; its internal agents have none.
- */
-function helperDescription(transcriptPath: string | undefined, agentId: string): string | undefined {
-  if (!transcriptPath?.endsWith('.jsonl') || !/^[\w-]+$/.test(agentId)) return undefined;
-  try {
-    const meta = JSON.parse(readFileSync(join(transcriptPath.slice(0, -'.jsonl'.length), 'subagents', `agent-${agentId}.meta.json`), 'utf8')) as Payload;
-    return str(meta.description)?.split('\n')[0]?.trim() || undefined;
-  } catch { return undefined; }
-}
 
 /**
  * The questions of a Claude Code AskUserQuestion as one form, numbered in the order its dialog asks them; none when it is a
@@ -251,12 +188,8 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
       const agentTranscript = eventName === 'SubagentStop' && str(p.agent_transcript_path) ? { transcriptPath: str(p.agent_transcript_path)! } : {};
       return { name: eventName, ...base, ...(type ? { tool: type } : {}), ...(task ? { text: task } : {}), ...(report ? { text: report } : {}), ...agentTranscript };
     }
-    case 'PostToolUse': {
-      const output = toolOutput(p.tool_response);
-      // A Bash left in the background (issue #1): its task id is what a later TaskStop names; its output is empty.
-      const bgId = str((p.tool_response as Payload | undefined)?.backgroundTaskId);
-      return { name: 'PostToolUse', ...base, tool, ...call, ...(output !== undefined ? { output } : {}), ...(bgId ? { backgroundTaskId: bgId } : {}), ...duration };
-    }
+    // Shared with the short path (hookFast.ts), which must send the same event.
+    case 'PostToolUse': return toolCallEvent(eventName, p, at);
     case 'PostToolUseFailure': {
       const error = str(p.error) || undefined;
       return { name: 'PostToolUseFailure', ...base, tool, ...call, ...(error ? { error } : {}), ...duration, ...(p.is_interrupt === true ? { interrupt: true } : {}) };
@@ -307,7 +240,7 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
         const optionDetails = opts.map(o => str(o.description)?.trim() ?? '');
         return { name: 'PreToolUse', ...base, tool, text: str(q?.question) ?? '', options, ...(optionDetails.some(Boolean) ? { optionDetails } : {}), ...call, ...transcript };
       }
-      return { name: 'PreToolUse', ...base, tool, text: describeTool(tool, p.tool_input), ...call, ...transcript };
+      return toolCallEvent(eventName, p, at);
     }
     case 'Notification': {
       const type = str(p.notification_type) ?? '';
