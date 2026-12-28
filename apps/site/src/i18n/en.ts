@@ -103,7 +103,7 @@ export const en: Catalogue = {
     handoff: { term: 'Context handoff', text: 'Context almost full? The session writes a brief, and a new one picks up where it stops.' },
     forge: { term: 'MRs and PRs', text: 'GitHub and GitLab: the pipeline, the failing job, "ask the agent to fix it", merge.' },
     servers: { term: 'Your servers too', text: 'Up to 20 Linux machines by their SSH alias, without opening a single port.' },
-    quotas: { term: 'Quotas', text: 'The limits of your Claude Code, Codex and Cursor accounts, with a warning before you hit the wall.' },
+    quotas: { term: 'Quotas', text: 'The limits of your Claude Code, Codex, Cursor and Antigravity CLI accounts, with a warning before you hit the wall.' },
     notes: { term: 'Your notes', text: 'Markdown notes that the agents read, and that they can offer to correct.' },
     browser: { term: 'The agent\'s browser', text: 'Its screen, live, while it drives a browser. You watch, Ledge touches nothing.' },
     terminals: { term: 'Readable terminals', text: 'Every command in your shells is marked: passed, failed, how long it took, and one click to run it again.' }

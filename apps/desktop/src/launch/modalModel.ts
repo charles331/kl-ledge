@@ -17,10 +17,10 @@ export function projectRows(projects: readonly Project[], machines: readonly Mac
   }));
 }
 
-const HARNESS: Partial<Record<Tool, UsageHarness>> = { claude: 'claude', codex: 'codex', cursor: 'cursor' };
+const HARNESS: Partial<Record<Tool, UsageHarness>> = { claude: 'claude', codex: 'codex', cursor: 'cursor', agy: 'agy' };
 type LimitKind = 'five_hour' | 'month' | 'seven_day';
-/** The windows an agent's tile reads, in order: Claude Code and Codex their 5 h, Cursor its month, else its week. */
-const KINDS: Record<UsageHarness, readonly LimitKind[]> = { claude: ['five_hour'], codex: ['five_hour'], cursor: ['month', 'seven_day'] };
+/** The windows an agent's tile reads, in order: Claude Code and Codex their 5 h, Cursor its month else its week, Antigravity CLI its 5 h else its week. */
+const KINDS: Record<UsageHarness, readonly LimitKind[]> = { claude: ['five_hour'], codex: ['five_hour'], cursor: ['month', 'seven_day'], agy: ['five_hour', 'seven_day'] };
 
 /** The window of `tool`'s account on `machine` (5 h; Cursor: the month, else the week), its tone as the usage footer's (amber past the
  *  threshold, red at 100 %); null: « Limite non lue » (no window, or a freshly read account that gave none).

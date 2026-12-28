@@ -191,7 +191,7 @@ export function UpdatesCard({ saved }: { saved(what: string): void }): JSX.Eleme
 /** « Comptes lus » (docs/mockups/ledge-usage-sign-in.html, #301): each account whose limits Ledge reads, its machine and its state.
  *  The one place a refused sign-in stays written (the bar hides it). Read only: signing in again happens in the harness. Nothing
  *  when no machine gives its limits. */
-function AccountsRead({ ctx }: { ctx: SettingsContext }): JSX.Element | null {
+export function AccountsRead({ ctx }: { ctx: SettingsContext }): JSX.Element | null {
   const { t, lang } = useI18n();
   const g = t.settings.general;
   const u = t.usage;
@@ -212,7 +212,7 @@ function AccountsRead({ ctx }: { ctx: SettingsContext }): JSX.Element | null {
               <span className="set-account-name"><HarnessLogo harness={r.harness} size={16} />{name}</span>
               <span className="set-account-machine">{label(r.machine)}</span>
               {s.kind === 'signIn'
-                ? <span className="set-account-state warn"><span>{g.signInNeeded}</span><small>{g.signInAgain(name, label(r.machine))}</small></span>
+                ? <span className="set-account-state warn"><span>{g.signInNeeded}</span><small>{r.harness === 'agy' ? g.signInAgainAgy(label(r.machine)) : g.signInAgain(name, label(r.machine))}</small></span>
                 : <span className="set-account-state">{s.kind === 'read' ? u.read(ago(s.at)) : s.kind === 'last' ? u.lastRead(ago(s.at)) : s.kind === 'never' ? u.neverRead : u.unreachable}</span>}
             </li>
           );

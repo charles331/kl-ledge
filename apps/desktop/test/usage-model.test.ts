@@ -103,3 +103,24 @@ it('a reset a week or more away is a date; closer, a weekday; a past date keeps 
   const yesterday = new Date(2026, 10, 6, 9, 0).toISOString();
   expect([resetShort(yesterday, now, 'fr'), resetIsDate(yesterday, now)]).toEqual(['ven.', false]);
 });
+
+it('agy sorts after cursor, one group per machine, and exposes third-party pools in order and in hot', () => {
+  const agy = (o: Partial<HarnessUsage> = {}): HarnessUsage => ({
+    harness: 'agy', account: null, status: 'ok', readAt: ago(1),
+    windows: [
+      { kind: 'five_hour', pct: 7, resetsAt: null },
+      { kind: 'seven_day', pct: 2, resetsAt: null },
+      { kind: 'pool', pool: 'third_party_week', pct: 20, resetsAt: null },
+      { kind: 'pool', pool: 'third_party_5h', pct: 100, resetsAt: null }
+    ],
+    ...o
+  });
+  const states = new Map([
+    ['local', state([agy(), cursor(), claude()])],
+    ['devbox', state([agy({ readAt: ago(2), windows: [{ kind: 'seven_day', pct: 34, resetsAt: null }] })])]
+  ]);
+  const g = usageGroups(states, up, NOW);
+  expect(g.map(x => `${x.harness}:${x.machines.join('+')}`)).toEqual(['claude:local', 'cursor:local', 'agy:local', 'agy:devbox']);
+  const s = shownWindows(g[2]!, 0.8);
+  expect([s.five?.pct, s.week?.pct, s.pools.map(w => w.pool), s.hot.map(w => w.pool)]).toEqual([7, 2, ['third_party_5h', 'third_party_week'], ['third_party_5h']]);
+});

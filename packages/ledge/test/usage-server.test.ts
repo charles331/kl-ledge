@@ -24,7 +24,8 @@ const API = { five_hour: { utilization: 20, resets_at: '2026-11-05T18:30:00Z' },
 const usageDouble = () => createUsage({
   home: '/h', env: async () => ({}), file: join(process.env.LEDGE_HOME!, 'usage.json'), version: async () => '2.1.318',
   read: async p => (p.endsWith('.credentials.json') ? JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } }) : JSON.stringify({ oauthAccount: { accountUuid: 'a' } })),
-  get: async () => ({ status: 200, body: JSON.stringify(API), headers: {} })
+  get: async () => ({ status: 200, body: JSON.stringify(API), headers: {} }),
+  agyUsage: async () => ({ kind: 'missing' })
 });
 
 let srv: Awaited<ReturnType<typeof startServer>> | undefined; let store: Store; let c: Client | undefined; let work: string;
@@ -96,7 +97,7 @@ describe('server: usage', () => {
   }, 20_000);
 
   it('a Codex turn tells the account\'s limits it reports', async () => {
-    const usage = createUsage({ home: '/h', env: async () => ({}), file: join(process.env.LEDGE_HOME!, 'usage.json'), read: async () => { throw new Error('ENOENT'); }, get: async () => ({ status: 0, body: '', headers: {} }) });
+    const usage = createUsage({ home: '/h', env: async () => ({}), file: join(process.env.LEDGE_HOME!, 'usage.json'), read: async () => { throw new Error('ENOENT'); }, get: async () => ({ status: 0, body: '', headers: {} }), agyUsage: async () => ({ kind: 'missing' }) });
     srv = await startServer({ store, tmux: fakeTmux(), port: 0, usage });
     c = await connect({ port: srv.port });
     await c.next('snapshot');

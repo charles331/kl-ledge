@@ -47,4 +47,31 @@ describe('usage edges', () => {
     expect(container.querySelector('.opacity-50')?.textContent).toContain('Autres');
     expect(container.textContent).toContain(text);
   });
+
+  it.each([['stale', 18, copy.limits.stale('18 min')], ['unreachable', 12, copy.limits.unreach('12 min')]] as const)('Antigravity CLI %s: grouped rows dimmed, with the message', (status, min, text) => {
+    const usage: PhoneHarnessUsage[] = [{
+      harness: 'agy', status, readAt: ago(min),
+      windows: [{ kind: 'five_hour', pct: 41, resetsAt: null }, { kind: 'pool', pool: 'third_party_5h', pct: 0, resetsAt: null }]
+    }];
+    const { container } = render(<Limits usage={usage} now={Date.now()} alert={0.8} />);
+    const dim = container.querySelector('.opacity-50');
+    expect(dim?.textContent).toContain(copy.limits.grpGemini);
+    expect(dim?.textContent).toContain(copy.limits.grpThird);
+    expect(container.textContent).toContain(text);
+  });
+
+  it('Antigravity CLI first read failed says so without an age, and old windows (> 1 h) do not read as PAYG', () => {
+    const { container: c1 } = render(<Limits usage={[{ harness: 'agy', status: 'unreachable', readAt: null, windows: [] }]} now={Date.now()} alert={0.8} />);
+    expect(c1.textContent).toBe(`LIMITESAntigravity CLI${copy.limits.unreachNever}`);
+
+    const old: PhoneHarnessUsage[] = [{ harness: 'agy', status: 'ok', readAt: ago(120), windows: [{ kind: 'five_hour', pct: 95, resetsAt: null }] }];
+    expect(overWindows(old, 0.8)).toHaveLength(0);
+    const { container: c2 } = render(<Limits usage={old} now={Date.now()} alert={0.8} />);
+    expect(c2.textContent).not.toContain('95 %');
+    expect(c2.textContent).not.toContain(copy.limits.agyNoQuota);
+
+    const oldPayg: PhoneHarnessUsage[] = [{ harness: 'agy', status: 'ok', readAt: ago(120), windows: [] }];
+    const { container: c3 } = render(<Limits usage={oldPayg} now={Date.now()} alert={0.8} fresh={true} />);
+    expect(c3.textContent).not.toContain(copy.limits.agyNoQuota);
+  });
 });

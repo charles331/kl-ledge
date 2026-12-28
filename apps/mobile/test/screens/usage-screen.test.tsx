@@ -65,4 +65,30 @@ describe('Réglages › Usage (#40 D9)', () => {
     open('#/connection/usage', null);
     expect(screen.getByText(copy.limits.loading)).toBeInTheDocument();
   });
+
+  it('Antigravity CLI third-party limit reached: amber dot in Réglages and alert banner with both groups on Usage', async () => {
+    const agyUsage: PhoneHarnessUsage[] = [{
+      harness: 'agy', status: 'ok', readAt: at(-1),
+      windows: [
+        { kind: 'five_hour', pct: 12, resetsAt: at(60) },
+        { kind: 'seven_day', pct: 19, resetsAt: null },
+        { kind: 'pool', pool: 'third_party_5h', pct: 100, resetsAt: at(60) },
+        { kind: 'pool', pool: 'third_party_week', pct: 62, resetsAt: null }
+      ]
+    }];
+    const t = app('ready', { hash: '#/connection' });
+    const snap = snapshot([], 'PC-Desan', undefined, { confirm: true }) as Extract<PhoneServerMessage, { type: 'snapshot' }>;
+    act(() => t.deliver({ ...snap, daemon: { ...snap.daemon, usage: true } } as PhoneServerMessage));
+    act(() => t.deliver({ type: 'usage.state', harnesses: agyUsage, prefs: { alert: 0.8 } }));
+    expect(row().querySelector('[data-usage-dot]')).not.toBeNull();
+
+    window.location.hash = '#/connection/usage';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(copy.settings.usage));
+    const main = screen.getByRole('main');
+    expect(within(main).getByRole('status')).toHaveTextContent(/^Antigravity CLI · Claude\/GPT 5 h atteinte · reprend à \d\d:\d\d$/);
+    expect(within(main).getByText('Antigravity CLI')).toBeInTheDocument();
+    expect(within(main).getByText(copy.limits.grpGemini)).toBeInTheDocument();
+    expect(within(main).getByText(copy.limits.grpThird)).toBeInTheDocument();
+  });
 });

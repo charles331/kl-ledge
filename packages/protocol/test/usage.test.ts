@@ -9,15 +9,19 @@ describe('usage windows', () => {
   it('accepts month and pool windows, refuses an unknown pool', () => {
     expect(UsageWindowSchema.safeParse({ kind: 'month', pct: 12, resetsAt: R }).success).toBe(true);
     expect(UsageWindowSchema.safeParse({ kind: 'pool', pool: 'other', pct: 56, resetsAt: R }).success).toBe(true);
+    expect(UsageWindowSchema.safeParse({ kind: 'pool', pool: 'third_party_5h', pct: 84, resetsAt: R }).success).toBe(true);
+    expect(UsageWindowSchema.safeParse({ kind: 'pool', pool: 'third_party_week', pct: 0, resetsAt: null }).success).toBe(true);
     expect(UsageWindowSchema.safeParse({ kind: 'pool', pool: 'x', pct: 56, resetsAt: R }).success).toBe(false);
   });
   it('requires pool on a pool window and refuses it elsewhere', () => {
     expect(UsageWindowSchema.safeParse({ kind: 'pool', pct: 5, resetsAt: R }).success).toBe(false);
     expect(UsageWindowSchema.safeParse({ kind: 'month', pool: 'other', pct: 5, resetsAt: R }).success).toBe(false);
   });
-  it('builds alert ids, unchanged for models', () => {
+  it('builds alert ids, unchanged for models, and supports agy + third_party pools', () => {
     expect(usageAlertId('cursor', 'a1b2c3d4e5f6', { kind: 'pool', pool: 'other', resetsAt: R }, 'full')).toBe('cursor|a1b2c3d4e5f6|pool|other|full|' + R);
     expect(usageAlertId('claude', 'a1b2c3d4e5f6', { kind: 'model', model: 'Opus', resetsAt: R }, 'threshold')).toBe('claude|a1b2c3d4e5f6|model|Opus|threshold|' + R);
+    expect(usageAlertId('agy', null, { kind: 'pool', pool: 'third_party_5h', resetsAt: R }, 'threshold')).toBe('agy|-|pool|third_party_5h|threshold|' + R);
+    expect(usageAlertId('agy', null, { kind: 'pool', pool: 'third_party_week', resetsAt: null }, 'full')).toBe('agy|-|pool|third_party_week|full|-');
   });
 });
 
@@ -79,6 +83,36 @@ describe('usage.state tolerance', () => {
     if (r.success && r.data.type === 'usage.state') {
       expect(r.data.harnesses).toHaveLength(1);
       expect(r.data.harnesses[0]!.windows).toHaveLength(1);
+    }
+  });
+  it('accepts agy with third_party pools and up to 8 harnesses in usage.state and phone usage.state', () => {
+    const agy = {
+      harness: 'agy', account: null, status: 'ok', readAt: R,
+      windows: [
+        { kind: 'five_hour', pct: 5, resetsAt: R },
+        { kind: 'seven_day', pct: 1, resetsAt: R },
+        { kind: 'pool', pool: 'third_party_5h', pct: 84, resetsAt: R },
+        { kind: 'pool', pool: 'third_party_week', pct: 0, resetsAt: null }
+      ]
+    };
+    const agyAlert = { id: 'agy|-|pool|third_party_5h|threshold|' + R, harness: 'agy', account: null, window: agy.windows[2], level: 'threshold', at: R };
+    const fiveHarnesses = [claude, { ...claude, harness: 'codex', account: null }, { ...claude, harness: 'cursor' }, agy, { ...agy, windows: [] }];
+    const m = parseServerMessage({ type: 'usage.state', harnesses: fiveHarnesses, alerts: [agyAlert, { ...agyAlert, id: 'bad', window: { kind: 'pool', pool: 'unknown', pct: 90, resetsAt: R } }], prefs });
+    expect(m.type).toBe('usage.state');
+    if (m.type !== 'usage.state') return;
+    expect(m.harnesses).toHaveLength(5);
+    expect(m.harnesses[3]!.harness).toBe('agy');
+    expect(m.harnesses[3]!.windows).toHaveLength(4);
+    expect(m.alerts.map((a) => a.id)).toEqual([agyAlert.id]);
+
+    const phone = PhoneServerMessageSchema.safeParse({
+      type: 'usage.state', prefs,
+      harnesses: fiveHarnesses.map(({ account: _a, ...rest }) => rest)
+    });
+    expect(phone.success).toBe(true);
+    if (phone.success && phone.data.type === 'usage.state') {
+      expect(phone.data.harnesses).toHaveLength(5);
+      expect(phone.data.harnesses[3]!.harness).toBe('agy');
     }
   });
 });

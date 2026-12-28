@@ -27,13 +27,14 @@ const fr = {
    *  « Demandes » (#40). Drawn for « À toi » (m1-a-toi.html), which they outlived. */
   /** The harnesses' limits (docs/mockups/ledge-harness-usage.html; Réglages › Usage since #40 D9). */
   limits: {
-    limits: 'LIMITES', limitsLabel: 'Limites', harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent' } as Record<string, string>,
-    harnessShort: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' } as Record<string, string>,
-    five: '5 h', week: 'Semaine', month: 'Mois', poolCursor: 'Cursor', poolOther: 'Autres', model: (m: string) => m,
+    limits: 'LIMITES', limitsLabel: 'Limites', harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI' } as Record<string, string>,
+    harnessShort: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', agy: 'Antigravity' } as Record<string, string>,
+    five: '5 h', week: 'Semaine', month: 'Mois', poolCursor: 'Cursor', poolOther: 'Autres', poolThird5: 'Claude/GPT 5 h', poolThirdWeek: 'Claude/GPT sem.', model: (m: string) => m,
+    grpGemini: 'Modèles Gemini', grpThird: 'Modèles Claude et GPT',
     weekShort: 'sem.', monthShort: 'mois',
     resumes: (at: string) => `reprend à ${at}`, resumesOn: (at: string) => `reprend le ${at}`, loading: 'Lecture en cours…',
     notOnPc: (harness: string) => `Lecture impossible : reconnecte ${harness} sur le PC.`,
-    unread: 'Limite non lue : Cursor ne la donne pas pour cette offre.', unreach: (age: string) => `Pas de lecture depuis ${age}.`, unreachNever: 'Lecture impossible pour l’instant.', stale: (age: string) => `Lu il y a ${age}.`,
+    unread: 'Limite non lue : Cursor ne la donne pas pour cette offre.', agyNoQuota: 'Compte à la demande : aucune fenêtre de quota fixe.', unreach: (age: string) => `Pas de lecture depuis ${age}.`, unreachNever: 'Lecture impossible pour l’instant.', stale: (age: string) => `Lu il y a ${age}.`,
     reachedLabel: (h: string, w: string) => `${h} · ${w} atteinte`, overLabel: (h: string, w: string, p: number) => `${h} · ${w} à ${p} %`
   },
   cards: {

@@ -6,7 +6,7 @@ import { z } from 'zod';
  * rewritten), Codex from its transcripts (`token_count.rate_limits`). Never the token, the plan nor the subscription.
  */
 
-export const UsageHarnessSchema = z.enum(['claude', 'codex', 'cursor']);
+export const UsageHarnessSchema = z.enum(['claude', 'codex', 'cursor', 'agy']);
 export type UsageHarness = z.infer<typeof UsageHarnessSchema>;
 
 const USAGE_WINDOW_KINDS = ['five_hour', 'seven_day', 'model', 'month', 'pool'] as const;
@@ -15,14 +15,14 @@ const USAGE_WINDOW_KINDS = ['five_hour', 'seven_day', 'model', 'month', 'pool'] 
  * One window of an account's limits: the 5 hours, the week, one model's own week (`model`, as the harness names it), the
  * month (`month`: Cursor's monthly cycle total) or one pool of the included usage (`pool`).
  */
-const POOLS = ['cursor', 'other'] as const;
+const POOLS = ['cursor', 'other', 'third_party_5h', 'third_party_week'] as const;
 const poolMatchesKind = (w: { kind?: unknown; pool?: unknown }): boolean =>
   (w.kind === 'pool') === (w.pool !== undefined) && (w.pool === undefined || (POOLS as readonly unknown[]).includes(w.pool));
 
 export const UsageWindowSchema = z.object({
   kind: z.enum(USAGE_WINDOW_KINDS),
   model: z.string().min(1).max(80).optional(),
-  /** A pool of the included usage (`kind: 'pool'`): Cursor's own models (`cursor`) or the others at API prices (`other`). */
+  /** A pool of the included usage (`kind: 'pool'`): Cursor's own models (`cursor`), the others at API prices (`other`), or Antigravity CLI's third-party models (`third_party_5h`, `third_party_week`). */
   pool: z.enum(POOLS).optional(),
   /** How much of it is used, in percent (rounded); 100 or more: reached. */
   pct: z.number().int().min(0).max(1000),
@@ -45,6 +45,8 @@ export type UsageWindow = z.infer<typeof UsageWindowSchema>;
  * Values read more than an hour ago are never sent: `windows` is then empty.
  * Cursor Agent is read every 5 minutes (its token from `auth.json`, never refreshed) and is `stale` after 15 minutes; it is
  * listed only when `auth.json` exists; `ok` with no window means « limit not read » (the plan gives no total percent).
+ * Antigravity CLI (`agy`) is read every 5 minutes via `agy usage --json` (never touching credentials) and is `stale` after 15
+ * minutes; it is unlisted when not installed, has `account: null`, and `ok` with no window means no fixed quota (PAYG).
  */
 export const UsageStatusSchema = z.enum(['ok', 'loading', 'stale', 'unreachable', 'expired']);
 export type UsageStatus = z.infer<typeof UsageStatusSchema>;
@@ -58,9 +60,11 @@ export type UsagePrefs = z.infer<typeof UsagePrefsSchema>;
 
 /**
  * A harness's limits on a machine. `account`: an opaque id of the account (12 hex), the same on two machines signed in to the
- * same account, so a front shows one group for both; null when it cannot be told (Codex). Codex is listed only when its
- * transcripts carry windows (a plan that gives none: nothing at all, not even the logo); Claude Code only when it is signed in;
- * Cursor Agent only when its `auth.json` exists (`ok` with no window: « limit not read »).
+ * same account, so a front shows one group for both; null when it cannot be told (Codex, Antigravity CLI). Codex is listed only
+ * when its transcripts carry windows (a plan that gives none: nothing at all, not even the logo); Claude Code only when it is
+ * signed in; Cursor Agent only when its `auth.json` exists (`ok` with no window: « limit not read »); Antigravity CLI (`agy`)
+ * only when installed (read every 5 minutes via `agy usage --json`, `stale` after 15 minutes, `account: null`, `ok` with no
+ * window: no fixed quota / PAYG).
  */
 export const HarnessUsageSchema = z.object({
   harness: UsageHarnessSchema,
@@ -121,7 +125,7 @@ export const dropUnknownAlerts = (raw: unknown): unknown =>
 /** The daemon's usage, after every snapshot and on each change: the harnesses, the open alerts, the threshold it keeps. */
 export const UsageStateMessageSchema = z.object({
   type: z.literal('usage.state'), machineId: z.string().optional(),
-  harnesses: z.preprocess(dropUnknownHarnesses, z.array(HarnessUsageSchema).max(4)),
+  harnesses: z.preprocess(dropUnknownHarnesses, z.array(HarnessUsageSchema).max(8)),
   alerts: z.preprocess(dropUnknownAlerts, z.array(UsageAlertSchema).max(40)),
   prefs: UsagePrefsSchema
 });

@@ -256,7 +256,7 @@ export function LaunchModal(p: {
                 onClick={() => { if (tool !== form.tool) setForm(f => withTool(f, tool, loadPick(f.project, tool))); }}>
                 <span className="an"><span aria-hidden="true"><ProviderLogo provider={providerOf(tool)} size={16} /></span><span>{t.launch.tools[tool][0]}</span></span>
                 <small>{PROVIDER_TITLES[providerOf(tool)]}</small>
-                {tool === 'agy' ? <small>{m.noLimitRead}</small> : <LimitLine limit={agentLimit(p.usage.groups, tool, form.machine, p.usage.threshold, p.usage.now)} lang={lang} now={p.usage.now} m={m} />}
+                <LimitLine limit={agentLimit(p.usage.groups, tool, form.machine, p.usage.threshold, p.usage.now)} lang={lang} now={p.usage.now} m={m} />
               </button>
             ))}
           </div>
