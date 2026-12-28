@@ -7,7 +7,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { endOf } from '../../../asks/model';
 import { useI18n } from '../../../i18n/lang';
 import { cls } from '../../../shell/cls';
-import { useAge } from './Card';
+import { useAge, useTimeOfDay } from './Card';
 import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
 import { decidable, isLate, isPermissionAsk, permissionOptions, QUIET_MS, seatName, seatShown, writtenOptions } from './model';
@@ -157,7 +157,7 @@ export function Need({ client, machine, card, asks, sessionOf, perTask, answer, 
 function AskNav({ open, now, after, go }: { open: readonly HumanAsk[]; now: HumanAsk; /** Whom the answer just went to. */ after: string | null; go(id: string): void }): JSX.Element | null {
   const { t } = useI18n();
   const w = t.ide.openrigPage.missions.many;
-  const i = open.indexOf(now);
+  const i = open.indexOf(now), kept = open.filter(a => a.keptSince).length;
   const sentLine = after !== null && <p className="orb-after" role="status">{w.afterSent(seatName(after))}</p>;
   if (open.length < 2 || i < 0) return sentLine ? <div className="orb-nav">{sentLine}</div> : null;
   const to = (d: number) => open[i + d];
@@ -165,7 +165,7 @@ function AskNav({ open, now, after, go }: { open: readonly HumanAsk[]; now: Huma
     <div className="orb-nav">
       {sentLine}
       <div className="orb-nav-row">
-        <span className="orb-nav-n"><b>{w.nav(i + 1, open.length)}</b>{i === 0 && <> · {w.oldest}</>}</span>
+        <span className="orb-nav-n"><b>{w.nav(i + 1, open.length)}</b>{i === 0 && <> · {w.oldest}</>}{kept > 0 && <> · {t.ide.openrigPage.missions.maybe.count(kept)}</>}</span>
         <span className="orb-nav-go">
           <button type="button" aria-label={w.prev} title={w.prev} disabled={!to(-1)} onClick={() => { const a = to(-1); if (a) go(a.id); }}>‹</button>
           <button type="button" aria-label={w.next} title={w.next} disabled={!to(1)} onClick={() => { const a = to(1); if (a) go(a.id); }}>›</button>
@@ -216,7 +216,7 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions, a = t.asks;
-  const errorText = useErrorText();
+  const errorText = useErrorText(), timeOf = useTimeOfDay();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ text: string; uncertain: boolean } | null>(null);
   // Two clicks in the same frame see the first send before React renders again.
@@ -272,6 +272,7 @@ function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, o
     <Notice className={cls('orb-ask', gone && 'sent')} refocus={refocus}>
       <b>{permission ? m.permissionNeeded : ask.goalId ? m.kinds.team_choice : m.kinds.question}</b> · <Agent seat={ask.from.seat} openSeat={openSeat} />
       <div className="orb-q">{text}</div>
+      {ask.keptSince && !gone && <span className="orb-note orb-maybe-note">{m.maybe.note(timeOf(ask.keptSince))}</span>}
       {action && whole && <Command text={action.text} tool={action.tool} />}
       {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}
       {written && !gone && <span className="orb-note orb-written">{m.written(seatName(ask.from.seat))}</span>}

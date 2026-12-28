@@ -7,7 +7,7 @@ import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { sessionOfSeat } from '../../../openrig/model';
 import { Archive } from './Archive';
-import { Card, useAge, type CardAttach } from './Card';
+import { Card, useAge, useTimeOfDay, type CardAttach } from './Card';
 import { Drawer } from './Drawer';
 import { useErrorText, useReadError } from './errorText';
 import { GateCard } from './GateCard';
@@ -34,7 +34,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const age = useAge(), readError = useReadError(), errorText = useErrorText();
+  const age = useAge(), readError = useReadError(), errorText = useErrorText(), timeOf = useTimeOfDay();
   // « Masquer les livrées », remembered per machine (board-archive sheet §1).
   const [hidden, setHidden] = useState(() => ({ machine, on: hiddenOn(machine) }));
   const hide = hidden.machine === machine ? hidden.on : hiddenOn(machine);
@@ -236,14 +236,23 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const gate = read.gate;
   const last = gate.lastEventAt ? Date.parse(gate.lastEventAt) : NaN;
   const secs = Number.isNaN(last) ? null : Math.max(0, Math.round((Date.now() - last) / 1000));
-  const liveText = board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt));
+  // When the board was last read (docs/mockups/ledge-openrig-board-asks.md, 5): a daemon that says it (`readAt`, `fullReadAt`); an older one
+  // keeps the gateway's last event.
+  const readAt = read.readAt ?? read.fullReadAt;
+  const partialSince = read.partial && read.fullReadAt ? read.fullReadAt : undefined;
+  const liveText = readAt === undefined
+    ? (board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt)))
+    : board.stale ? m.read.offline(timeOf(readAt)) : partialSince ? m.read.partial(timeOf(partialSince)) : m.read.at(timeOf(read.readAt ?? readAt, true));
+  const liveTitle = readAt === undefined ? undefined : partialSince && !board.stale ? m.read.partialTitle : m.read.title;
 
   return (
     <div ref={root} className={`orb${board.stale ? ' stale' : ''}`}>
       <div className="orb-strip">
         <input className="orb-search" type="search" value={query} placeholder={m.search} aria-label={m.search} onChange={e => setQuery(e.target.value)} />
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
-        <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
+        {readAt === undefined
+          ? <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
+          : <span className={`orb-spill${board.stale || partialSince ? ' off' : ''}`} title={liveTitle}>{liveText}</span>}
         <span className="orb-fill" />
         <span className={`orb-said${said?.refused ? ' orb-err' : ''}`} aria-live="polite">{said?.machine === machine ? said.text : ''}</span>
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}

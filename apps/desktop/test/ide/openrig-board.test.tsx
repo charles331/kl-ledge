@@ -24,11 +24,11 @@ function fake() {
   return {
     client, sent, emit, last,
     of: (type: string) => sent.filter(m => m.type === type) as unknown as Array<Record<string, unknown>>,
-    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string; archiveAfterMs?: number; missions?: Array<{ id: string; title: string }> } = {}) => emit({
+    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string; archiveAfterMs?: number; missions?: Array<{ id: string; title: string }>; /** Fields of a newer daemon. */ extra?: Record<string, unknown> } = {}) => emit({
       type: 'openrig.boardChanged', ...(o.requestId === undefined ? { requestId: last('openrig.board')!.requestId } : {}), machineId: 'local',
       openrig: o.openrig ?? 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: new Date(Date.now() - 4000).toISOString(), ...o.gate },
       coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
-      missions: o.missions ?? [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards, ...(o.archiveAfterMs !== undefined ? { archiveAfterMs: o.archiveAfterMs } : {})
+      missions: o.missions ?? [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards, ...(o.archiveAfterMs !== undefined ? { archiveAfterMs: o.archiveAfterMs } : {}), ...o.extra
     } as ServerMessage),
     /** The answer to the last `openrig.archive`. */
     archived: (o: Record<string, unknown>) => emit({ type: 'openrig.archived', requestId: last('openrig.archive')!.requestId, machineId: 'local', cards: [], ...o } as ServerMessage)
@@ -1789,10 +1789,57 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(need()).toHaveTextContent('Pousser w2 et ouvrir sa PR vers main ?');
       expect(cardOf('hold-sources-distantes').querySelector('.kc-count')).toHaveTextContent('1 sur 2');
     });
+    it('an ask the partial reads did not bring back: « peut-être réglée » on the card, its sentence in the panel, and in the count', async () => {
+      const since = new Date(Date.now() - 30 * 60_000).toISOString(), hhmm = new Date(since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const asks = [written('w1', { createdAt: ago(9), keptSince: since } as Partial<HumanAsk>), written('w2', { createdAt: ago(8), keptSince: since } as Partial<HumanAsk>), written('w3', { createdAt: ago(7) })];
+      await open(MISSION_ASKS('w1', 'w2', 'w3'), { asks });
+      const kc = cardOf('hold-sources-distantes');
+      expect(kc.querySelector('.kc-maybe')).toHaveTextContent('peut-être réglée');
+      expect(kc.querySelector('.kc-maybe')).toHaveAttribute('title', `Pas revue depuis ${hhmm} : elle a peut-être été réglée ou close entre-temps.`);
+      expect(need()).toHaveTextContent(`Peut-être déjà réglée : OpenRig n’a pas pu tout relire depuis ${hhmm}. Tu peux répondre ; si elle l’était, Ledge te le dira.`);
+      expect(button('Oui, autorisé')).toBeTruthy();
+      expect(panel().querySelector('.orb-nav-n')).toHaveTextContent('Demande 1 sur 3 · la plus ancienne · dont 2 peut-être réglées');
+      await userEvent.click(button('Demande suivante'));
+      await userEvent.click(button('Demande suivante'));
+      expect(kc.querySelector('.kc-maybe')).toBeNull();
+      expect(need()).not.toHaveTextContent('Peut-être déjà réglée');
+    });
     it('a single ask: no count, no way through, the card\'s own words', async () => {
       await open(MISSION_ASKS('w1'), { asks: [written('w1')] });
       expect(cardOf('hold-sources-distantes').querySelector('.kc-count')).toBeNull();
       expect(panel().querySelector('.orb-nav')).toBeNull();
+    });
+  });
+
+  describe('when the board was last read (docs/mockups/ledge-openrig-board-asks.md, 5)', () => {
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const hm = (iso: string, seconds = false) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
+    const strip = () => region().querySelectorAll('.orb-strip .orb-spill')[1] as HTMLElement;
+    it('« en direct · lu à » with the seconds, and what the reads are', () => {
+      const m = mount(), read = at(0.2);
+      m.f.board([WORKING], { extra: { readAt: read, fullReadAt: read } });
+      expect(strip()).toHaveTextContent(`en direct · lu à ${hm(read, true)}`);
+      expect(strip()).not.toHaveClass('off');
+      expect(strip()).toHaveAttribute('title', 'Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig.');
+    });
+    it('partial reads: since when the last full one, in the warning colour', () => {
+      const m = mount(), full = at(30);
+      m.f.board([WORKING], { extra: { readAt: at(0.2), fullReadAt: full, partial: true } });
+      expect(strip()).toHaveTextContent(`lecture partielle · dernière lecture complète à ${hm(full)}`);
+      expect(strip()).toHaveClass('off');
+      expect(strip()).toHaveAttribute('title', 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.');
+    });
+    it('OpenRig not read: offline since the last read', () => {
+      const m = mount(), full = at(30), last = at(1);
+      m.f.board([WORKING], { extra: { readAt: last, fullReadAt: full } });
+      m.f.board([WORKING], { openrig: 'unreachable', extra: { fullReadAt: full } });
+      expect(strip()).toHaveTextContent(`hors ligne · dernière lecture à ${hm(last)}`);
+    });
+    it('an older daemon says neither: the gateway\'s last event, as before', () => {
+      const m = mount();
+      m.f.board([WORKING]);
+      expect(strip()).toHaveTextContent(/^en direct · dernier événement il y a \d+ s$/);
+      expect(strip()).not.toHaveAttribute('title');
     });
   });
 

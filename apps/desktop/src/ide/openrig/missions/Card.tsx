@@ -31,6 +31,16 @@ export function useClock(): (iso: string) => string {
   };
 }
 
+/** A time of day as the board says when it was read: « 07:42 », or « 07:42:15 » with its seconds (docs/mockups/ledge-openrig-board-asks.md, 5). */
+export function useTimeOfDay(): (iso: string, seconds?: boolean) => string {
+  const { lang } = useI18n();
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+  return (iso, seconds = false) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
+  };
+}
+
 /** The card's label: what the person last sent while the agent has not resumed, else its kind. The agent's step is not said (#217). */
 export function useKindLabel(): (c: BoardCard) => string {
   const { t } = useI18n();
@@ -83,6 +93,9 @@ export function Card({ card, selected, onOpen, openSeat, attach, machine = 'loca
   useShownAsks();
   const open = card.column === 'mine' ? asksOf(machine, card, asks) : [];
   const showing = open.length > 1 ? shownAsk(machine, card.id, open) : undefined;
+  // 6. The ask it shows may already be settled: the last full read saw it, the partial ones since did not.
+  const kept = shownAsk(machine, card.id, open)?.keptSince;
+  const timeOf = useTimeOfDay();
   const ended = card.column === 'delivered';
   const waiting = card.column === 'mine' || card.column === 'waiting';
   // #196: an « Autorisation » Ledge raised from an auto-mode refusal shows the refused action and its reason in place of its question.
@@ -118,6 +131,7 @@ export function Card({ card, selected, onOpen, openSeat, attach, machine = 'loca
         <span className="kc-state">
           <span>{label(card)}</span>
           {showing && <span className="kc-count" title={m.many.countTitle(open.length)}>{m.many.count(open.indexOf(showing) + 1, open.length)}</span>}
+          {kept && <span className="kc-maybe" title={m.maybe.title(timeOf(kept))}>{m.maybe.label}</span>}
           {denied && <DeniedMark />}
           {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
           {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}
