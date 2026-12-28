@@ -2540,6 +2540,7 @@ export const fr = {
         refs: { number: 'Numéro de la demande', cites: 'Elle cite', copy: 'Copier', copied: 'Copié' },
         read: {
           at: (t: string) => `en direct · lu à ${t}`, partial: (t: string) => `lecture partielle · dernière lecture complète à ${t}`, offline: (t: string) => `hors ligne · dernière lecture à ${t}`,
+          partialNone: 'lecture partielle · pas encore de lecture complète',
           title: 'Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig.',
           partialTitle: 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.'
         },

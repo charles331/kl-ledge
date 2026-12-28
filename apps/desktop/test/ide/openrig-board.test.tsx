@@ -7,7 +7,7 @@ import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
 import { QUIET_MS } from '../../src/ide/openrig/missions/model';
-import { forgetShownAsks } from '../../src/ide/openrig/missions/shownAsk';
+import { answeredCount, forgetShownAsks } from '../../src/ide/openrig/missions/shownAsk';
 
 beforeEach(() => { localStorage.clear(); forgetShownAsks(); });
 afterEach(() => cleanup());
@@ -1789,6 +1789,17 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(need()).toHaveTextContent('Pousser w2 et ouvrir sa PR vers main ?');
       expect(cardOf('hold-sources-distantes').querySelector('.kc-count')).toHaveTextContent('1 sur 2');
     });
+    it('an answered ask is forgotten once the read no longer lists it', async () => {
+      const asks = [written('w1', { createdAt: ago(9) }), written('w2', { createdAt: ago(8) })];
+      const m = await open(MISSION_ASKS('w1', 'w2'), { asks });
+      await userEvent.click(button('Oui, autorisé'));
+      await act(async () => {});
+      expect(answeredCount()).toBe(1);
+      m.asksNow([asks[1]!]);
+      m.f.board([MISSION_ASKS('w2')]);
+      expect(answeredCount()).toBe(0);
+      expect(need()).toHaveTextContent('Pousser w2 et ouvrir sa PR vers main ?');
+    });
     it('an ask the partial reads did not bring back: « peut-être réglée » on the card, its sentence in the panel, and in the count', async () => {
       const since = new Date(Date.now() - 30 * 60_000).toISOString(), hhmm = new Date(since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const asks = [written('w1', { createdAt: ago(9), keptSince: since } as Partial<HumanAsk>), written('w2', { createdAt: ago(8), keptSince: since } as Partial<HumanAsk>), written('w3', { createdAt: ago(7) })];
@@ -1826,6 +1837,14 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       const m = mount(), full = at(30);
       m.f.board([WORKING], { extra: { readAt: at(0.2), fullReadAt: full, partial: true } });
       expect(strip()).toHaveTextContent(`lecture partielle · dernière lecture complète à ${hm(full)}`);
+      expect(strip()).toHaveClass('off');
+      expect(strip()).toHaveAttribute('title', 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.');
+    });
+    it('partial reads before any full one: « pas encore de lecture complète », in the warning colour (fiche 984f22788)', () => {
+      const m = mount();
+      m.f.board([WORKING], { extra: { readAt: at(0.2), partial: true } });
+      expect(strip()).toHaveTextContent('lecture partielle · pas encore de lecture complète');
+      expect(strip()).not.toHaveTextContent('en direct');
       expect(strip()).toHaveClass('off');
       expect(strip()).toHaveAttribute('title', 'OpenRig répond lentement : les dernières lectures n’ont pas tout rapporté. Ce qui n’a pas été relu reste affiché.');
     });

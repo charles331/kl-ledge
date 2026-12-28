@@ -19,6 +19,12 @@ export function useShownAsks(): void {
 }
 /** The card's asks still open, oldest first: what « n sur N » counts. */
 export function asksOf(machine: string, card: BoardCard, asks: readonly HumanAsk[]): HumanAsk[] {
+  // An answered ask the read no longer lists is gone for good: forget it, so the set does not grow while Ledge runs. Nothing on screen
+  // changes, so nothing is emitted.
+  for (const key of answered) {
+    const [on, id] = key.split('\u0000');
+    if (on === machine && !asks.some(a => a.id === id)) answered.delete(key);
+  }
   return card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined && !answered.has(keyOf(machine, a.id)))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
@@ -46,6 +52,8 @@ export function shownAsk(machine: string, card: string, open: readonly HumanAsk[
   const id = shown.get(keyOf(machine, card));
   return open.find(a => a.id === id) ?? open[0];
 }
+/** For tests: how many answered asks are remembered. */
+export const answeredCount = (): number => answered.size;
 /** For tests: the board as Ledge starts. */
 export function forgetShownAsks(): void {
   chosen.clear(); shown.clear(); answered.clear();

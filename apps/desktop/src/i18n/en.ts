@@ -2369,6 +2369,7 @@ export const en: Messages = {
         refs: { number: 'Request number', cites: 'It cites', copy: 'Copy', copied: 'Copied' },
         read: {
           at: (t: string) => `live · read at ${t}`, partial: (t: string) => `partial read · last full read at ${t}`, offline: (t: string) => `offline · last read at ${t}`,
+          partialNone: 'partial read · no full read yet',
           title: 'Ledge reads the board again every 15 seconds and whenever something changes in OpenRig.',
           partialTitle: 'OpenRig is answering slowly: the last reads did not bring everything back. What was not read again stays on screen.'
         },

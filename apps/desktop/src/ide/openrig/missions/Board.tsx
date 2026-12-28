@@ -239,11 +239,14 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   // When the board was last read (docs/mockups/ledge-openrig-board-asks.md, 5): a daemon that says it (`readAt`, `fullReadAt`); an older one
   // keeps the gateway's last event.
   const readAt = read.readAt ?? read.fullReadAt;
-  const partialSince = read.partial && read.fullReadAt ? read.fullReadAt : undefined;
+  const partial = read.partial === true;
   const liveText = readAt === undefined
     ? (board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt)))
-    : board.stale ? m.read.offline(timeOf(readAt)) : partialSince ? m.read.partial(timeOf(partialSince)) : m.read.at(timeOf(read.readAt ?? readAt, true));
-  const liveTitle = readAt === undefined ? undefined : partialSince && !board.stale ? m.read.partialTitle : m.read.title;
+    : board.stale ? m.read.offline(timeOf(readAt))
+      // Partial reads with no full read yet (a daemon restarted while OpenRig is slow): design-ux, fiche 984f22788.
+      : partial ? (read.fullReadAt ? m.read.partial(timeOf(read.fullReadAt)) : m.read.partialNone)
+      : m.read.at(timeOf(read.readAt ?? readAt, true));
+  const liveTitle = readAt === undefined ? undefined : partial && !board.stale ? m.read.partialTitle : m.read.title;
 
   return (
     <div ref={root} className={`orb${board.stale ? ' stale' : ''}`}>
@@ -252,7 +255,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
         {readAt === undefined
           ? <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
-          : <span className={`orb-spill${board.stale || partialSince ? ' off' : ''}`} title={liveTitle}>{liveText}</span>}
+          : <span className={`orb-spill${board.stale || partial ? ' off' : ''}`} title={liveTitle}>{liveText}</span>}
         <span className="orb-fill" />
         <span className={`orb-said${said?.refused ? ' orb-err' : ''}`} aria-live="polite">{said?.machine === machine ? said.text : ''}</span>
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}
