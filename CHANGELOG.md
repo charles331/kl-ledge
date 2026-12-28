@@ -4,6 +4,18 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.91.0 - 2026-12-28
+
+### Nouveautés
+
+- **Consommation Antigravity CLI.** Ledge lit désormais les limites 5 h et semaine d'Antigravity CLI (`agy usage --json`) et les affiche partout comme Claude Code, Codex et Cursor : puce à l'étincelle Gemini dans la barre d'état, détail au clic avec les deux groupes (**Modèles Gemini** et **Modèles Claude et GPT**), limite 5 h dans **Nouvelle session**, **Comptes lus** dans Réglages › Général, ligne d'usage du TUI (`✦`) et écran **Réglages › Usage** sur téléphone.
+- **Plusieurs demandes sur une mission.** Dans la vue Missions d'OpenRig, chaque carte indique combien de demandes t'attendent : tu y réponds l'une après l'autre depuis son panneau, y compris aux autorisations écrites par l'agent avec ses propres choix, et la carte indique la fraîcheur de sa lecture.
+
+### Corrections
+
+- **Détail d'une carte Missions et OpenRig lent.** Un OpenRig qui répond lentement n'apparaît plus comme inconnu, le détail d'une carte ne tourne plus indéfiniment et remonte ses erreurs proprement.
+- **Hooks Claude Code plus rapides.** Un chemin court évite de recharger tout le schéma du protocole à chaque appel d'outil.
+
 ## 0.90.1 - 2026-12-27
 
 ### Corrections
