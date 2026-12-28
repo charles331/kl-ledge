@@ -2,7 +2,7 @@
 
 Status: **approved** by the owner, 2026-12-28 08:17Z (« Oui, validée »: qitem-human-answer-55073ad245e1341130d7, in answer to
 qitem-20261228073801-e1926947747d8a16). His answers: no button stands out on a request written by hand; « lu à 07:42:15 » with the
-seconds; yes to the clip with the story below. Question 3 was not put to him: the shown request holds while Ledge runs, as drawn.
+seconds; yes to the clip with the story below. His approval covers question 3 too: pilot-lead's row said « La demande choisie reste choisie tant que Ledge tourne, même panneau fermé ».
 The rule of §1 was tightened after his approval, with no change on screen (dev-front, 08:24Z): a cut, masked or truncated permission
 keeps today's state. Asked by pilot-lead (qitem-20261228071537-d7dce51919dca7dc).
 It starts from the approved board
@@ -102,6 +102,7 @@ The line next to the gateway no longer gives the gateway's last event (« dernie
 |---|---|
 | reads come through | « en direct · lu à 07:42:15 », to the second, so that it visibly moves every 15 s |
 | the last reads were partial | « lecture partielle · dernière lecture complète à 07:12 », in the warning colour |
+| partial, and no full read yet (the daemon just started while OpenRig is slow) | « lecture partielle · pas encore de lecture complète », warning colour, same tooltip; no « peut-être réglée » mark, since no full read kept anything |
 | hors ligne (unchanged meaning) | « hors ligne · dernière lecture à 07:12 » |
 
 The tooltip says « Ledge relit le tableau toutes les 15 secondes et à chaque changement dans OpenRig. ». When reads are partial it says
@@ -161,6 +162,12 @@ about 15 s):
 4. « › » twice, then the number in « Détails ». Caption: « Passe de l’une à l’autre, et retrouve le numéro de chacune. »
 
 Point 6 is not in it: it only shows when OpenRig is slow.
+
+Its entry in `whats-up.json` (id `missions-asks`, asked by dev-front 2026-12-28 08:42Z):
+- title: « Plusieurs demandes sur une mission » / « Several requests on one mission »;
+- text: « Une carte de mission dit combien de demandes t’attendent : réponds-y l’une après l’autre depuis son panneau. Une autorisation
+  écrite par l’agent s’y règle avec ses propres réponses. » / « A mission’s card says how many requests wait for you: answer them one
+  after the other from its panel. A permission the agent wrote itself is settled there with its own answers. »
 
 ## Questions put to the owner (settled above)
 
