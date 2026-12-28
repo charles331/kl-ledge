@@ -10,10 +10,10 @@ export type AccountState =
 
 export interface AccountRow { harness: UsageHarness; machine: string; state: AccountState }
 
-const ORDER: Record<UsageHarness, number> = { claude: 0, codex: 1, cursor: 2 };
+const ORDER: Record<UsageHarness, number> = { claude: 0, codex: 1, cursor: 2, agy: 3 };
 
 /**
- * One row per harness and machine, in the footer's order (Claude Code, Codex, Cursor Agent), then the machines' order. A harness
+ * One row per harness and machine, in the footer's order (Claude Code, Codex, Cursor Agent, Antigravity CLI), then the machines' order. A harness
  * never signed in is not listed by its daemon, so it has no row (as in the bar). `machines`: the machines' ids in display order;
  * `online(id)`: is it connected now.
  */

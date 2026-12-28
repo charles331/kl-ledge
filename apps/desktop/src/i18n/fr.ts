@@ -265,22 +265,26 @@ export const fr = {
     panelHide: 'Masquer le panneau', panelHideTitle: 'Masquer le panneau (O)', terminalGone: 'Siège arrêté : plus de terminal'
   },
   usage: {
-    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent' } as Record<string, string>,
+    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI' } as Record<string, string>,
     five: '5 h', week: 'Semaine', weekShort: 'Sem.', month: 'Mois',
     session5: 'Session · 5 h', weekAll: 'Semaine · tous modèles', weekOf: (m: string) => `Semaine · ${m}`, perModel: 'Par modèle',
-    poolShort: { cursor: 'Cursor', other: 'Autres' } as Record<string, string>,
-    pool: { cursor: 'Modèles Cursor', other: 'Autres modèles' } as Record<string, string>,
+    poolShort: { cursor: 'Cursor', other: 'Autres', third_party_5h: 'Tiers 5 h', third_party_week: 'Tiers sem.' } as Record<string, string>,
+    pool: { cursor: 'Modèles Cursor', other: 'Autres modèles', third_party_5h: 'Claude et GPT · 5 h', third_party_week: 'Claude et GPT · semaine' } as Record<string, string>,
     poolHint: { cursor: 'Composer, Grok, Auto', other: 'Claude, GPT, Gemini… au prix de l’API' } as Record<string, string>,
-    perPool: 'Par réserve', monthTotal: 'Total inclus · mois', weekCursor: 'Semaine · modèles Cursor',
+    perPool: 'Par réserve', monthTotal: 'Total inclus · mois', weekCursor: 'Semaine · modèles Cursor', weekGemini: 'Semaine · Gemini',
+    agyGeminiGroup: 'Modèles Gemini', agyGeminiHint: 'Neon, Carbon, Helium, Hydrogen, Orchestrator',
+    agyThirdGroup: 'Modèles Claude et GPT', agyThirdHint: 'Claude Opus 5.5, Sonnet 5.5',
+    untouched: 'non entamée',
     // `date`: the moment is a date a week or more away (« 1 déc. »), not an hour or a weekday.
     resetAt: (t: string, date = false) => `remise ${date ? 'le' : 'à'} ${t}`, resetIn: (t: string, d: string, date = false) => `remise ${date ? 'le' : 'à'} ${t} · dans ${d}`,
     resumes: (t: string, date = false) => `reprend ${date ? 'le' : 'à'} ${t}`, resumesOn: (t: string, date = false) => `atteinte · reprend ${date ? 'le' : 'à'} ${t}`,
     ago: (a: string) => `il y a ${a}`, unreachable: 'injoignable',
     unread: 'limite non lue', unreadMsg: 'Cursor ne donne pas à Ledge le détail de cette offre. Son usage reste lisible sur cursor.com.', dashboard: 'cursor.com/dashboard ↗',
+    agyNoQuota: 'sans quota fixe', agyNoQuotaMsg: 'Ce compte Antigravity fonctionne à la demande (Pay-As-You-Go) et n’a pas de fenêtre 5 h ou hebdomadaire.',
     title: (h: string) => `Limites · ${h}`,
     signedIn: (m: string) => `Compte connecté sur ${m}`, read: (a: string) => `lu il y a ${a}`, lastRead: (a: string) => `dernière lecture il y a ${a}`,
-    neverRead: 'pas encore lu', unreachHost: (h: string) => `${h} injoignable`,
-    alertFive: 'fenêtre 5 h', alertWeek: 'semaine', alertMonth: 'total du mois', alertWeekTotal: 'total de la semaine', alertModel: (m: string) => `semaine ${m}`,
+    neverRead: 'pas encore lu', unreachHost: (h: string) => `${h} injoignable`, unreachAgy: 'agy usage injoignable',
+    alertFive: 'fenêtre 5 h', alertWeek: 'semaine', alertAgyFive: 'Gemini · 5 h', alertAgyWeek: 'Gemini · semaine', alertMonth: 'total du mois', alertWeekTotal: 'total de la semaine', alertModel: (m: string) => `semaine ${m}`,
     alertThreshold: (p: number, at: string | null) => (at ? `${p} % · remise ${at}` : `${p} %`), alertFull: (at: string | null, date = false) => (at ? `Atteinte · reprend ${date ? 'le ' : ''}${at}` : 'Atteinte'),
     notifyTitle: (h: string) => `${h} : limite atteinte`, notifyBody: (w: string, at: string | null, date = false) => (at ? `${w} · reprend ${date ? 'le ' : ''}${at}` : w),
     ack: 'Compris',
@@ -426,6 +430,7 @@ export const fr = {
       // « Comptes lus » (docs/mockups/ledge-usage-sign-in.html, #301, validated 2026-11-13).
       accounts: 'Comptes lus', accountsHint: 'Les comptes dont Ledge lit les limites, par machine.', signInNeeded: 'reconnexion nécessaire',
       signInAgain: (harness: string, machine: string) => `Reconnectez-vous dans ${harness} sur ${machine}.`,
+      signInAgainAgy: (machine: string) => `Lancez agy login sur ${machine}.`,
       contextSaved: (pct: number) => `Contexte max : ${pct} %`, contextUnknown: 'Mettez à jour le daemon Ledge local pour régler ce seuil.'
     },
     updates: {
@@ -1779,7 +1784,7 @@ export const fr = {
       agent: 'Agent', model: 'Modèle', permissions: 'Permissions', message: 'Premier message',
       open: 'Ouvrir', openActive: 'Dans le groupe actif', openRight: 'À droite',
       limit: (pct: string, reset: string | null) => `Limite 5 h ${pct}${reset ? ` · réinit. ${reset}` : ''}`, limitMonth: (pct: string, reset: string | null) => `Limite du mois ${pct}${reset ? ` · réinit. ${reset}` : ''}`,
-      limitWeek: (pct: string, reset: string | null) => `Limite de la semaine ${pct}${reset ? ` · réinit. ${reset}` : ''}`, limitUnread: 'Limite non lue', noLimitRead: 'Pas de limite lue',
+      limitWeek: (pct: string, reset: string | null) => `Limite de la semaine ${pct}${reset ? ` · réinit. ${reset}` : ''}`, limitUnread: 'Limite non lue',
       offline: 'hors ligne', launch: 'Lancer', launchKeys: 'Ctrl Entrée', cancel: 'Annuler',
       // docs/mockups/ledge-sidebar-names.html, card 4: the name stands in the title and is edited there (it replaced #15's switch).
       name: 'Nom', renameTip: 'Renommer', editHint: (n: string) => `Entrée valide le nom · Échap revient à ${n}`,

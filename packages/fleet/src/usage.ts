@@ -18,7 +18,8 @@ export interface UsageGroup {
 
 /** Values read more than an hour ago are never shown (M9). */
 export const USAGE_SHOWN_MS = 60 * 60_000;
-const HARNESS_ORDER: Record<UsageHarness, number> = { claude: 0, codex: 1, cursor: 2 };
+const HARNESS_ORDER: Record<UsageHarness, number> = { claude: 0, codex: 1, cursor: 2, agy: 3 };
+const POOL_ORDER: Record<NonNullable<UsageWindow['pool']>, number> = { cursor: 0, other: 1, third_party_5h: 2, third_party_week: 3 };
 
 const newer = (a: string | null, b: string | null) => (a ?? '') > (b ?? '');
 
@@ -82,7 +83,7 @@ export function shownWindows(g: UsageGroup, threshold: number): {
   models: UsageWindow[];
 } {
   const models = g.windows.filter(w => w.kind === 'model');
-  const pools = g.windows.filter(w => w.kind === 'pool').sort((a, b) => Number(a.pool === 'other') - Number(b.pool === 'other'));
+  const pools = g.windows.filter(w => w.kind === 'pool').sort((a, b) => (POOL_ORDER[a.pool!] ?? 99) - (POOL_ORDER[b.pool!] ?? 99));
   const past = (w: UsageWindow) => w.pct >= threshold * 100;
   return {
     five: g.windows.find(w => w.kind === 'five_hour'),

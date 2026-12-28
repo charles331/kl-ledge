@@ -101,7 +101,7 @@ export const fr = {
     handoff: { term: 'Le relais de contexte', text: 'Contexte presque plein ? La session rédige un brief, une neuve reprend là où elle s\'arrête.' },
     forge: { term: 'MR et PR', text: 'GitHub et GitLab : le pipeline, le job qui échoue, « demander à l\'agent de corriger », fusionner.' },
     servers: { term: 'Vos serveurs aussi', text: 'Jusqu\'à 20 machines Linux par leur alias SSH, sans ouvrir un seul port.' },
-    quotas: { term: 'Les quotas', text: 'Les limites de vos comptes Claude Code, Codex et Cursor, avec une alerte avant le mur.' },
+    quotas: { term: 'Les quotas', text: 'Les limites de vos comptes Claude Code, Codex, Cursor et Antigravity CLI, avec une alerte avant le mur.' },
     notes: { term: 'Vos notes', text: 'Des notes Markdown que les agents lisent, et qu\'ils peuvent proposer de corriger.' },
     browser: { term: 'Le navigateur de l\'agent', text: 'Son écran en direct quand il pilote un navigateur. Vous regardez, Ledge ne touche à rien.' },
     terminals: { term: 'Des terminaux lisibles', text: 'Chaque commande de vos shells est marquée : réussie, échouée, sa durée, et un clic pour la relancer.' }

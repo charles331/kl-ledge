@@ -46,6 +46,15 @@ describe('launch modal model', () => {
     expect(agentLimit([cursor([], { readAt: new Date(NOW - 60_000).toISOString() })], 'cursor', 'local', 0.8, NOW)).toBeNull();
     expect(agentLimit([cursor([{ kind: 'month', pct: 100, resetsAt: null }])], 'cursor', 'local', 0.8, NOW)?.tone).toBe('red');
   });
+  it('agentLimit: agy reads its 5 h window, else its week; PAYG (unread) is null', () => {
+    const agy = (windows: UsageGroup['windows'], over: Partial<UsageGroup> = {}): UsageGroup => ({ key: 'agy|@local', harness: 'agy', machines: ['local'], status: 'ok', readAt: new Date(NOW - 60_000).toISOString(), windows, ...over });
+    const five = { kind: 'five_hour' as const, pct: 86, resetsAt: '2026-11-07T16:00:00.000Z' };
+    const week = { kind: 'seven_day' as const, pct: 34, resetsAt: '2026-11-14T16:00:00.000Z' };
+    expect(agentLimit([agy([week, five])], 'agy', 'local', 0.8, NOW)).toEqual({ pct: 86, resetsAt: '2026-11-07T16:00:00.000Z', tone: 'amber', kind: 'five_hour' });
+    expect(agentLimit([agy([week])], 'agy', 'local', 0.8, NOW)).toEqual({ pct: 34, resetsAt: '2026-11-14T16:00:00.000Z', tone: '', kind: 'seven_day' });
+    expect(agentLimit([agy([])], 'agy', 'local', 0.8, NOW)).toBeNull();
+    expect(agentLimit([agy([{ kind: 'five_hour', pct: 100, resetsAt: null }])], 'agy', 'local', 0.8, NOW)?.tone).toBe('red');
+  });
   it('agentLimit: null for omp, for no group, and for a group without a 5 h window', () => {
     const groups = [group('a', 'claude', ['local'], 50)];
     expect(agentLimit(groups, 'omp', 'local', 0.8, NOW)).toBeNull();

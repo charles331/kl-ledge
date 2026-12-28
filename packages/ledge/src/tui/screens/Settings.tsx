@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Box, Text } from 'ink';
-import { resetLong, span, useContextNear, useMobile, useUsage, type UsageGroup } from '@ledge/fleet';
+import { isUnread, resetLong, span, useContextNear, useMobile, useUsage, type UsageGroup } from '@ledge/fleet';
 import { CONTEXT_NEAR_MAX, CONTEXT_NEAR_MIN, USAGE_ALERT_MAX, USAGE_ALERT_MIN, type UsageWindow } from '@ledge/protocol';
 import { mobileSummary } from '../model/mobile.js';
 import { bars, cursorLabel, useUsageGroups } from '../ui/UsageLine.js';
@@ -79,9 +79,14 @@ function UsageDetail({ x, o }: { x: UsageGroup; o: { threshold: number; now: num
   const age = x.status === 'loading' ? u.reading : x.status === 'expired' ? u.expiredShort : x.status === 'unreachable' ? u.unreachable
     : x.readAt ? u.read(span(o.now - Date.parse(x.readAt), lang)) : u.never;
   const col = (pct: number) => (dim ? C.faint : pct >= 100 ? C.red : pct >= o.threshold * 100 ? C.yellow : C.dim);
-  // Cursor's windows are named « Total · mois », « Cursor », « Autres »: the label column takes the longest.
+  // Cursor's windows are named « Total · mois », « Cursor », « Autres »; Antigravity's with third-party pools use « Gemini 5 h », « Tiers 5 h », etc.
   const cursor = x.harness === 'cursor';
-  const labelW = cursor ? Math.max(9, ...Object.values(u.cursorDetail).map(l => l.length)) : 9;
+  const agy = x.harness === 'agy';
+  const agyPools = agy && x.windows.some(w => w.kind === 'pool');
+  const labelW = cursor ? Math.max(9, ...Object.values(u.cursorDetail).map(l => l.length))
+    : agyPools ? Math.max(9, ...Object.values(u.agyDetail).map(l => l.length + 2)) : 9;
+  const agyKey = (w: UsageWindow) => (w.kind === 'pool' ? w.pool ?? '' : w.kind);
+  const agyOrder: Record<string, number> = { five_hour: 0, seven_day: 1, third_party_5h: 2, third_party_week: 3 };
   const line = (k: string, w: UsageWindow) => (
     <Text key={`${x.key}:${k}`} wrap="truncate">
       <Text color={C.dim}>{`  ${k.padEnd(labelW)}`}</Text><Text color={col(w.pct)}>{bars(w.pct, 10, g.barFull, g.barEmpty)}</Text>
@@ -89,12 +94,20 @@ function UsageDetail({ x, o }: { x: UsageGroup; o: { threshold: number; now: num
       {w.resetsAt ? <Text color={C.faint}>{`  ${w.pct >= 100 ? u.resumes(resetLong(w.resetsAt, o.now, lang)) : `${g.reset} ${resetLong(w.resetsAt, o.now, lang)}`}`}</Text> : null}
     </Text>
   );
+  const windows = cursor
+    ? [...x.windows].sort((a, b) => Number(a.kind === 'pool') - Number(b.kind === 'pool') || Number(a.pool === 'other') - Number(b.pool === 'other'))
+    : agy
+    ? [...x.windows].sort((a, b) => (agyOrder[agyKey(a)] ?? 99) - (agyOrder[agyKey(b)] ?? 99))
+    : x.windows;
   return (
     <Box flexDirection="column">
       <Text wrap="truncate"><Text color={C.fg}>{name}</Text><Text color={dim || x.status === 'expired' ? C.yellow : C.faint}>{`   ${age}`}</Text></Text>
-      {(cursor ? [...x.windows].sort((a, b) => Number(a.kind === 'pool') - Number(b.kind === 'pool') || Number(a.pool === 'other') - Number(b.pool === 'other')) : x.windows).map(w => line(
-        cursor ? cursorLabel(u.cursorDetail, w)
-          : w.kind === 'five_hour' ? u.five : w.kind === 'seven_day' ? u.week : w.model ?? '', w))}
+      {agy && isUnread(x, o.now)
+        ? <Text color={C.faint}>{`  ${u.noQuota}`}</Text>
+        : windows.map(w => line(
+          cursor ? cursorLabel(u.cursorDetail, w)
+            : agyPools ? (u.agyDetail[agyKey(w)] ?? agyKey(w))
+            : w.kind === 'five_hour' ? u.five : w.kind === 'seven_day' ? u.week : w.model ?? '', w))}
     </Box>
   );
 }

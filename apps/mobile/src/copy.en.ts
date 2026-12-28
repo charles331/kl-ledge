@@ -27,13 +27,14 @@ export const en: Copy = {
    *  « Demandes » (#40). Drawn for « À toi » (m1-a-toi.html), which they outlived. */
   /** The harnesses' limits (docs/mockups/ledge-harness-usage.html; Réglages › Usage since #40 D9). */
   limits: {
-    limits: 'LIMITS', limitsLabel: 'Limits', harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent' } as Record<string, string>,
-    harnessShort: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' } as Record<string, string>,
-    five: '5 h', week: 'Week', month: 'Month', poolCursor: 'Cursor', poolOther: 'Others', model: (m: string) => m,
+    limits: 'LIMITS', limitsLabel: 'Limits', harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI' } as Record<string, string>,
+    harnessShort: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', agy: 'Antigravity' } as Record<string, string>,
+    five: '5 h', week: 'Week', month: 'Month', poolCursor: 'Cursor', poolOther: 'Others', poolThird5: 'Claude/GPT 5 h', poolThirdWeek: 'Claude/GPT wk', model: (m: string) => m,
+    grpGemini: 'Gemini Models', grpThird: 'Claude and GPT models',
     weekShort: 'wk', monthShort: 'mo.',
     resumes: (at: string) => `resumes at ${at}`, resumesOn: (at: string) => `resumes on ${at}`, loading: 'Reading…',
     notOnPc: (harness: string) => `Cannot read: reconnect ${harness} on the PC.`,
-    unread: 'Limit not read: Cursor does not give it for this plan.', unreach: (age: string) => `Not read for ${age}.`, unreachNever: 'Cannot read for now.', stale: (age: string) => `Read ${age} ago.`,
+    unread: 'Limit not read: Cursor does not give it for this plan.', agyNoQuota: 'Pay-As-You-Go account: no fixed quota windows.', unreach: (age: string) => `Not read for ${age}.`, unreachNever: 'Cannot read for now.', stale: (age: string) => `Read ${age} ago.`,
     reachedLabel: (h: string, w: string) => `${h} · ${w} reached`, overLabel: (h: string, w: string, p: number) => `${h} · ${w} at ${p}%`
   },
   cards: {
