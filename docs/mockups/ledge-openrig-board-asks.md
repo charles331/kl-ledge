@@ -21,8 +21,16 @@ command. Beside it, « Migration des index » holds a permission with no choice 
 Some seats write a request themselves with OpenRig's question id `permission`, in prose, with their own choices, and without OpenRig's
 « **The exact action:** » block. Today Desktop takes it for a permission whose command is unknown: no button. The phone shows the choices.
 
-The rule, in `AskNeed`: a permission (`isPermissionAsk`) with no runner header (`runnerRequest` null), no whole exact action, and **at
-least one option** is « written by hand ». It shows:
+The rule, in `AskNeed`: a permission (`isPermissionAsk`) is « written by hand » when all of these hold:
+- it has no runner header (`runnerRequest` is null);
+- its body has **no** « **The exact action:** » block at all (`exactAction` is null);
+- the body arrived whole (`bodyTruncated` is false);
+- it has **at least one option**.
+
+An OpenRig permission whose action was cut (« cut at N characters »), masked (`[REDACTED]`) or truncated is not one. It stays as today:
+« La commande exacte n’est pas connue ici », no button. What cannot be read is not to be allowed (dev-front, 2026-12-28 08:24Z).
+
+A request written by hand shows:
 - the head « Autorisation requise · pilot-lead ↗ » and the question, as today;
 - under it, one line: « pilot-lead décrit l’action en ses propres mots : il n’y a pas de commande exacte. Lis le détail avant de répondre. »;
 - its choices, with **the labels the agent wrote** (« Oui, autorisé », « Non »). **None stands out**: what is allowed isn't an exact command;

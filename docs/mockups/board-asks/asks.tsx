@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore, type JSX } from 'react';
-import type { BoardCard, HumanAsk } from '@ledge/protocol';
+import { exactAction, type BoardCard, type HumanAsk } from '@ledge/protocol';
 import { WORDS } from './words';
 
 /* What this complement adds to the Missions board (docs/mockups/ledge-openrig-board-asks.md), swapped into the real Card, Need and Board
@@ -75,9 +75,10 @@ export function Nav({ card, open, now }: { card: BoardCard; open: readonly Human
   );
 }
 
-/** 1. A permission its agent wrote itself: no exact command, but choices of its own. */
-export function isWritten(ask: HumanAsk, permission: boolean, runner: string | null, whole: boolean): boolean {
-  return permission && runner === null && !whole && ask.questions.some(q => q.options.length > 0);
+/** 1. A permission its agent wrote itself: no exact action block at all, a body that arrived whole, and choices of its own. An OpenRig
+ *  permission whose action was cut, masked or truncated is not one: what cannot be read is not to be allowed, as today. */
+export function isWritten(ask: HumanAsk, permission: boolean, runner: string | null): boolean {
+  return permission && runner === null && exactAction(ask) === null && !ask.bodyTruncated && ask.questions.some(q => q.options.length > 0);
 }
 export const Written = ({ ask }: { ask: HumanAsk }): JSX.Element => <span className="orb-note ba-written">{W.written(seat(ask.from.seat))}</span>;
 

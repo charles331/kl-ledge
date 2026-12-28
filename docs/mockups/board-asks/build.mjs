@@ -41,7 +41,7 @@ const SWAPS = {
       // 2. « Demande 2 sur 7 » and its ‹ ›, above the ask.
       ['      {[...gone, ...(now ? [now] : [])].map(a => (', "      {card.column === 'mine' && <__Nav card={card} open={open} now={now} />}\n      {[...gone, ...(now ? [now] : [])].map(a => ("],
       // 1. A permission its agent wrote with choices of its own: those choices, as the phone shows them.
-      ['  const unread = permission && runner === null && !whole;', '  const written = __isWritten(ask, permission, runner, whole);\n  const unread = permission && runner === null && !whole && !written;'],
+      ['  const unread = permission && runner === null && !whole;', '  const written = __isWritten(ask, permission, runner);\n  const unread = permission && runner === null && !whole && !written;'],
       ['  const [details, setDetails] = useState(unread);', '  const [details, setDetails] = useState(unread || written);'],
       [': permission ? permissionOptions(q.options)', ': permission && !written ? permissionOptions(q.options)'],
       ['      {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}', '      {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}\n      {written && !gone && <__Written ask={ask} />}'],
