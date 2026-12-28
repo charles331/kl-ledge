@@ -23,6 +23,7 @@ export const bars = (pct: number, n: number, full: string, empty: string): strin
 export function alertText(a: UsageAlert, t: ReturnType<typeof useTui>['t'], lang: string, now: number): string {
   const w = a.window;
   const name = a.harness === 'cursor' ? cursorLabel(t.usage.cursorAlert, w)
+    : a.harness === 'agy' && w.kind === 'pool' ? (t.usage.agyAlert[w.pool ?? ''] ?? w.pool ?? '')
     : w.kind === 'five_hour' ? t.usage.five5 : w.kind === 'seven_day' ? t.usage.weekAll : t.usage.weekOf(w.model ?? '');
   const date = !!w.resetsAt && resetIsDate(w.resetsAt, now);
   const at = w.resetsAt ? (date ? resetShort : resetLong)(w.resetsAt, now, lang) : null;
@@ -79,7 +80,12 @@ export function usageSegments(groups: readonly UsageGroup[], o: { wide: boolean;
     if (i) segs.push(['  │  ', C.line]);
     if (worst && x === owner) { said(); return; }
     const cursor = x.harness === 'cursor';
-    segs.push([`${x.harness === 'claude' ? g.markClaude : cursor ? g.markCursor : g.markCodex} `, x.harness === 'claude' ? C.coral : cursor ? C.fg : C.violet, cursor]);
+    const agy = x.harness === 'agy';
+    segs.push([
+      `${x.harness === 'claude' ? g.markClaude : cursor ? g.markCursor : agy ? g.markAgy : g.markCodex} `,
+      x.harness === 'claude' ? C.coral : cursor ? C.fg : agy ? C.blue : C.violet,
+      cursor
+    ]);
     if (named(x)) segs.push([`${x.machines.map(o.label).join(' + ')} `, C.fg]);
     if (x.status === 'loading') { segs.push([u.reading, C.faint]); return; }
     if (x.status === 'expired') { segs.push([o.wide ? u.expired(u.harness[x.harness] ?? x.harness) : u.expiredShort, C.yellow]); return; }
@@ -93,6 +99,7 @@ export function usageSegments(groups: readonly UsageGroup[], o: { wide: boolean;
       segs.push(['  ', '']);
     };
     if (cursor && isUnread(x, o.now)) { segs.push([u.unread, C.faint]); return; }
+    if (agy && isUnread(x, o.now)) { segs.push([u.noQuota, C.faint]); return; }
     const s = shownWindows(x, o.threshold);
     const at = (w: UsageWindow | undefined) => (w?.resetsAt ? resetShort(w.resetsAt, o.now, o.lang) : '');
     if (cursor) {
@@ -103,7 +110,7 @@ export function usageSegments(groups: readonly UsageGroup[], o: { wide: boolean;
     } else {
       if (s.five) one(u.five, s.five, at(s.five));
       if (s.week) one(o.wide ? u.week : u.weekShort, s.week, o.wide ? at(s.week) : '');
-      for (const w of s.hot) one(w.model ?? '', w, '');
+      for (const w of s.hot) one(w.kind === 'pool' ? (u.agyPool[w.pool ?? ''] ?? w.pool ?? '') : (w.model ?? ''), w, '');
     }
     if (dim) segs.push([x.status === 'unreachable' ? u.unreachable : x.readAt ? u.ago(span(o.now - Date.parse(x.readAt), o.lang)) : u.never, C.yellow]);
   });

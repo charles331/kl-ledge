@@ -58,7 +58,7 @@ for (const theme of ['dark', 'light'] as const) test(`a group's + opens the moda
   await expect(tiles.nth(1).locator('b')).not.toHaveClass(/amber/);
   await expect(tiles.nth(2)).toContainText('Limite non lue');
   await expect(tiles.nth(3)).toContainText('Antigravity CLI');
-  await expect(tiles.nth(3)).toContainText('Pas de limite lue');
+  await expect(tiles.nth(3)).toContainText('Limite non lue');
   // The fields bordered as the mockup's .inp and .agent (app.css's button reset must not win), the Project and Model fields 30 px high.
   const border = (l: Locator) => l.evaluate(e => getComputedStyle(e).borderTopWidth);
   expect(await border(form.locator('.launch-modal-inp'))).toBe('1px');

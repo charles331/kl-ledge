@@ -19,4 +19,4 @@ export const GEMINI_WASHES = [
 ] as const;
 
 /** The mark of each harness's provider. */
-export const HARNESS_PROVIDER: Record<UsageHarness, 'anthropic' | 'openai' | 'cursor'> = { claude: 'anthropic', codex: 'openai', cursor: 'cursor' };
+export const HARNESS_PROVIDER: Record<UsageHarness, 'anthropic' | 'openai' | 'cursor' | 'google'> = { claude: 'anthropic', codex: 'openai', cursor: 'cursor', agy: 'google' };

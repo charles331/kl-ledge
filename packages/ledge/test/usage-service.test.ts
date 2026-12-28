@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createUsage, CURSOR_READ_EVERY_MS, READ_EVERY_MS, type UsageState } from '../src/daemon/usage/service.js';
+import { AGY_READ_EVERY_MS, AGY_STALE_MS, createUsage, CURSOR_READ_EVERY_MS, READ_EVERY_MS, type UsageState } from '../src/daemon/usage/service.js';
+import { runAgyUsage, type AgyUsageResult, type AgyUsageRunner } from '../src/daemon/usage/agy.js';
 import type { HttpsGet, HttpsPost } from '../src/daemon/usage/net.js';
 import { CURSOR_USAGE_URL } from '../src/daemon/usage/cursor.js';
-import { posixPath } from './platform.js';
+import { linuxOnly, posixPath } from './platform.js';
 
 const logged = vi.hoisted(() => [] as string[]);
 vi.mock('../src/log.js', () => ({ log: (l: string) => { logged.push(l); } }));
@@ -16,6 +17,8 @@ const API = {
   seven_day: { utilization: 85, resets_at: '2026-11-09T09:00:00Z' },
   seven_day_opus: { utilization: 100, resets_at: '2026-11-09T09:00:00Z' }
 };
+
+const noAgy: AgyUsageRunner = async () => ({ kind: 'missing' });
 
 /** A machine with Claude Code signed in (or not), an API double, and a clock the test moves. Never the network, never a real file. */
 function machine(o: { creds?: string | null; answers?: Array<{ status: number; body?: unknown; headers?: Record<string, string> }>; file?: string } = {}) {
@@ -36,7 +39,7 @@ function machine(o: { creds?: string | null; answers?: Array<{ status: number; b
     throw new Error('ENOENT');
   };
   const file = o.file ?? join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json');
-  const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, get, read, version: async () => '2.1.318' });
+  const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, get, read, version: async () => '2.1.318', agyUsage: noAgy });
   const states: UsageState[] = [];
   svc.onChange(s => states.push(s));
   return { svc, calls, reads, states, file, advance: (ms: number) => { t += ms; }, at: () => t };
@@ -115,7 +118,7 @@ describe('the usage service: Claude Code', () => {
       if (p.endsWith('.claude.json')) { if (acct === null) throw new Error('ENOENT'); return JSON.stringify({ oauthAccount: { accountUuid: acct } }); }
       throw new Error('ENOENT');
     };
-    const make = () => createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const make = () => createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async () => ({ status, body: status === 200 ? JSON.stringify(API) : '', headers: {} }) });
     // A is read, then B signs in with a token already past its time: A's windows are not shown under B.
     let svc = make();
@@ -154,7 +157,7 @@ describe('the usage service: Claude Code', () => {
       if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: `acc-${who}` } });
       throw new Error('ENOENT');
     };
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => now, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => now, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async () => ({ status: 200, body: JSON.stringify({ five_hour: { utilization: 42, resets_at: null } }), headers: {} }) });
     await svc.tick();
     expiresAt = now - 1;
@@ -174,7 +177,7 @@ describe('the usage service: Claude Code', () => {
       if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: 'acc-A' } });
       throw new Error('ENOENT');
     };
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async (_u, h) => { calls.push(h.Authorization!); return { status: 200, body: JSON.stringify(API), headers: {} }; } });
     await svc.tick();
     const read1 = svc.state().harnesses[0]!;
@@ -216,7 +219,7 @@ describe('the usage service: the account', () => {
     };
     let env: NodeJS.ProcessEnv = { CLAUDE_CODE_OAUTH_TOKEN: 'env-tok-B' };
     const headers: string[] = [];
-    const svc = createUsage({ home: '/h', env: async () => env, file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => env, file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async (_u, h) => { headers.push(h.Authorization!); return { status: 200, body: JSON.stringify(API), headers: {} }; } });
     await svc.tick();
     expect(headers).toEqual(['Bearer env-tok-B']);
@@ -240,7 +243,7 @@ describe('the usage service: another account signs in', () => {
       if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: `acc-${who}` } });
       throw new Error('ENOENT');
     };
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async (_u, h) => { calls.push(h.Authorization!); const a = answers.shift() ?? { status: 200, body: API }; return { status: a.status, body: a.body === undefined ? '' : JSON.stringify(a.body), headers: a.headers ?? {} }; } });
     return { svc, calls, to: (w: string) => { who = w; }, advance: (ms: number) => { t += ms; } };
   }
@@ -308,7 +311,7 @@ describe('the usage service: another account signs in', () => {
       if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: 'acc-A' } });
       throw new Error('ENOENT');
     };
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async (_u, h) => { calls.push(h.Authorization!); return { status: 429, body: '', headers: {} }; } });
     await svc.tick();
     expect(svc.state().harnesses).toEqual([]); // past its time, nothing read: not listed (#301)
@@ -329,7 +332,7 @@ describe('the usage service: another account signs in', () => {
       if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: 'acc-A' } });
       throw new Error('ENOENT');
     };
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, read, version: async () => '2.1.318', agyUsage: noAgy,
       get: async (_u, h) => { calls.push(h.Authorization!); const a = answers.shift()!; return { status: a.status, body: a.body ? JSON.stringify(a.body) : '', headers: {} }; } });
     await svc.tick(); // 91 %
     t += READ_EVERY_MS; await svc.tick(); // 401
@@ -440,7 +443,7 @@ function cursorMachine(o: { auth?: string | null; answers?: Array<{ status: numb
   const read = async (p: string) => { if (posixPath(p) === '/h/.config/cursor/auth.json' && authFile !== null) return authFile; throw new Error('ENOENT'); };
   const file = join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json');
   const get: HttpsGet = async () => { throw new Error('no GET'); };
-  const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, get, post, read, version: async () => '2.1.318' });
+  const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, get, post, read, version: async () => '2.1.318', agyUsage: noAgy });
   return { svc, posts, file, advance: (ms: number) => { t += ms; }, cursor: () => svc.state().harnesses.find(h => h.harness === 'cursor') };
 }
 
@@ -525,7 +528,7 @@ describe('the usage service: Cursor Agent', () => {
   it('another account signing in drops the previous windows and the refusal', async () => {
     let auth = JSON.stringify({ accessToken: jwt({ sub: 'A', exp: Math.floor(T0 / 1000) + 99999 }) });
     let t = T0;
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t,
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => t, agyUsage: noAgy,
       read: async p => { if (p.endsWith('auth.json')) return auth; throw new Error('ENOENT'); },
       post: async () => ({ status: t === T0 ? 200 : 401, body: JSON.stringify(CURSOR_BODY), headers: {} }) });
     await svc.tick();
@@ -539,7 +542,7 @@ describe('the usage service: Cursor Agent', () => {
 
   it('a throw in the Cursor read leaves Claude\'s alone', async () => {
     const m = machine();
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: m.file, now: () => T0, version: async () => '1',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: m.file, now: () => T0, version: async () => '1', agyUsage: noAgy,
       get: async () => ({ status: 200, body: JSON.stringify(API), headers: {} }), post: async () => { throw new Error('boom'); },
       read: async p => { if (p.endsWith('auth.json')) return JSON.stringify({ accessToken: CURSOR_TOKEN }); if (p.endsWith('.credentials.json')) return JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 9e9 } }); throw new Error('ENOENT'); } });
     await svc.tick();
@@ -567,7 +570,7 @@ describe('the usage service: Cursor Agent', () => {
   });
 
   it('a throw in Claude\'s read leaves Cursor\'s alone', async () => {
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1',
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1', agyUsage: noAgy,
       get: async () => { throw new Error('boom'); }, post: async () => ({ status: 200, body: JSON.stringify(CURSOR_BODY), headers: {} }),
       read: async p => { if (p.endsWith('auth.json')) return JSON.stringify({ accessToken: CURSOR_TOKEN }); if (p.endsWith('.credentials.json')) return JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 9e9 } }); throw new Error('ENOENT'); } });
     await svc.tick();
@@ -576,7 +579,7 @@ describe('the usage service: Cursor Agent', () => {
 
   it('asks the login shell for its environment once, both harnesses being there', async () => {
     let envCalls = 0;
-    const svc = createUsage({ home: '/h', env: async () => { envCalls++; return {}; }, file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1',
+    const svc = createUsage({ home: '/h', env: async () => { envCalls++; return {}; }, file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1', agyUsage: noAgy,
       get: async () => ({ status: 200, body: JSON.stringify(API), headers: {} }), post: async () => ({ status: 200, body: JSON.stringify(CURSOR_BODY), headers: {} }),
       read: async p => { if (p.endsWith('auth.json')) return JSON.stringify({ accessToken: CURSOR_TOKEN }); if (p.endsWith('.credentials.json')) return JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 9e9 } }); throw new Error('ENOENT'); } });
     await svc.tick();
@@ -603,7 +606,7 @@ describe('the usage service: Cursor Agent', () => {
     let auth = JSON.stringify({ accessToken: jwt({ sub: 'A', exp: Math.floor(T0 / 1000) + 99999 }) });
     let t = T0, status = 200;
     const file = join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json');
-    const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t,
+    const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, agyUsage: noAgy,
       read: async p => { if (p.endsWith('auth.json')) return auth; throw new Error('ENOENT'); },
       post: async () => ({ status, body: status === 200 ? JSON.stringify(noEnd) : '', headers: {} }) });
     await svc.tick();
@@ -621,7 +624,7 @@ describe('the usage service: Cursor Agent', () => {
 
   it('another account\'s expired token drops the previous account\'s windows', async () => {
     let auth = JSON.stringify({ accessToken: jwt({ sub: 'A', exp: Math.floor(T0 / 1000) + 99999 }) });
-    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0,
+    const svc = createUsage({ home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, agyUsage: noAgy,
       read: async p => { if (p.endsWith('auth.json')) return auth; throw new Error('ENOENT'); },
       post: async () => ({ status: 200, body: JSON.stringify(CURSOR_BODY), headers: {} }) });
     await svc.tick();
@@ -632,5 +635,252 @@ describe('the usage service: Cursor Agent', () => {
     auth = JSON.stringify({ accessToken: jwt({ sub: 'A', exp: Math.floor(T0 / 1000) + 99999 }) });
     await svc.tick();
     expect(svc.state().harnesses[0]!.windows).toEqual([]); // A's old windows were dropped; B's sign-in cleared them
+  });
+});
+
+const AGY_BODY = {
+  status: 'SUCCESS',
+  command: {
+    name: 'usage',
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.9853, reset_time: '2026-11-12T17:12:22Z' },
+            { id: 'gemini-5h', window: '5h', remaining_fraction: 0.15, reset_time: '2026-11-05T19:00:00Z' }
+          ]
+        },
+        {
+          name: 'Claude and GPT models',
+          buckets: [
+            { id: '3p-weekly', window: 'weekly', remaining_fraction: 1 },
+            { id: '3p-5h', window: '5h', remaining_fraction: 0, reset_time: '2026-11-05T19:00:00Z' }
+          ]
+        }
+      ]
+    }
+  }
+};
+
+function agyMachine(o: { answers?: AgyUsageResult[]; env?: NodeJS.ProcessEnv } = {}) {
+  let t = T0;
+  const calls: Array<{ env: NodeJS.ProcessEnv; timeoutMs: number }> = [];
+  const answers = [...(o.answers ?? [])];
+  const agyUsage: AgyUsageRunner = async (env, timeoutMs) => {
+    calls.push({ env, timeoutMs });
+    return answers.shift() ?? { kind: 'ok', body: AGY_BODY };
+  };
+  const read = async () => { throw new Error('ENOENT'); };
+  const file = join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json');
+  const svc = createUsage({ home: '/h', env: async () => o.env ?? { PATH: '/fake' }, file, now: () => t, read, agyUsage });
+  return { svc, calls, file, advance: (ms: number) => { t += ms; }, agy: () => svc.state().harnesses.find(h => h.harness === 'agy') };
+}
+
+describe('the usage service: Antigravity CLI', () => {
+  it('runs agyUsage with deps.env(), lists windows in order, and raises alerts for Gemini and 3P pools', async () => {
+    const m = agyMachine({ env: { PATH: '/custom/bin' } });
+    expect(m.svc.state().harnesses).toEqual([]);
+    await m.svc.tick();
+    expect(m.calls).toHaveLength(1);
+    expect(m.calls[0]!.env).toEqual({ PATH: '/custom/bin' });
+    expect(m.agy()).toMatchObject({ harness: 'agy', account: null, status: 'ok', readAt: '2026-11-05T14:00:00.000Z' });
+    expect(m.agy()!.windows.map(w => [w.kind, w.pool, w.pct])).toEqual([
+      ['five_hour', undefined, 85],
+      ['seven_day', undefined, 1],
+      ['pool', 'third_party_5h', 100],
+      ['pool', 'third_party_week', 0]
+    ]);
+    const alerts = m.svc.state().alerts;
+    expect(alerts.map(a => [a.id, a.level])).toEqual([
+      ['agy|-|five_hour|-|threshold|2026-11-05T19:00:00.000Z', 'threshold'],
+      ['agy|-|pool|third_party_5h|full|2026-11-05T19:00:00.000Z', 'full']
+    ]);
+  });
+
+  it('when agy is missing, does not list it and waits 10 min before re-checking', async () => {
+    const m = agyMachine({ answers: [{ kind: 'missing' }, { kind: 'ok', body: AGY_BODY }] });
+    await m.svc.tick();
+    expect(m.svc.state().harnesses).toEqual([]);
+    m.advance(9 * 60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(1);
+    m.advance(60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(2);
+    expect(m.agy()!.status).toBe('ok');
+  });
+
+  it('PAYG (SUCCESS with empty groups) is ok with empty windows', async () => {
+    const m = agyMachine({ answers: [{ kind: 'ok', body: { status: 'SUCCESS', command: { name: 'usage', data: { groups: [] } } } }] });
+    await m.svc.tick();
+    expect(m.agy()).toEqual({ harness: 'agy', account: null, status: 'ok', readAt: '2026-11-05T14:00:00.000Z', windows: [] });
+  });
+
+  it('auth failure produces expired with cause refused and empty windows, and recovers on next ok read', async () => {
+    const m = agyMachine({ answers: [{ kind: 'auth' }, { kind: 'ok', body: AGY_BODY }] });
+    await m.svc.tick();
+    expect(m.agy()).toEqual({ harness: 'agy', account: null, status: 'expired', readAt: null, windows: [], cause: 'refused' });
+    m.advance(AGY_READ_EVERY_MS - 1000); await m.svc.tick();
+    expect(m.calls).toHaveLength(1);
+    m.advance(1000); await m.svc.tick();
+    expect(m.calls).toHaveLength(2);
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.agy()).not.toHaveProperty('cause');
+  });
+
+  it('error/malformed body is unreachable with exponential backoff up to 15 min, keeps windows < 1 h, drops past 1 h', async () => {
+    const m = agyMachine({ answers: [{ kind: 'ok', body: AGY_BODY }, { kind: 'error', reason: 'timeout' }, { kind: 'ok', body: { status: 'ERROR' } }, { kind: 'ok', body: AGY_BODY }] });
+    await m.svc.tick();
+    expect(m.agy()!.status).toBe('ok');
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick(); // 1st error -> backoff 10 min
+    expect(m.agy()).toMatchObject({ status: 'unreachable', readAt: '2026-11-05T14:00:00.000Z' });
+    expect(m.agy()!.windows).toHaveLength(4);
+    m.advance(9 * 60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(2);
+    m.advance(60_000); await m.svc.tick(); // 2nd error (malformed) -> backoff 15 min
+    expect(m.calls).toHaveLength(3);
+    expect(m.agy()!.status).toBe('unreachable');
+    m.advance(14 * 60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(3);
+    // Past 1 h since T0 without a fresh read: windows are hidden while still unreachable
+    m.advance(35 * 60_000);
+    expect(m.agy()!.windows).toEqual([]);
+    await m.svc.tick(); // recovers
+    expect(m.calls).toHaveLength(4);
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.agy()!.windows).toHaveLength(4);
+  });
+
+  it('reads at most every 5 min and becomes stale past 15 min without a read', async () => {
+    const m = agyMachine();
+    await m.svc.tick();
+    m.advance(AGY_READ_EVERY_MS - 1000); await m.svc.tick();
+    expect(m.calls).toHaveLength(1);
+    m.advance(AGY_STALE_MS - AGY_READ_EVERY_MS + 1000);
+    expect(m.agy()!.status).toBe('ok');
+    m.advance(1000);
+    expect(m.agy()!.status).toBe('stale');
+    expect(m.agy()!.windows).toHaveLength(4);
+  });
+
+  it('a throw in agyUsage leaves Claude and Cursor alone', async () => {
+    const svc = createUsage({
+      home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1',
+      get: async () => ({ status: 200, body: JSON.stringify(API), headers: {} }),
+      post: async () => ({ status: 200, body: JSON.stringify(CURSOR_BODY), headers: {} }),
+      read: async p => { if (p.endsWith('auth.json')) return JSON.stringify({ accessToken: CURSOR_TOKEN }); if (p.endsWith('.credentials.json')) return JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 9e9 } }); throw new Error('ENOENT'); },
+      agyUsage: async () => { throw new Error('boom'); }
+    });
+    await svc.tick();
+    expect(svc.state().harnesses.map(h => [h.harness, h.status])).toEqual([['claude', 'ok'], ['cursor', 'ok'], ['agy', 'unreachable']]);
+  });
+
+  it('runs Claude, Cursor, and agy reads concurrently in tick()', async () => {
+    const events: string[] = [];
+    let releaseAgy!: () => void;
+    const agyGate = new Promise<void>(r => { releaseAgy = r; });
+    const svc = createUsage({
+      home: '/h', env: async () => ({}), file: join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json'), now: () => T0, version: async () => '1',
+      get: async () => { events.push('claude'); return { status: 200, body: JSON.stringify(API), headers: {} }; },
+      post: async () => { events.push('cursor'); return { status: 200, body: JSON.stringify(CURSOR_BODY), headers: {} }; },
+      read: async p => { if (p.endsWith('auth.json')) return JSON.stringify({ accessToken: CURSOR_TOKEN }); if (p.endsWith('.credentials.json')) return JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 9e9 } }); throw new Error('ENOENT'); },
+      agyUsage: async () => {
+        events.push('agy:start');
+        await agyGate;
+        events.push('agy:end');
+        return { kind: 'ok', body: AGY_BODY };
+      }
+    });
+    const ticking = svc.tick();
+    await vi.waitFor(() => {
+      expect(events).toContain('claude');
+      expect(events).toContain('cursor');
+      expect(events).toContain('agy:start');
+    });
+    expect(events).not.toContain('agy:end');
+    releaseAgy();
+    await ticking;
+    expect(svc.state().harnesses.map(h => [h.harness, h.status])).toEqual([['claude', 'ok'], ['cursor', 'ok'], ['agy', 'ok']]);
+  });
+
+  it('lapsed ack when resetsAt is null survives expired and is dropped once pct drops below threshold while ok', async () => {
+    const agyBodyAt = (rem: number) => ({
+      status: 'SUCCESS',
+      command: { name: 'usage', data: { groups: [{ name: 'Claude and GPT', buckets: [{ id: '3p-5h', window: '5h', remaining_fraction: rem }] }] } }
+    });
+    const m = agyMachine({
+      answers: [
+        { kind: 'ok', body: agyBodyAt(0.1) }, // 90%, resetsAt: null
+        { kind: 'auth' },                      // expired
+        { kind: 'ok', body: agyBodyAt(0.1) }, // still 90%, ack must still hold
+        { kind: 'ok', body: agyBodyAt(0.8) }, // 20%, ack + seen dropped
+        { kind: 'ok', body: agyBodyAt(0.1) }  // 90% again, new alert raised
+      ]
+    });
+    await m.svc.tick();
+    const id = m.svc.state().alerts[0]!.id;
+    expect(id).toBe('agy|-|pool|third_party_5h|threshold|-');
+    expect(m.svc.ack(id)).toBe(true);
+    expect(m.svc.state().alerts).toEqual([]);
+
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick();
+    expect(m.agy()).toMatchObject({ status: 'expired', windows: [], cause: 'refused' });
+    expect(JSON.parse(readFileSync(m.file, 'utf8')).acks).toEqual([id]);
+
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick();
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.svc.state().alerts).toEqual([]);
+
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick();
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.svc.state().alerts).toEqual([]);
+    expect(JSON.parse(readFileSync(m.file, 'utf8'))).toMatchObject({ acks: [], seen: {} });
+
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick();
+    expect(m.svc.state().alerts).toHaveLength(1);
+    expect(m.svc.state().alerts[0]!.id).toBe(id);
+  });
+
+  it('transitions ok -> missing -> ok cleanly', async () => {
+    const m = agyMachine({ answers: [{ kind: 'ok', body: AGY_BODY }, { kind: 'missing' }, { kind: 'ok', body: AGY_BODY }] });
+    await m.svc.tick();
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.agy()!.windows).toHaveLength(4);
+
+    m.advance(AGY_READ_EVERY_MS); await m.svc.tick();
+    expect(m.agy()).toBeUndefined();
+    expect(m.svc.state().harnesses).toEqual([]);
+
+    // Waits REREAD_MS (10 min) while missing before probing again.
+    m.advance(9 * 60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(2);
+    m.advance(60_000); await m.svc.tick();
+    expect(m.calls).toHaveLength(3);
+    expect(m.agy()!.status).toBe('ok');
+    expect(m.agy()!.windows).toHaveLength(4);
+  });
+
+  linuxOnly('shebang')('never logs arbitrary stderr strings from agy into the daemon log', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-agy-secret-'));
+    try {
+      const bin = join(dir, 'agy');
+      writeFileSync(bin, `#!/bin/sh\necho "fatal: bearer ${LEAK} failed" >&2\nexit 1\n`);
+      chmodSync(bin, 0o755);
+      logged.length = 0;
+      const file = join(dir, 'usage.json');
+      const svc = createUsage({
+        home: '/h',
+        env: async () => ({ PATH: `${dir}:/usr/bin:/bin` }),
+        file,
+        now: () => T0,
+        read: async () => { throw new Error('ENOENT'); },
+        agyUsage: runAgyUsage
+      });
+      await svc.tick();
+      expect(svc.state().harnesses.find(h => h.harness === 'agy')).toMatchObject({ status: 'unreachable' });
+      expect(logged.join('\n')).toContain('usage: Antigravity CLI not read (exit 1)');
+      expect(logged.join('\n')).not.toContain(LEAK);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
   });
 });

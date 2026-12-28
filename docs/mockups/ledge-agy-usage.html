@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledge · Consommation Antigravity CLI</title>
+<!--
+  Maquette : ajout de la consommation (limites d'usage) d'Antigravity CLI (agy) dans Ledge.
+  Base de référence : kl/main (0.90.0), docs/mockups/ledge-harness-usage.html (v3 Cursor), docs/mockups/ledge-agy.html.
+  Source réelle vérifiée : `agy usage --json` (CLI officielle, deux groupes : Gemini Models + Claude and GPT models, chacun 5 h + weekly, exprimés en remaining_fraction -> convertis en % consommé).
+  Paramètres URL : ?v=desktop|launch|tui|phone|all  &st=ok|over|over3p|gemini|payg|loading|stale|unreachable|expired  &theme=dark|light  &lang=fr|en
+-->
+<style>
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --primary: oklch(0.505 0.213 27.518);
+  --primary-foreground: oklch(0.971 0.013 17.38);
+  --secondary: oklch(0.967 0.001 286.375);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.965 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.90 0 0);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.577 0.245 27.325);
+  --sidebar-accent: oklch(0.965 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --success: #059669;
+  --warning: #b45309;
+  --info: #2563eb;
+  --danger-text: oklch(0.505 0.213 27.518);
+  --status-warning-soft: #fffbeb;
+  --status-danger-soft: #fef2f2;
+  --status-info-soft: #eff6ff;
+  --shadow-overlay: 0 20px 40px -12px rgba(0,0,0,0.22);
+  --page: #f4f4f3;
+  --chrome: #ffffff;
+  --note: #ffffff;
+  --u-gauge: color-mix(in srgb, var(--foreground) 42%, transparent);
+  --u-track: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --t-bg: #fbfbfa; --t-bar: #ecebe8; --t-fg: #1d1d1f; --t-dim: #5d5d62; --t-faint: #9a9aa0; --t-line: #c9c8c4; --t-sel: #e6e4df;
+  --t-coral: #c2412d; --t-red: #b91c1c; --t-yellow: #9a6700; --t-green: #1a7f37; --t-blue: #0550ae; --t-violet: #6639ba; --t-key: #e2e0db;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --popover: oklch(0.205 0 0);
+  --primary: oklch(0.444 0.177 26.899);
+  --primary-foreground: oklch(0.971 0.013 17.38);
+  --secondary: oklch(0.274 0.006 286.033);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: #ffffff1a;
+  --input: #ffffff26;
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-primary: oklch(0.637 0.237 25.331);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-border: #ffffff1a;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --info: #60a5fa;
+  --danger-text: oklch(0.704 0.191 22.216);
+  --status-warning-soft: #422006;
+  --status-danger-soft: #450a0a;
+  --status-info-soft: #172554;
+  --shadow-overlay: 0 20px 40px -12px rgba(0,0,0,0.7);
+  --page: #0b0b0b;
+  --chrome: #141414;
+  --note: #161616;
+  --u-gauge: color-mix(in srgb, var(--foreground) 48%, transparent);
+  --u-track: color-mix(in srgb, var(--foreground) 11%, transparent);
+  --t-bg: #0f0f10; --t-bar: #1b1b1d; --t-fg: #e8e8e8; --t-dim: #9a9a9a; --t-faint: #5f5f63; --t-line: #3a3a3d; --t-sel: #26262a;
+  --t-coral: #ff7a63; --t-red: #f87171; --t-yellow: #facc15; --t-green: #4ade80; --t-blue: #7cb3fb; --t-violet: #bc8cff; --t-key: #2c2c30;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--page); color: var(--foreground); }
+body { font: 13px/1.45 'Geist', 'Inter', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.mono, code, kbd { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace; }
+
+/* ---------- mockup toolbar ---------- */
+.bar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 11px 20px; background: var(--chrome); border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; font-size: 15px; margin-right: 4px; display: inline-flex; align-items: center; gap: 6px; }
+.brand span.dot { color: var(--sidebar-primary); }
+.brand small { font-weight: 400; color: var(--muted-foreground); font-size: 12px; }
+.grp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.grp > label { font-size: 11.5px; color: var(--muted-foreground); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.seg button { padding: 3px 9px; border-radius: 6px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.seg button:hover { color: var(--foreground); }
+.seg button.on { background: var(--accent); color: var(--foreground); font-weight: 500; }
+
+/* ---------- page layout ---------- */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 24px; padding: 20px; align-items: start; max-width: 1600px; margin: 0 auto; }
+@media (max-width: 1180px) { .layout { grid-template-columns: 1fr; } .notes { position: static !important; } }
+.stack { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.cap { font-size: 12px; color: var(--muted-foreground); margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cap b { color: var(--sidebar-primary); font-weight: 600; letter-spacing: .5px; text-transform: uppercase; font-size: 11px; }
+.cap .sub { color: var(--muted-foreground); font-size: 12px; }
+.state-banner {
+  padding: 9px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--note); font-size: 12px; color: var(--muted-foreground); display: flex; align-items: center; gap: 10px;
+}
+.state-banner strong { color: var(--foreground); font-weight: 600; }
+.state-pill { font: 11px 'Geist Mono', monospace; padding: 2px 7px; border-radius: 5px; background: var(--muted); color: var(--foreground); }
+
+/* ---------- right notes panel ---------- */
+.notes { position: sticky; top: 68px; display: flex; flex-direction: column; gap: 14px; }
+.note { background: var(--note); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: 15px 17px; font-size: 12.5px; }
+.note h3 { font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; color: var(--sidebar-primary); margin-bottom: 6px; }
+.note h4 { font-size: 13.5px; margin-bottom: 8px; font-weight: 600; }
+.note ul, .note ol { padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
+.note li { line-height: 1.45; }
+.note code, .note kbd { font-size: 11px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--muted); }
+.note .rec { color: var(--muted-foreground); display: block; margin-top: 2px; font-size: 12px; }
+.note .sample { margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--background); border: 1px solid var(--border); font: 11px/1.5 'Geist Mono', monospace; color: var(--muted-foreground); overflow-x: auto; white-space: pre; }
+
+/* ---------- surface card ---------- */
+.surface { border: 1px solid var(--border); border-radius: 12px; background: var(--background); overflow: hidden; box-shadow: var(--shadow-overlay); }
+.surface.clip-none { overflow: visible; }
+.surface-head { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--sidebar); display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted-foreground); }
+.surface-head b { color: var(--foreground); font-weight: 600; }
+.surface-body { padding: 18px; }
+
+/* ---------- real Ledge usage primitives (from shell.css & ide.css) ---------- */
+.harness-logo { display: inline-block; flex: none; vertical-align: middle; }
+.ide-status {
+  height: 30px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+  background: var(--sidebar); border-top: 1px solid var(--sidebar-border);
+  font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; position: relative;
+}
+.ide-status-sp { flex: 1; }
+.ide-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; flex: none; }
+.ide-status-wait { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 5px; color: var(--foreground); }
+.ide-status-wait .b { background: var(--destructive); color: #fff; font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 8px; height: 15px; display: inline-flex; align-items: center; }
+
+.usage-foot { display: flex; align-items: center; gap: 4px; min-width: 0; position: relative; }
+.ugroup-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.ugroup {
+  display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 6px;
+  font: 11px 'Geist Mono', ui-monospace, monospace; color: var(--muted-foreground); white-space: nowrap;
+}
+button.ugroup:hover, .ugroup.open { background: var(--accent); }
+.ugroup.dim .umini { opacity: .45; }
+.ugroup.two .ugauge { width: 26px; }
+.ugroup.hi { box-shadow: 0 0 0 1px color-mix(in srgb, #3186FF 55%, transparent); background: color-mix(in srgb, #3186FF 9%, transparent); }
+.uhm { color: var(--foreground); }
+.uage { color: var(--warning); }
+.unr { font-family: 'Geist', system-ui, sans-serif; border-bottom: 1px dotted var(--muted-foreground); }
+.umini { display: inline-flex; align-items: center; gap: 5px; }
+.umini b { font-weight: 500; color: var(--foreground); }
+.umini.amber b { color: var(--warning); }
+.umini.red b { color: var(--danger-text, var(--destructive)); }
+.ugauge { display: inline-block; height: 4px; border-radius: 2px; background: var(--u-track); overflow: hidden; width: 38px; flex: none; }
+.ugauge i { display: block; height: 100%; border-radius: 2px; background: var(--u-gauge); }
+.ugauge.amber i { background: var(--warning); }
+.ugauge.red i { background: var(--destructive); }
+.uskel { display: inline-block; width: 38px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--u-track) 0%, color-mix(in srgb, var(--foreground) 22%, transparent) 50%, var(--u-track) 100%); }
+.usep { width: 1px; height: 14px; background: var(--border); flex: none; }
+
+/* ---------- Popover ---------- */
+.usage-pop {
+  width: 410px; max-width: 100%;
+  background: var(--popover); color: var(--foreground);
+  border: 1px solid var(--input); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay); padding: 12px 14px; white-space: normal; text-align: left;
+}
+.usage-pop h5 { margin: 0; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.usage-pop .usub { font-size: 11.5px; color: var(--muted-foreground); margin: 2px 0 10px; }
+.urow { display: grid; grid-template-columns: 196px 1fr 44px; align-items: center; gap: 8px; padding: 5px 0; }
+.urow .url { font-size: 12px; color: var(--foreground); }
+.urow .url small { display: block; font-size: 10.5px; color: var(--muted-foreground); margin-top: 1px; }
+.urow .urp { font: 12px 'Geist Mono', ui-monospace, monospace; text-align: right; color: var(--foreground); }
+.urow.amber .urp { color: var(--warning); }
+.urow.red .urp { color: var(--danger-text, var(--destructive)); }
+.urow .ugauge { width: auto; height: 5px; }
+.usep-row {
+  border-top: 1px solid var(--border); margin: 8px 0 3px; padding-top: 7px;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.usep-row .ugr { font-size: 10.5px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-foreground); font-weight: 600; }
+.usep-row .uhint { font-size: 10.5px; color: var(--muted-foreground); opacity: .85; text-align: right; }
+.usep-row.first { border-top: 0; margin-top: 2px; padding-top: 0; }
+.ufoot { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); margin-top: 9px; padding-top: 8px; font-size: 11.5px; color: var(--muted-foreground); }
+.usage-pop .umsg2 { font-size: 12px; line-height: 1.45; padding: 4px 0 4px; color: var(--muted-foreground); }
+.ulinks { display: inline-flex; gap: 12px; }
+.ulink { color: var(--foreground); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- Desktop mock window ---------- */
+.ide-mock-stage { position: relative; min-height: 320px; display: flex; flex-direction: column; justify-content: flex-end; background: var(--background); }
+.ide-mock-canvas { flex: 1; padding: 18px 20px 16px; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+.ide-mock-left { flex: 1; min-width: 240px; align-self: flex-start; display: flex; flex-direction: column; gap: 10px; }
+.ide-toast {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card);
+  max-width: 390px; font-size: 12px;
+}
+.ide-toast.amber { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+.ide-toast.red { border-color: color-mix(in srgb, var(--destructive) 50%, var(--border)); }
+.st-gico { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; font-size: 12px; }
+.st-gico.amber { color: var(--warning); background: var(--status-warning-soft); }
+.st-gico.red { color: var(--danger-text); background: var(--status-danger-soft); }
+.ide-toast .meta { font-size: 11.5px; color: var(--muted-foreground); margin-top: 2px; }
+.ide-toast .ack { margin-left: auto; padding: 3px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px; white-space: nowrap; }
+
+.zoom-strip { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--sidebar); border-top: 1px solid var(--border); }
+.zoom-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.zoom-tag { font-size: 11px; color: var(--muted-foreground); width: 148px; flex: none; }
+.zoom-tag b { color: var(--foreground); font-weight: 500; }
+
+/* ---------- Launch modal + Settings Comptes lus ---------- */
+.two-col { display: grid; grid-template-columns: 1.2fr 0.85fr; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+.launch-modal { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.launch-lbl { font-size: 11.5px; color: var(--muted-foreground); font-weight: 500; }
+.launch-agents { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.launch-tile {
+  border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px;
+  display: flex; flex-direction: column; gap: 3px; text-align: left; background: var(--card);
+}
+.launch-tile.on { border-color: var(--foreground); background: var(--accent); }
+.launch-tile .an { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.launch-tile small { font-size: 11px; color: var(--muted-foreground); display: block; }
+.launch-tile small b { color: var(--foreground); font-weight: 500; }
+.launch-tile small b.amber { color: var(--warning); }
+.launch-tile small b.red { color: var(--danger-text); }
+.launch-field { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border: 1px solid var(--input); border-radius: 7px; font-size: 12.5px; background: var(--card); }
+
+.set-accounts { list-style: none; display: flex; flex-direction: column; gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
+.set-account { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 9px 12px; background: var(--card); font-size: 12.5px; }
+.set-account-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.set-account-machine { font: 11px 'Geist Mono', monospace; color: var(--muted-foreground); }
+.set-account-state { font-size: 11.5px; color: var(--muted-foreground); text-align: right; }
+.set-account-state.warn { color: var(--warning); }
+.set-account-state.warn small { display: block; font-size: 10.5px; color: var(--muted-foreground); }
+
+/* ---------- TUI ---------- */
+.tui-grid { display: flex; flex-direction: column; gap: 14px; }
+.tui {
+  background: var(--t-bg); color: var(--t-fg); border: 1px solid var(--border); border-radius: 10px;
+  font: 12px/1.55 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace; overflow: hidden;
+}
+.tui-top { padding: 6px 12px; background: var(--t-bar); border-bottom: 1px solid var(--t-line); display: flex; justify-content: space-between; color: var(--t-dim); font-size: 11.5px; }
+.tui-body { padding: 10px 12px; white-space: pre; overflow-x: auto; }
+.tui-usage { padding: 6px 12px; border-top: 1px solid var(--t-line); background: var(--t-bg); white-space: pre; overflow-x: auto; }
+.tui-keys { padding: 5px 12px; background: var(--t-bar); border-top: 1px solid var(--t-line); color: var(--t-dim); font-size: 11px; }
+.tui-keys kbd { background: var(--t-key); padding: 1px 4px; border-radius: 3px; color: var(--t-fg); }
+.t-fg { color: var(--t-fg); } .t-dim { color: var(--t-dim); } .t-faint { color: var(--t-faint); }
+.t-line { color: var(--t-line); } .t-coral { color: var(--t-coral); } .t-violet { color: var(--t-violet); }
+.t-blue { color: var(--t-blue); } .t-yellow { color: var(--t-yellow); } .t-red { color: var(--t-red); } .t-green { color: var(--t-green); }
+
+/* ---------- Phone (Réglages › Usage) ---------- */
+.phones { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.phone {
+  width: 344px; max-width: 100%; border: 1px solid var(--input); border-radius: 28px;
+  background: var(--background); box-shadow: var(--shadow-overlay); overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.ph-status { display: flex; justify-content: space-between; padding: 10px 20px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); }
+.ph-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--border); }
+.ph-head .back { color: var(--muted-foreground); font-size: 13px; }
+.ph-head h3 { font-size: 15px; font-weight: 600; }
+.ph-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.ph-notice { padding: 9px 11px; border-radius: 9px; font-size: 12px; font-weight: 500; }
+.ph-notice.amber { background: var(--status-warning-soft); color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); }
+.ph-notice.red { background: var(--status-danger-soft); color: var(--danger-text); border: 1px solid color-mix(in srgb, var(--destructive) 35%, transparent); }
+.ph-card { border: 1px solid var(--border); border-radius: 10px; background: var(--card); padding: 10px 13px; display: flex; flex-direction: column; gap: 10px; }
+.ph-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.ph-sub { font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-foreground); margin: 4px 0 2px; }
+.ph-row { display: grid; grid-template-columns: 76px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; }
+.ph-row .val { font: 11.5px 'Geist Mono', monospace; white-space: nowrap; }
+.ph-row .val b { font-weight: 500; }
+.ph-row .val b.amber { color: var(--warning); }
+.ph-row .val b.red { color: var(--danger-text); }
+.ph-row .val small { color: var(--muted-foreground); margin-left: 5px; font-size: 10.5px; }
+.ph-msg { font-size: 12px; color: var(--muted-foreground); padding: 2px 0; }
+.ph-msg.warn { color: var(--warning); }
+.ph-dim { opacity: .5; }
+.ph-cap { font-size: 11.5px; color: var(--muted-foreground); margin-top: 8px; text-align: center; max-width: 344px; }
+</style>
+</head>
+<body>
+
+<header class="bar" id="bar"></header>
+
+<div class="layout">
+  <main class="stack" id="canvas"></main>
+  <aside class="notes" id="notes"></aside>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const S = {
+  v: params.get('v') || 'all',
+  st: params.get('st') || 'ok',
+  theme: params.get('theme') || 'dark',
+  lang: params.get('lang') || 'fr'
+};
+document.documentElement.dataset.theme = S.theme;
+document.documentElement.lang = S.lang;
+
+/* ---------- Official provider marks (from packages/ui/src/logos/providers.ts on kl/main) ---------- */
+const PATHS = {
+  claude: { d: 'M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z', fill: '#D97757', rule: 'nonzero' },
+  codex: { d: 'M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z', fill: 'currentColor', rule: 'evenodd' },
+  cursor: { d: 'M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z', fill: 'currentColor', rule: 'evenodd' },
+  agy: { d: 'M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z', fill: '#3186FF', rule: 'nonzero' },
+  omp: { d: 'M10 14h44v9H43v33h-9V23h-9v22h-9V23H10z' }
+};
+const GEMINI_WASHES = [
+  { color: '#08B962', x1: 7, y1: 15.5, x2: 11, y2: 12, end: 1 },
+  { color: '#F94543', x1: 8, y1: 5.5, x2: 11.5, y2: 11, end: 1 },
+  { color: '#FABC12', x1: 3.5, y1: 13.5, x2: 17.5, y2: 12, end: .46 }
+];
+let gid = 0;
+function logo(h, size = 15) {
+  if (h === 'agy') {
+    const id = 'g' + (++gid);
+    return `<svg class="harness-logo" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><defs>${GEMINI_WASHES.map((w, i) => `<linearGradient id="${id}_${i}" gradientUnits="userSpaceOnUse" x1="${w.x1}" y1="${w.y1}" x2="${w.x2}" y2="${w.y2}"><stop stop-color="${w.color}"/><stop offset="${w.end}" stop-color="${w.color}" stop-opacity="0"/></linearGradient>`).join('')}</defs><path fill="${PATHS.agy.fill}" d="${PATHS.agy.d}"/>${GEMINI_WASHES.map((_, i) => `<path fill="url(#${id}_${i})" d="${PATHS.agy.d}"/>`).join('')}</svg>`;
+  }
+  if (h === 'omp') {
+    const id = 'o' + (++gid);
+    return `<svg class="harness-logo" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(0.7 0.24 340)"/><stop offset=".5" stop-color="oklch(0.62 0.21 295)"/><stop offset="1" stop-color="oklch(0.81 0.14 200)"/></linearGradient></defs><path fill="url(#${id})" d="${PATHS.omp.d}"/></svg>`;
+  }
+  const m = PATHS[h];
+  return `<svg class="harness-logo" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${m.fill}" fill-rule="${m.rule}" aria-hidden="true"><path d="${m.d}" fill="${m.fill}"/></svg>`;
+}
+
+/* ---------- i18n ---------- */
+const T = {
+  fr: {
+    title: 'Consommation Antigravity CLI',
+    viewsLabel: 'Vue', stateLabel: 'État', themeLabel: 'Thème', langLabel: 'Langue',
+    views: { all: 'Toutes', desktop: 'Barre & Détail', launch: 'Lancer & Réglages', tui: 'TUI', phone: 'Téléphone' },
+    states: {
+      ok: 'Normal (2 groupes)',
+      over: 'Gemini > seuil',
+      over3p: 'Claude/GPT atteint',
+      gemini: 'Gemini seul (Free / Team)',
+      payg: 'À la demande (PAYG)',
+      loading: 'Lecture',
+      stale: 'Anciennes',
+      unreachable: 'Injoignable',
+      expired: 'Déconnecté'
+    },
+    stateDesc: {
+      ok: 'Compte Pro / Ultra : Modèles Gemini (5 h : 7 %, Sem. : 2 %) et Modèles Claude et GPT (0 %, non entamés). Données réelles de `agy usage --json`.',
+      over: 'Gemini 5 h dépasse le seuil d’alerte (86 %, ambre) ; Claude et GPT reste à 24 %.',
+      over3p: 'Gemini reste calme (12 %), mais Claude/GPT 5 h atteint 100 % (rouge) : sa mini-jauge remonte automatiquement dans la barre.',
+      gemini: 'Compte sans quota tiers (Starter / Free : semaine seule, ou Team Standard sans PAYG) : un seul bloc Gemini, sans section vide.',
+      payg: 'Compte Workspace PAYG ou Google Cloud PAYG : facturation au jeton, aucune fenêtre de quota fixe.',
+      loading: 'Premier appel à `agy usage --json` (~3 s) depuis le démarrage du démon.',
+      stale: 'Plus de 15 min sans lecture réussie (lecture toutes les 5 min) : jauges atténuées + âge en ambre.',
+      unreachable: '`agy usage --json` en échec ou hors délai : valeurs gardées jusqu’à 1 h, mention « injoignable ».',
+      expired: 'Session agy déconnectée / refusée : masquée de la barre d’état (#301), signalée uniquement dans Réglages › Général › Comptes lus.'
+    },
+    themes: { dark: 'Sombre', light: 'Clair' },
+    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI', omp: 'OMP' },
+    five: '5 h', week: 'Semaine', weekShort: 'Sem.', month: 'Mois',
+    session5: 'Session · 5 h', weekRow: 'Semaine',
+    grpGemini: 'Modèles Gemini', grpGeminiHint: 'Neon, Carbon, Helium, Hydrogen, Orchestrator',
+    grpThird: 'Modèles Claude et GPT', grpThirdHint: 'Claude Opus 5.5, Sonnet 5.5',
+    thirdShort: 'Tiers', thirdFiveShort: 'Tiers 5 h', thirdWeekShort: 'Tiers sem.',
+    untouched: 'non entamée',
+    resetIn: (at, d) => `remise à ${at} · dans ${d}`,
+    resetDate: (at) => `remise le ${at}`,
+    resumesAt: (at) => `atteinte · reprend à ${at}`,
+    signedIn: (m) => `Compte connecté sur ${m}`,
+    readAgo: (a) => `lu il y a ${a}`,
+    lastRead: (a) => `dernière lecture il y a ${a}`,
+    unreachable: 'injoignable',
+    unreachDetail: 'agy usage injoignable',
+    unreadChip: 'sans quota fixe',
+    unreadMsg: 'Ce compte Antigravity fonctionne à la demande (Pay-As-You-Go) et n’a pas de fenêtre 5 h ou hebdomadaire.',
+    alertAt: (p) => `Alerte à ${p} %`, settings: 'Réglages',
+    titlePop: 'Limites · Antigravity CLI',
+    capDesktop: '1 · Barre d’état IDE & détail au clic',
+    capDesktopSub: 'Antigravity CLI prend place après Cursor Agent avec l’étincelle Gemini. Au repos : 5 h et Sem. Gemini ; Claude/GPT remonte dès le seuil.',
+    capZoom: 'Comparaison de densité dans la barre (seul · à 4 harnais · 2 machines)',
+    zoomSolo: 'Seul dans la barre', zoomFour: 'Avec 3 autres harnais', zoomMulti: '2 machines (Local + VM)',
+    capLaunch: '2 · Modale « Nouvelle session » & Réglages › Général › « Comptes lus »',
+    capLaunchSub: 'La tuile Antigravity CLI affiche désormais sa limite 5 h (ou semaine sur Free), comme Claude Code et Codex.',
+    launchAgent: 'Agent', launchModel: 'Modèle',
+    limit5: (p, r) => `Limite 5 h ${p}${r ? ` · réinit. ${r}` : ''}`,
+    limitWeek: (p, r) => `Limite sem. ${p}${r ? ` · réinit. ${r}` : ''}`,
+    limitUnread: 'Limite non lue',
+    accountsTitle: 'Comptes lus',
+    accountsHint: 'Les comptes dont Ledge lit les limites d’usage. Lecture seule.',
+    signInNeeded: 'reconnexion nécessaire',
+    signInAgain: (m) => `lancez agy login sur ${m}`,
+    neverRead: 'pas encore lu',
+    capTui: '3 · Ledge dans un terminal (`ledge tui`)',
+    capTuiSub: 'Marque ✦ en bleu Google (ASCII `+`) : jauges à 120 colonnes, compact à 80 colonnes.',
+    tuiReading: 'lecture…', tuiExpired: 'Antigravity CLI : reconnectez-vous', tuiExpiredShort: 'reconnexion',
+    tuiPayg: 'sans quota fixe',
+    capPhone: '4 · Téléphone · Réglages › Usage',
+    capPhoneSub: 'L’écran dédié Usage affiche Antigravity CLI avec ses deux groupes, et la bannière d’alerte en tête si un seuil est franchi.',
+    phoneBack: 'Réglages', phoneTitle: 'Usage',
+    phoneLoading: 'Lecture en cours…',
+    phoneExpired: 'Lecture impossible : reconnecte Antigravity CLI sur le PC.',
+    phonePayg: 'Compte à la demande : aucune fenêtre de quota fixe.',
+    phoneStale: (a) => `Lu il y a ${a}.`,
+    phoneUnreach: (a) => `Pas de lecture depuis ${a}.`,
+    toastOver: (w, p, r) => [`Antigravity CLI · ${w}`, `${p} % · remise à ${r}`],
+    toastFull: (w, r) => [`Antigravity CLI · ${w} atteinte`, `Reprend à ${r}`],
+    ack: 'Compris',
+    statusWaits: '1 demande',
+    statusOnline: 'Local · 4 sessions'
+  },
+  en: {
+    title: 'Antigravity CLI Usage',
+    viewsLabel: 'View', stateLabel: 'State', themeLabel: 'Theme', langLabel: 'Language',
+    views: { all: 'All', desktop: 'Bar & Detail', launch: 'Launch & Settings', tui: 'TUI', phone: 'Phone' },
+    states: {
+      ok: 'Normal (2 groups)',
+      over: 'Gemini > threshold',
+      over3p: 'Claude/GPT reached',
+      gemini: 'Gemini only (Free / Team)',
+      payg: 'Pay-As-You-Go',
+      loading: 'Loading',
+      stale: 'Stale',
+      unreachable: 'Unreachable',
+      expired: 'Signed out'
+    },
+    stateDesc: {
+      ok: 'Pro / Ultra account: Gemini Models (5 h: 7%, Week: 2%) and Claude & GPT models (0%, untouched). Real data from `agy usage --json`.',
+      over: 'Gemini 5 h crosses the alert threshold (86%, amber); Claude & GPT stays at 24%.',
+      over3p: 'Gemini is calm (12%), while Claude/GPT 5 h reaches 100% (red): its hot mini-gauge surfaces automatically in the bar.',
+      gemini: 'Account without third-party quota (Starter / Free: weekly only, or Team Standard without PAYG): single Gemini group, no empty section.',
+      payg: 'Workspace PAYG or Google Cloud PAYG: token-based billing, no 5 h or weekly quota windows.',
+      loading: 'First call to `agy usage --json` (~3 s) since the daemon started.',
+      stale: 'Over 15 min without a successful read (polled every 5 min): dimmed gauges + amber age.',
+      unreachable: '`agy usage --json` failed or timed out: values kept up to 1 h, marked “unreachable”.',
+      expired: 'Signed out / auth refused: hidden from the status bar (#301), reported only under Settings › General › Accounts read.'
+    },
+    themes: { dark: 'Dark', light: 'Light' },
+    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI', omp: 'OMP' },
+    five: '5 h', week: 'Week', weekShort: 'Wk', month: 'Month',
+    session5: 'Session · 5 h', weekRow: 'Week',
+    grpGemini: 'Gemini Models', grpGeminiHint: 'Neon, Carbon, Helium, Hydrogen, Orchestrator',
+    grpThird: 'Claude and GPT models', grpThirdHint: 'Claude Opus 5.5, Sonnet 5.5',
+    thirdShort: '3P', thirdFiveShort: '3P 5 h', thirdWeekShort: '3P wk',
+    untouched: 'untouched',
+    resetIn: (at, d) => `resets at ${at} · in ${d}`,
+    resetDate: (at) => `resets ${at}`,
+    resumesAt: (at) => `reached · resumes at ${at}`,
+    signedIn: (m) => `Signed in on ${m}`,
+    readAgo: (a) => `read ${a} ago`,
+    lastRead: (a) => `last read ${a} ago`,
+    unreachable: 'unreachable',
+    unreachDetail: 'agy usage unreachable',
+    unreadChip: 'no fixed quota',
+    unreadMsg: 'This Antigravity account is Pay-As-You-Go and has no 5 h or weekly quota windows.',
+    alertAt: (p) => `Alert at ${p}%`, settings: 'Settings',
+    titlePop: 'Limits · Antigravity CLI',
+    capDesktop: '1 · IDE status bar & detail popover',
+    capDesktopSub: 'Antigravity CLI sits after Cursor Agent with the Gemini spark. At rest: Gemini 5 h & Week; Claude/GPT surfaces past threshold.',
+    capZoom: 'Status bar density comparison (solo · 4 harnesses · 2 machines)',
+    zoomSolo: 'Solo in the bar', zoomFour: 'With 3 other harnesses', zoomMulti: '2 machines (Local + VM)',
+    capLaunch: '2 · “New session” modal & Settings › General › “Accounts read”',
+    capLaunchSub: 'The Antigravity CLI tile now displays its 5 h limit (or weekly on Free), matching Claude Code and Codex.',
+    launchAgent: 'Agent', launchModel: 'Model',
+    limit5: (p, r) => `5 h limit ${p}${r ? ` · resets ${r}` : ''}`,
+    limitWeek: (p, r) => `Weekly limit ${p}${r ? ` · resets ${r}` : ''}`,
+    limitUnread: 'Limit not read',
+    accountsTitle: 'Accounts read',
+    accountsHint: 'Accounts whose usage limits Ledge reads. Read-only.',
+    signInNeeded: 'sign-in needed',
+    signInAgain: (m) => `run agy login on ${m}`,
+    neverRead: 'not read yet',
+    capTui: '3 · Ledge in a terminal (`ledge tui`)',
+    capTuiSub: 'Mark ✦ in Google blue (ASCII `+`): bars at 120 columns, compact at 80 columns.',
+    tuiReading: 'reading…', tuiExpired: 'Antigravity CLI: sign in again', tuiExpiredShort: 'sign in',
+    tuiPayg: 'no fixed quota',
+    capPhone: '4 · Phone · Settings › Usage',
+    capPhoneSub: 'The Usage screen shows Antigravity CLI with both groups, plus the top alert banner whenever a window crosses the threshold.',
+    phoneBack: 'Settings', phoneTitle: 'Usage',
+    phoneLoading: 'Reading…',
+    phoneExpired: 'Cannot read: sign in to Antigravity CLI on the PC.',
+    phonePayg: 'Pay-As-You-Go account: no fixed quota windows.',
+    phoneStale: (a) => `Read ${a} ago.`,
+    phoneUnreach: (a) => `No read for ${a}.`,
+    toastOver: (w, p, r) => [`Antigravity CLI · ${w}`, `${p}% · resets at ${r}`],
+    toastFull: (w, r) => [`Antigravity CLI · ${w} reached`, `Resumes at ${r}`],
+    ack: 'Got it',
+    statusWaits: '1 request',
+    statusOnline: 'Local · 4 sessions'
+  }
+};
+
+/* ---------- Scenario data ---------- */
+function scenario(st) {
+  const fr = S.lang === 'fr';
+  const wkDate = fr ? '4 janv. 17:12' : 'Jan 4 17:12';
+  const wkShort = fr ? '4 janv.' : 'Jan 4';
+  const base = {
+    ok: {
+      status: 'ok', age: '2 min',
+      g5: { pct: 7, reset: '01:18', inTxt: '4 h 28' },
+      gw: { pct: 2, reset: wkDate, short: wkShort },
+      p5: { pct: 0, reset: null },
+      pw: { pct: 0, reset: null }
+    },
+    over: {
+      status: 'ok', age: '1 min',
+      g5: { pct: 86, reset: '01:18', inTxt: '1 h 42' },
+      gw: { pct: 44, reset: wkDate, short: wkShort },
+      p5: { pct: 24, reset: '02:05', inTxt: '2 h 29' },
+      pw: { pct: 11, reset: wkDate, short: wkShort }
+    },
+    over3p: {
+      status: 'ok', age: '1 min',
+      g5: { pct: 12, reset: '01:18', inTxt: '3 h 15' },
+      gw: { pct: 19, reset: wkDate, short: wkShort },
+      p5: { pct: 100, reset: '02:10', inTxt: '2 h 05' },
+      pw: { pct: 62, reset: wkDate, short: wkShort }
+    },
+    gemini: {
+      status: 'ok', age: '3 min',
+      g5: null,
+      gw: { pct: 34, reset: wkDate, short: wkShort },
+      p5: null, pw: null
+    },
+    payg: { status: 'payg', age: '3 min', g5: null, gw: null, p5: null, pw: null },
+    loading: { status: 'loading', age: null, g5: null, gw: null, p5: null, pw: null },
+    stale: {
+      status: 'stale', age: '18 min',
+      g5: { pct: 41, reset: '01:18', inTxt: '2 h 10' },
+      gw: { pct: 22, reset: wkDate, short: wkShort },
+      p5: { pct: 0, reset: null },
+      pw: { pct: 0, reset: null }
+    },
+    unreachable: {
+      status: 'unreachable', age: '12 min',
+      g5: { pct: 41, reset: '01:18', inTxt: '2 h 10' },
+      gw: { pct: 22, reset: wkDate, short: wkShort },
+      p5: { pct: 0, reset: null },
+      pw: { pct: 0, reset: null }
+    },
+    expired: { status: 'expired', age: null, g5: null, gw: null, p5: null, pw: null }
+  };
+  return base[st] || base.ok;
+}
+
+const toneOf = (pct, thr = 80) => pct >= 100 ? 'red' : pct >= thr ? 'amber' : '';
+const pctStr = (n) => S.lang === 'fr' ? `${n} %` : `${n}%`;
+
+function gauge(pct, tone = toneOf(pct)) {
+  return `<span class="ugauge ${tone}"><i style="width:${Math.min(100, pct)}%"></i></span>`;
+}
+function mini(label, pct, reset, showReset) {
+  const tone = toneOf(pct);
+  return `<span class="umini ${tone}"><span class="ulb">${label}</span>${gauge(pct, tone)}<b>${pctStr(pct)}</b>${showReset && reset ? `<span class="urs">↺ ${reset}</span>` : ''}</span>`;
+}
+
+function agyChip(d, { two = false, machine = null, open = false, highlight = false } = {}) {
+  const t = T[S.lang];
+  if (d.status === 'expired') return '';
+  const who = `${logo('agy', 15)}${machine ? `<span class="uhm">${machine}</span>` : ''}`;
+  if (d.status === 'loading') {
+    return `<span class="ugroup ${two ? 'two' : ''} ${highlight ? 'hi' : ''}">${who}<span class="umini"><span class="ulb">${t.five}</span><span class="uskel"></span></span><span class="umini"><span class="ulb">${t.weekShort}</span><span class="uskel"></span></span></span>`;
+  }
+  const dim = d.status === 'stale' || d.status === 'unreachable';
+  const age = d.status === 'unreachable' ? t.unreachable : d.status === 'stale' ? (S.lang === 'fr' ? `il y a ${d.age}` : `${d.age} ago`) : null;
+  let inner = '';
+  if (d.status === 'payg') {
+    inner = `<span class="unr">${t.unreadChip}</span>`;
+  } else {
+    if (d.g5) inner += mini(t.five, d.g5.pct, d.g5.reset, !(two && machine));
+    if (d.gw) inner += mini(two ? t.weekShort : t.week, d.gw.pct, d.gw.short, !two);
+    if (d.p5 && d.p5.pct >= 80) inner += mini(t.thirdFiveShort, d.p5.pct, null, false);
+    else if (d.pw && d.pw.pct >= 80) inner += mini(t.thirdWeekShort, d.pw.pct, null, false);
+  }
+  return `<button type="button" class="ugroup ${dim ? 'dim' : ''} ${two ? 'two' : ''} ${open ? 'open' : ''} ${highlight ? 'hi' : ''}">${who}${inner}${age ? `<span class="uage">${age}</span>` : ''}</button>`;
+}
+
+function agyPopover(d) {
+  const t = T[S.lang];
+  if (d.status === 'loading') {
+    return `<div class="usage-pop"><h5>${logo('agy', 15)}${t.titlePop}</h5><div class="usub">${t.signedIn('Local')} · ${t.neverRead}</div><div class="umsg2">${S.lang === 'fr' ? 'Première lecture de `agy usage --json` en cours…' : 'First read of `agy usage --json` in progress…'}</div><div class="ufoot"><span>${t.alertAt(80)}</span><span class="ulinks"><button class="ulink">${t.settings}</button></span></div></div>`;
+  }
+  if (d.status === 'expired') {
+    return `<div class="usage-pop"><h5>${logo('agy', 15)}${t.titlePop}</h5><div class="usub">${t.signedIn('Local')}</div><div class="umsg2">${S.lang === 'fr' ? 'Compte déconnecté : la puce est masquée de la barre d’état (#301) et l’état reste visible uniquement dans <b>Réglages › Général › Comptes lus</b>.' : 'Signed out: the chip is hidden from the status bar (#301) and stays visible only under <b>Settings › General › Accounts read</b>.'}</div></div>`;
+  }
+  const readPart = d.status === 'stale' ? t.lastRead(d.age) : t.readAgo(d.age);
+  const subParts = [t.signedIn('Local'), ...(d.status === 'unreachable' ? [t.unreachDetail] : []), readPart];
+  const row = (label, small, pct) => {
+    const tone = toneOf(pct);
+    return `<div class="urow ${tone}"><div class="url">${label}${small ? `<small>${small}</small>` : ''}</div>${gauge(pct, tone)}<div class="urp">${pctStr(pct)}</div></div>`;
+  };
+  let body = '';
+  if (d.status === 'payg') {
+    body = `<div class="umsg2">${t.unreadMsg}</div>`;
+  } else {
+    const has3p = !!(d.p5 || d.pw);
+    if (has3p) body += `<div class="usep-row first"><span class="ugr">${t.grpGemini}</span><span class="uhint">${t.grpGeminiHint}</span></div>`;
+    if (d.g5) body += row(t.session5, d.g5.pct >= 100 ? t.resumesAt(d.g5.reset) : t.resetIn(d.g5.reset, d.g5.inTxt), d.g5.pct);
+    if (d.gw) body += row(has3p ? t.weekRow : `${t.weekRow} · Gemini`, t.resetDate(d.gw.reset), d.gw.pct);
+    if (has3p) {
+      body += `<div class="usep-row"><span class="ugr">${t.grpThird}</span><span class="uhint">${t.grpThirdHint}</span></div>`;
+      if (d.p5) body += row(t.session5, d.p5.reset ? (d.p5.pct >= 100 ? t.resumesAt(d.p5.reset) : t.resetIn(d.p5.reset, d.p5.inTxt)) : t.untouched, d.p5.pct);
+      if (d.pw) body += row(t.weekRow, d.pw.reset ? t.resetDate(d.pw.reset) : t.untouched, d.pw.pct);
+    }
+  }
+  return `<div class="usage-pop">
+    <h5>${logo('agy', 15)}${t.titlePop}</h5>
+    <div class="usub">${subParts.join(' · ')}</div>
+    <div class="${d.status === 'stale' || d.status === 'unreachable' ? 'ph-dim' : ''}">${body}</div>
+    <div class="ufoot"><span>${d.status === 'payg' ? '' : t.alertAt(80)}</span><span class="ulinks"><button class="ulink">${t.settings}</button></span></div>
+  </div>`;
+}
+
+function desktopSection(d) {
+  const t = T[S.lang];
+  const claudeChip = `<span class="ugroup two">${logo('claude', 15)}${mini(t.five, 34, '14:30', true)}${mini(t.weekShort, 28, null, false)}</span>`;
+  const codexChip = `<span class="ugroup two">${logo('codex', 15)}<span class="uhm">Local</span>${mini(t.five, 18, null, false)}${mini(t.weekShort, 41, null, false)}</span>`;
+  const cursorChip = `<span class="ugroup two">${logo('cursor', 15)}${mini(t.month, 12, null, false)}</span>`;
+  const agyC = agyChip(d, { two: true, open: d.status !== 'expired', highlight: true });
+
+  let toast = '';
+  if (S.st === 'over') {
+    const [h, m] = t.toastOver(`${t.grpGemini} · ${t.five}`, 86, '01:18');
+    toast = `<div class="ide-toast amber"><span class="st-gico amber">◔</span><div><b>${h}</b><div class="meta">${m}</div></div><button class="ack">${t.ack}</button></div>`;
+  } else if (S.st === 'over3p') {
+    const [h, m] = t.toastFull(`${t.grpThird} · ${t.five}`, '02:10');
+    toast = `<div class="ide-toast red"><span class="st-gico red">◔</span><div><b>${h}</b><div class="meta">${m}</div></div><button class="ack">${t.ack}</button></div>`;
+  }
+
+  return `<section>
+    <div class="cap"><b>${t.capDesktop}</b><span class="sub">${t.capDesktopSub}</span></div>
+    <div class="surface clip-none">
+      <div class="ide-mock-stage">
+        <div class="ide-mock-canvas">
+          <div class="ide-mock-left">
+            ${toast || `<div style="font-size:12px;color:var(--muted-foreground);max-width:340px">${S.lang === 'fr' ? 'Espace de travail IDE · clic sur la puce Antigravity CLI en bas à droite pour ouvrir le détail.' : 'IDE workspace · click the Antigravity CLI chip at bottom-right to open its detail.'}</div>`}
+          </div>
+          <div>${agyPopover(d)}</div>
+        </div>
+        <div class="ide-status">
+          <span class="ide-status-dot"></span><span>${t.statusOnline}</span>
+          <span class="ide-status-wait">${t.statusWaits} <span class="b">1</span></span>
+          <span class="ide-status-sp"></span>
+          <div class="usage-foot">
+            <span class="ugroup-wrap">${claudeChip}</span>
+            <span class="ugroup-wrap"><span class="usep"></span>${codexChip}</span>
+            <span class="ugroup-wrap"><span class="usep"></span>${cursorChip}</span>
+            ${agyC ? `<span class="ugroup-wrap"><span class="usep"></span>${agyC}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="zoom-strip">
+        <div style="font-size:11.5px;color:var(--muted-foreground);font-weight:500">${t.capZoom}</div>
+        <div class="zoom-row"><span class="zoom-tag"><b>${t.zoomSolo}</b></span><div class="usage-foot">${agyChip(d, { two: false, highlight: true }) || `<span style="font-size:11.5px;color:var(--muted-foreground)">— (${S.lang === 'fr' ? 'masquée' : 'hidden'})</span>`}</div></div>
+        <div class="zoom-row"><span class="zoom-tag"><b>${t.zoomFour}</b></span><div class="usage-foot">${claudeChip}<span class="usep"></span>${codexChip}<span class="usep"></span>${cursorChip}${agyC ? `<span class="usep"></span>${agyChip(d, { two: true, highlight: true })}` : ''}</div></div>
+        <div class="zoom-row"><span class="zoom-tag"><b>${t.zoomMulti}</b></span><div class="usage-foot">${agyChip(d, { two: true, machine: 'Local', highlight: true }) || '—'}${d.status !== 'expired' ? `<span class="usep"></span>${agyChip(scenario('ok'), { two: true, machine: 'VM' })}` : ''}</div></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function launchAndSettingsSection(d) {
+  const t = T[S.lang];
+  const agyTileLimit = (() => {
+    if (d.status === 'payg' || d.status === 'loading' || d.status === 'expired') return t.limitUnread;
+    if (d.g5) return t.limit5(`<b class="${toneOf(d.g5.pct)}">${pctStr(d.g5.pct)}</b>`, d.g5.reset);
+    if (d.gw) return t.limitWeek(`<b class="${toneOf(d.gw.pct)}">${pctStr(d.gw.pct)}</b>`, d.gw.short);
+    return t.limitUnread;
+  })();
+
+  const tiles = [
+    { id: 'claude', name: t.harness.claude, sub: 'Anthropic', lim: t.limit5(`<b>${pctStr(34)}</b>`, '14:30') },
+    { id: 'codex', name: t.harness.codex, sub: 'OpenAI', lim: t.limit5(`<b>${pctStr(18)}</b>`, '14:18') },
+    { id: 'cursor', name: t.harness.cursor, sub: 'Cursor', lim: S.lang === 'fr' ? `Limite mois <b>12 %</b>` : `Month limit <b>12%</b>` },
+    { id: 'agy', name: t.harness.agy, sub: 'Google', lim: agyTileLimit, on: true },
+    { id: 'omp', name: t.harness.omp, sub: 'omp', lim: t.limitUnread }
+  ];
+
+  const agyAccState = (() => {
+    if (d.status === 'expired') return `<span class="set-account-state warn"><span>${t.signInNeeded}</span><small>${t.signInAgain('Local')}</small></span>`;
+    if (d.status === 'loading') return `<span class="set-account-state">${t.neverRead}</span>`;
+    if (d.status === 'stale' || d.status === 'unreachable') return `<span class="set-account-state">${t.lastRead(d.age)}</span>`;
+    return `<span class="set-account-state">${t.readAgo(d.age)}</span>`;
+  })();
+
+  return `<section>
+    <div class="cap"><b>${t.capLaunch}</b><span class="sub">${t.capLaunchSub}</span></div>
+    <div class="two-col">
+      <div class="surface">
+        <div class="surface-head"><b>${S.lang === 'fr' ? 'Nouvelle session' : 'New session'}</b><span>IDE</span></div>
+        <div class="launch-modal">
+          <div class="launch-lbl">${t.launchAgent}</div>
+          <div class="launch-agents">
+            ${tiles.map(x => `<div class="launch-tile ${x.on ? 'on' : ''}"><span class="an">${logo(x.id, 16)}${x.name}</span><small>${x.sub}</small><small>${x.lim}</small></div>`).join('')}
+          </div>
+          <div class="launch-lbl">${t.launchModel}</div>
+          <div class="launch-field"><span>Gemini Neon (High)</span><span style="color:var(--muted-foreground)">▾</span></div>
+        </div>
+      </div>
+
+      <div class="surface">
+        <div class="surface-head"><b>${t.accountsTitle}</b><span>${S.lang === 'fr' ? 'Réglages › Général' : 'Settings › General'}</span></div>
+        <div class="surface-body" style="display:flex;flex-direction:column;gap:10px">
+          <div style="font-size:12px;color:var(--muted-foreground)">${t.accountsHint}</div>
+          <ul class="set-accounts">
+            <li class="set-account"><span class="set-account-name">${logo('claude', 16)}${t.harness.claude}</span><span class="set-account-machine">Local</span><span class="set-account-state">${t.readAgo('1 min')}</span></li>
+            <li class="set-account"><span class="set-account-name">${logo('codex', 16)}${t.harness.codex}</span><span class="set-account-machine">Local</span><span class="set-account-state">${t.readAgo('2 min')}</span></li>
+            <li class="set-account"><span class="set-account-name">${logo('cursor', 16)}${t.harness.cursor}</span><span class="set-account-machine">Local</span><span class="set-account-state">${t.readAgo('4 min')}</span></li>
+            <li class="set-account" style="background:color-mix(in srgb, #3186FF 7%, var(--card))"><span class="set-account-name">${logo('agy', 16)}${t.harness.agy}</span><span class="set-account-machine">Local</span>${agyAccState}</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function bars(pct, n = 6) {
+  const f = Math.round((Math.min(100, pct) / 100) * n);
+  return '█'.repeat(f) + '░'.repeat(n - f);
+}
+function tuiCol(pct, dim) { return dim ? 't-faint' : pct >= 100 ? 't-red' : pct >= 80 ? 't-yellow' : 't-dim'; }
+function tuiPctCol(pct, dim) { const c = tuiCol(pct, dim); return c === 't-dim' ? 't-fg' : c; }
+
+function tuiSegsAgy(d, wide) {
+  const t = T[S.lang];
+  const mark = `<span class="t-blue">✦ </span>`;
+  if (d.status === 'loading') return mark + `<span class="t-faint">${t.tuiReading}</span>`;
+  if (d.status === 'expired') return mark + `<span class="t-yellow">${wide ? t.tuiExpired : t.tuiExpiredShort}</span>`;
+  if (d.status === 'payg') return mark + `<span class="t-faint">${t.tuiPayg}</span>`;
+  const dim = d.status === 'stale' || d.status === 'unreachable';
+  const one = (lbl, pct, reset) => {
+    const c = tuiCol(pct, dim), pc = tuiPctCol(pct, dim);
+    return `<span class="t-faint">${lbl} </span>${wide ? `<span class="${c}">${bars(pct)} </span>` : ''}<span class="${pc}">${pct}%</span>${reset ? `<span class="t-faint"> ↺${reset}</span>` : ''}  `;
+  };
+  let out = mark;
+  if (d.g5) out += one(t.five, d.g5.pct, d.g5.reset);
+  if (d.gw) out += one(wide ? t.week : t.weekShort, d.gw.pct, wide ? d.gw.short : '');
+  if (d.p5 && d.p5.pct >= 80) out += one(t.thirdFiveShort, d.p5.pct, '');
+  else if (d.pw && d.pw.pct >= 80) out += one(t.thirdWeekShort, d.pw.pct, '');
+  if (dim) out += `<span class="t-yellow">${d.status === 'unreachable' ? t.unreachable : (S.lang === 'fr' ? `il y a ${d.age}` : `${d.age} ago`)}</span>`;
+  return out;
+}
+
+function tuiSection(d) {
+  const t = T[S.lang];
+  const sep = `<span class="t-line"> │ </span>`;
+  const clWide = `<span class="t-coral">✻ </span><span class="t-faint">${t.five} </span><span class="t-dim">██░░░░ </span><span class="t-fg">34%</span><span class="t-faint"> ↺14:30  ${t.week} </span><span class="t-dim">██░░░░ </span><span class="t-fg">28%</span>`;
+  const clNarr = `<span class="t-coral">✻ </span><span class="t-faint">${t.five} </span><span class="t-fg">34%</span><span class="t-faint"> ↺14:30 ${t.weekShort} </span><span class="t-fg">28%</span>`;
+  const cxNarr = `<span class="t-violet">&gt;_ </span><span class="t-fg">Local </span><span class="t-faint">${t.five} </span><span class="t-fg">18%</span>`;
+  return `<section>
+    <div class="cap"><b>${t.capTui}</b><span class="sub">${t.capTuiSub}</span></div>
+    <div class="tui-grid">
+      <div class="tui">
+        <div class="tui-top"><span>ledge tui · 120 col</span><span>Local · 4 sessions</span></div>
+        <div class="tui-body"><span class="t-dim">■ harness-assistant</span>
+  <span class="t-green">●</span> <span class="t-fg">Lu</span>     <span class="t-blue">Antigravity CLI</span>  <span class="t-dim">Consommation Antigravity</span>     <span class="t-faint">Gemini Neon · 12 min</span>
+  <span class="t-faint">○</span> <span class="t-fg">Otto</span>   <span class="t-coral">Claude Code</span>      <span class="t-dim">Revue PR #278</span>                <span class="t-faint">Opus · 46% · 1 h 10</span></div>
+        <div class="tui-usage">${clWide}${sep}${tuiSegsAgy(d, true)}</div>
+        <div class="tui-keys"><kbd>↵</kbd> ${S.lang === 'fr' ? 'ouvrir' : 'open'}  <kbd>n</kbd> ${S.lang === 'fr' ? 'lancer' : 'launch'}  <kbd>r</kbd> rigs  <kbd>q</kbd> ${S.lang === 'fr' ? 'quitter' : 'quit'}</div>
+      </div>
+
+      <div class="tui" style="max-width:740px">
+        <div class="tui-top"><span>ledge tui · 80 col</span><span>Local</span></div>
+        <div class="tui-usage">${clNarr}${sep}${cxNarr}${sep}${tuiSegsAgy(d, false)}</div>
+        <div class="tui-keys"><kbd>↵</kbd> ${S.lang === 'fr' ? 'ouvrir' : 'open'}  <kbd>n</kbd> ${S.lang === 'fr' ? 'lancer' : 'launch'}  <kbd>?</kbd> ${S.lang === 'fr' ? 'aide' : 'help'}</div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function phoneSection(d) {
+  const t = T[S.lang];
+  const phRow = (lbl, pct, reset) => {
+    const tone = toneOf(pct);
+    const rTxt = reset ? (pct >= 100 ? (S.lang === 'fr' ? `reprend à ${reset}` : `resumes ${reset}`) : `↺ ${reset}`) : (S.lang === 'fr' ? '—' : '—');
+    return `<div class="ph-row"><span>${lbl}</span>${gauge(pct, tone)}<span class="val"><b class="${tone}">${pctStr(pct)}</b><small>${rTxt}</small></span></div>`;
+  };
+  let notice = '';
+  if (S.st === 'over') notice = `<div class="ph-notice amber">Antigravity CLI · Gemini ${t.five} ${S.lang === 'fr' ? 'à' : 'at'} ${pctStr(86)} · ${S.lang === 'fr' ? 'reprend à' : 'resets'} 01:18</div>`;
+  if (S.st === 'over3p') notice = `<div class="ph-notice red">Antigravity CLI · Claude/GPT ${t.five} ${S.lang === 'fr' ? 'atteinte' : 'reached'} · ${S.lang === 'fr' ? 'reprend à' : 'resumes'} 02:10</div>`;
+
+  let agyBody = '';
+  if (d.status === 'loading') agyBody = `<div class="ph-msg">${t.phoneLoading}</div>`;
+  else if (d.status === 'expired') agyBody = `<div class="ph-msg warn">${t.phoneExpired}</div>`;
+  else if (d.status === 'payg') agyBody = `<div class="ph-msg">${t.phonePayg}</div>`;
+  else {
+    const has3p = !!(d.p5 || d.pw);
+    const dim = d.status === 'stale' || d.status === 'unreachable';
+    agyBody = `<div class="${dim ? 'ph-dim' : ''}">
+      ${has3p ? `<div class="ph-sub">${t.grpGemini}</div>` : ''}
+      ${d.g5 ? phRow(t.five, d.g5.pct, d.g5.reset) : ''}
+      ${d.gw ? phRow(t.week, d.gw.pct, d.gw.short) : ''}
+      ${has3p ? `<div class="ph-sub">${t.grpThird}</div>` : ''}
+      ${d.p5 ? phRow(t.five, d.p5.pct, d.p5.reset) : ''}
+      ${d.pw ? phRow(t.week, d.pw.pct, d.pw.short) : ''}
+    </div>`;
+    if (d.status === 'stale') agyBody += `<div class="ph-msg warn">${t.phoneStale(d.age)}</div>`;
+    if (d.status === 'unreachable') agyBody += `<div class="ph-msg warn">${t.phoneUnreach(d.age)}</div>`;
+  }
+
+  return `<section>
+    <div class="cap"><b>${t.capPhone}</b><span class="sub">${t.capPhoneSub}</span></div>
+    <div class="phones">
+      <div>
+        <div class="phone">
+          <div class="ph-status"><span>21:48</span><span>5G ▮</span></div>
+          <div class="ph-head"><span class="back">‹ ${t.phoneBack}</span><h3>${t.phoneTitle}</h3></div>
+          <div class="ph-body">
+            ${notice}
+            <div class="ph-card">
+              <div>
+                <div class="ph-h">${logo('claude', 14)}${t.harness.claude}</div>
+                ${phRow(t.five, 34, '14:30')}
+                ${phRow(t.week, 28, S.lang === 'fr' ? 'lun.' : 'Mon')}
+              </div>
+              <div style="border-top:1px solid var(--border);padding-top:8px">
+                <div class="ph-h">${logo('agy', 14)}${t.harness.agy}</div>
+                ${agyBody}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ph-cap">${S.lang === 'fr' ? 'Écran Réglages › Usage sur téléphone (architecture v0.90).' : 'Settings › Usage screen on phone (v0.90 layout).'}</div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderNotes() {
+  const n = document.getElementById('notes');
+  n.innerHTML = `
+  <div class="note">
+    <h3>Source de données vérifiée</h3>
+    <h4><code>agy usage --json</code> (CLI officielle)</h4>
+    <ul>
+      <li><b>Aucune lecture de secret</b> : Ledge lance simplement <code>agy usage --json</code> (~3 s), comme il interroge déjà <code>agy</code> pour les modèles.</li>
+      <li><b>Deux groupes de modèles</b> sur Pro / Ultra : <code>Gemini Models</code> (<code>gemini-5h</code>, <code>gemini-weekly</code>) et <code>Claude and GPT models</code> (<code>3p-5h</code>, <code>3p-weekly</code>).</li>
+      <li><b>Conversion restant → consommé</b> : <code>agy</code> renvoie <code>remaining_fraction</code> (ex. <code>0.951</code> = 95 % restants) ; Ledge affiche <b>5 % utilisés</b> pour rester cohérent avec Claude, Codex et Cursor.</li>
+      <li><b>Fenêtre non entamée</b> : quand un bucket est à 0 % utilisé (<code>remaining_fraction: 1</code>), <code>reset_time</code> est absent → affiché « non entamée ».</li>
+    </ul>
+    <div class="sample">Gemini Models      5h: 95% rem → 5% used (01:18)
+                   wk: 99% rem → 1% used (4 janv.)
+Claude &amp; GPT       5h: 100% rem → 0% used
+                   wk: 100% rem → 0% used</div>
+  </div>
+
+  <div class="note">
+    <h3>Ce qui change dans le protocole</h3>
+    <ul>
+      <li><code>UsageHarnessSchema</code> : ajout de <code>'agy'</code> (et <code>max(4)</code> → <code>max(5)</code>).</li>
+      <li><code>UsageWindowSchema</code> : deux façons possibles de modéliser les deux groupes :
+        <span class="rec">• Réutiliser <code>five_hour</code> + <code>seven_day</code> pour Gemini, et ajouter un champ optionnel <code>group: 'gemini' | 'third_party'</code> (ou deux pools <code>agy_third_5h</code> / <code>agy_third_week</code>) — propre, rétro-compatible avec les vieux fronts.</span></li>
+      <li><b>Cadence</b> : lecture toutes les <b>5 min</b> (comme Cursor), <code>stale</code> après <b>15 min</b>, masqué après <b>1 h</b>. Jamais lancé si <code>agy</code> n’est pas installé sur la machine.</li>
+    </ul>
+  </div>
+
+  <div class="note">
+    <h3>Points à trancher avant de coder</h3>
+    <ol>
+      <li><b>Sens du pourcentage</b> : afficher le <b>consommé</b> (<code>100 - restant</code>, comme Claude/Codex/Cursor) ?
+        <span class="rec">Recommandé : oui, sinon les jauges, l’alerte à 80 % et le rouge à 100 % seraient inversés par rapport aux autres harnais.</span></li>
+      <li><b>Puce de la barre d’état (2 groupes)</b> : montrer <b>Gemini 5 h + Sem.</b> au repos et n’ajouter <b>Tiers 5 h / sem.</b> qu’au-delà du seuil (dessiné), ou toujours montrer les deux ?
+        <span class="rec">Recommandé : Gemini au repos + Tiers au seuil (identique aux modèles Claude et aux réserves Cursor).</span></li>
+      <li><b>Nom de la machine</b> : <code>agy usage</code> ne donne pas d’ID de compte pour dédupliquer 2 machines. Afficher le nom de machine seulement si 2+ machines ont <code>agy</code>, ou toujours (comme Codex) ?
+        <span class="rec">Recommandé : seulement si 2+ machines ont <code>agy</code> (moins chargé en mono-machine).</span></li>
+      <li><b>Marque TUI</b> : <code>✦</code> en bleu Google (ASCII <code>+</code>). Ça te va ?</li>
+      <li><b>Comptes PAYG sans quota fixe</b> : puce « sans quota fixe » (dessiné) ou masquer complètement la puce ?</li>
+    </ol>
+  </div>`;
+}
+
+function renderBar() {
+  const t = T[S.lang];
+  const seg = (key, items, cur) => `<div class="seg">${Object.entries(items).map(([k, lbl]) => `<button data-k="${key}" data-v="${k}" class="${cur === k ? 'on' : ''}">${lbl}</button>`).join('')}</div>`;
+  document.getElementById('bar').innerHTML = `
+    <div class="brand">${logo('agy', 16)}Ledge<span class="dot">.</span><small>${t.title}</small></div>
+    <div class="grp"><label>${t.viewsLabel}</label>${seg('v', t.views, S.v)}</div>
+    <div class="grp"><label>${t.stateLabel}</label>${seg('st', t.states, S.st)}</div>
+    <div class="grp"><label>${t.themeLabel}</label>${seg('theme', t.themes, S.theme)}</div>
+    <div class="grp"><label>${t.langLabel}</label>${seg('lang', { fr: 'FR', en: 'EN' }, S.lang)}</div>
+  `;
+}
+
+function render() {
+  document.documentElement.dataset.theme = S.theme;
+  document.documentElement.lang = S.lang;
+  renderBar();
+  renderNotes();
+  const t = T[S.lang];
+  const d = scenario(S.st);
+  const banner = `<div class="state-banner"><span class="state-pill">${t.states[S.st]}</span><span>${t.stateDesc[S.st]}</span></div>`;
+  let html = banner;
+  if (S.v === 'all' || S.v === 'desktop') html += desktopSection(d);
+  if (S.v === 'all' || S.v === 'launch') html += launchAndSettingsSection(d);
+  if (S.v === 'all' || S.v === 'tui') html += tuiSection(d);
+  if (S.v === 'all' || S.v === 'phone') html += phoneSection(d);
+  document.getElementById('canvas').innerHTML = html;
+}
+
+document.getElementById('bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-k]');
+  if (!b) return;
+  S[b.dataset.k] = b.dataset.v;
+  const u = new URL(location.href);
+  u.searchParams.set(b.dataset.k, b.dataset.v);
+  history.replaceState(null, '', u);
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

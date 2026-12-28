@@ -42,6 +42,41 @@ describe('phone: usage', () => {
     expect(JSON.stringify(first)).not.toContain(CURSOR.account!);
   });
 
+  it('Antigravity CLI is relayed with third-party pools and strips cause on expired', async () => {
+    const AGY: HarnessUsage = {
+      harness: 'agy',
+      account: null,
+      status: 'ok',
+      readAt: '2026-11-05T14:00:00.000Z',
+      windows: [
+        { kind: 'five_hour', pct: 25, resetsAt: '2026-11-05T19:00:00.000Z' },
+        { kind: 'seven_day', pct: 10, resetsAt: '2026-11-12T17:12:22.000Z' },
+        { kind: 'pool', pool: 'third_party_5h', pct: 80, resetsAt: '2026-11-05T19:00:00.000Z' },
+        { kind: 'pool', pool: 'third_party_week', pct: 5, resetsAt: null }
+      ]
+    };
+    let current: HarnessUsage[] = [AGY];
+    const g = setup({ deps: { usage: () => ({ harnesses: current, prefs: { alert: 0.8 } }) } });
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const [first] = usages(g, 'dev1');
+    expect(PhoneServerMessageSchema.parse(first)).toEqual({
+      type: 'usage.state',
+      harnesses: [{ harness: 'agy', status: 'ok', readAt: AGY.readAt, windows: AGY.windows }],
+      prefs: { alert: 0.8 }
+    });
+    current = [{ ...AGY, status: 'expired', windows: [], cause: 'refused' }];
+    g.gw.forward({ type: 'usage.state', harnesses: current, alerts: [], prefs: { alert: 0.8 } });
+    await flush();
+    const last = usages(g, 'dev1').at(-1);
+    expect(PhoneServerMessageSchema.parse(last)).toEqual({
+      type: 'usage.state',
+      harnesses: [{ harness: 'agy', status: 'expired', readAt: AGY.readAt, windows: [] }],
+      prefs: { alert: 0.8 }
+    });
+    expect(last).not.toHaveProperty('harnesses.0.cause');
+  });
+
   it('a PC without usage says nothing and sends nothing', async () => {
     const g = setup();
     g.send('dev1', { type: 'snapshot.request' });

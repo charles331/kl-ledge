@@ -305,16 +305,27 @@ describe('LaunchModal', () => {
   });
 });
 
-it('offers Antigravity after Cursor with its Google identity, and says it starts in agy\'s own mode (Auto)', async () => {
+it('offers Antigravity after Cursor with its Google identity, shows its limit, and says it starts in agy\'s own mode (Auto)', async () => {
   const user = userEvent.setup();
   render(ui(props()));
   const buttons = within(screen.getByRole('group', { name: 'Agent' })).getAllByRole('button');
   expect(buttons.map(b => b.querySelector('.an')?.textContent)).toEqual(['Claude Code', 'Codex', 'Cursor Agent', 'Antigravity CLI', 'OMP']);
   const agy = buttons[3]!;
   expect(agy).toHaveTextContent('Google');
-  expect(agy).toHaveTextContent('Pas de limite lue');
+  expect(agy).toHaveTextContent('Limite non lue');
   await user.click(agy);
   expect(screen.getByText('Démarre dans le mode d’agy (Auto) ; ledge agy --mode plan pour un autre.')).toBeVisible();
+});
+
+it('shows Antigravity CLI\'s 5 h or weekly limit on its tile', () => {
+  const now = Date.now();
+  const agyGroup: UsageGroup = {
+    key: 'agy|@local', harness: 'agy', machines: ['local'], status: 'ok', readAt: new Date(now - 60_000).toISOString(),
+    windows: [{ kind: 'five_hour', pct: 86, resetsAt: soon }, { kind: 'seven_day', pct: 44, resetsAt: null }]
+  };
+  render(ui(props({ usage: { groups: [agyGroup], threshold: 0.8, now } })));
+  const agy = within(screen.getByRole('group', { name: 'Agent' })).getAllByRole('button')[3]!;
+  expect(agy).toHaveTextContent('Limite 5 h 86 %');
 });
 
 describe('local dictation in the first message (docs/mockups/voice-dictation, board 5b)', () => {

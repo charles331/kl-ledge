@@ -129,12 +129,16 @@ export const fr = {
     five: '5 h', week: 'Semaine', weekShort: 'sem', reading: 'lecture…', expired: (h: string) => `session expirée : reconnectez-vous dans ${h}`, expiredShort: 'reconnectez-vous',
     ago: (a: string) => `il y a ${a}`, unreachable: 'injoignable', read: (a: string) => `lu il y a ${a}`, never: 'pas encore lu',
     resumes: (at: string) => `reprend ${at}`,
-    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent' } as Record<string, string>,
-    month: 'Mois', monthShort: 'mois', unread: 'limite non lue',
+    harness: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI' } as Record<string, string>,
+    month: 'Mois', monthShort: 'mois', unread: 'limite non lue', noQuota: 'sans quota fixe',
     /** Cursor's windows: in an alert, in the detail, on the foot line (a pool has no model). */
     cursorAlert: { month: 'total du mois', week: 'total de la semaine', cursor: 'Modèles Cursor', other: 'Autres modèles' } as Record<string, string>,
     cursorDetail: { month: 'Total · mois', week: 'Total · semaine', cursor: 'Cursor', other: 'Autres' } as Record<string, string>,
     cursorPool: { cursor: 'Cursor', other: 'Autres' } as Record<string, string>,
+    /** Antigravity CLI's windows: Gemini (5 h / semaine) and third-party pools (Claude/GPT). */
+    agyAlert: { third_party_5h: 'Claude/GPT 5 h', third_party_week: 'Claude/GPT semaine' } as Record<string, string>,
+    agyDetail: { five_hour: 'Gemini 5 h', seven_day: 'Gemini sem.', third_party_5h: 'Tiers 5 h', third_party_week: 'Tiers sem.' } as Record<string, string>,
+    agyPool: { third_party_5h: 'Tiers 5 h', third_party_week: 'Tiers sem.' } as Record<string, string>,
     alertThreshold: (h: string, w: string, p: number, at: string | null, _date = false) => `${h} · ${w} à ${p} %${at ? ` · remise ${at}` : ''}`,
     alertFull: (h: string, w: string, at: string | null, date = false) => `${h} · ${w} atteinte${at ? ` · reprend ${date ? 'le ' : ''}${at}` : ''}`,
     /** The other alerts after the worst one, in the footer usage line (#40, D9). */

@@ -206,4 +206,169 @@ describe('ledge tui: usage limits', () => {
       } finally { await tui.cleanup(); }
     });
   });
+
+  describe('Antigravity CLI', () => {
+    const agy = (o: Partial<HarnessUsage> = {}): HarnessUsage => ({
+      harness: 'agy', account: null, status: 'ok', readAt: at(-2),
+      windows: [
+        { kind: 'five_hour', pct: 7, resetsAt: at(120) },
+        { kind: 'seven_day', pct: 2, resetsAt: monday() },
+        { kind: 'pool', pool: 'third_party_5h', pct: 0, resetsAt: null },
+        { kind: 'pool', pool: 'third_party_week', pct: 0, resetsAt: null }
+      ],
+      ...o
+    });
+    const renderSegs = async (cols: number, map: ReadonlyMap<string, UsageStateMessage>, opts: { ascii?: boolean; lang?: 'fr' | 'en'; alerts?: UsageStateMessage['alerts'] } = {}) => {
+      const { usageSegments } = await import('../src/tui/ui/UsageLine.js');
+      const { glyphsFor } = await import('../src/tui/glyphs.js');
+      const { fr } = await import('../src/tui/i18n/fr.js');
+      const { en } = await import('../src/tui/i18n/en.js');
+      const { usageGroups } = await import('@ledge/fleet');
+      const lang = opts.lang ?? 'fr';
+      const groups = usageGroups(map, () => true, Date.now());
+      return usageSegments(groups, {
+        wide: cols >= 120, threshold: 0.8, now: Date.now(), lang,
+        label: id => (id === 'vm' ? 'VM' : 'Local'),
+        t: (lang === 'en' ? en : fr) as never,
+        g: glyphsFor(opts.ascii ? { LEDGE_TUI_ASCII: '1' } : {}),
+        alerts: opts.alerts
+      });
+    };
+    const lineOf = (segs: readonly (readonly [string, string, boolean?])[]) => segs.map(x => x[0]).join('');
+
+    it('foot line: ✦ in blue at 120 and 80 cols, ASCII +, hot 3P pool in FR and EN, and PAYG', async () => {
+      const { C } = await import('../src/tui/theme.js');
+      const wideSegs = await renderSegs(120, new Map([['local', state([agy()])]]));
+      expect(wideSegs[0]).toEqual(['✦ ', C.blue, false]);
+      const wide = lineOf(wideSegs);
+      expect(wide).toMatch(/✦ 5 h ░+ 7% ↺\d\d:\d\d +Semaine ░+ 2% ↺\S+/);
+      expect(wide).not.toContain('Local');
+      expect(wide).not.toContain('Tiers');
+
+      const narrow = lineOf(await renderSegs(80, new Map([['local', state([agy()])]])));
+      expect(narrow).toMatch(/✦ 5 h 7% ↺\d\d:\d\d +sem 2%/);
+      expect(narrow).not.toContain('░');
+
+      // ASCII fallback uses '+'.
+      const ascii = lineOf(await renderSegs(120, new Map([['local', state([agy()])]]), { ascii: true }));
+      expect(ascii).toMatch(/^\+ 5 h \.+ 7% @\d\d:\d\d +Semaine \.+ 2% @\S+/);
+
+      // Hot third-party pools surface in the foot line (FR & EN).
+      const hotAgy = agy({
+        windows: [
+          { kind: 'five_hour', pct: 12, resetsAt: at(120) },
+          { kind: 'seven_day', pct: 19, resetsAt: monday() },
+          { kind: 'pool', pool: 'third_party_5h', pct: 84, resetsAt: at(90) },
+          { kind: 'pool', pool: 'third_party_week', pct: 95, resetsAt: monday() }
+        ]
+      });
+      const hotFr = lineOf(await renderSegs(120, new Map([['local', state([hotAgy])]])));
+      expect(hotFr).toMatch(/Tiers 5 h █+░* 84% +Tiers sem\. █+░* 95%/);
+      const hotEn = lineOf(await renderSegs(120, new Map([['local', state([hotAgy])]]), { lang: 'en' }));
+      expect(hotEn).toMatch(/3P 5 h █+░* 84% +3P wk █+░* 95%/);
+
+      // PAYG account (ok + windows: []): « sans quota fixe » / « no fixed quota ».
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ windows: [] })])]])))).toBe('✦ sans quota fixe');
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ windows: [] })])]]), { lang: 'en' }))).toBe('✦ no fixed quota');
+    });
+
+    it('multi-machine naming: 1 machine unnamed, 2 machines named, and per-machine alert replacement', async () => {
+      const reset = at(95);
+      const single = lineOf(await renderSegs(120, new Map([['local', state([agy()])]])));
+      expect(single).not.toContain('Local');
+
+      const twoMap = new Map([
+        ['local', state([agy({ windows: [{ kind: 'five_hour', pct: 14, resetsAt: at(120) }, { kind: 'seven_day', pct: 8, resetsAt: monday() }] })])],
+        ['vm', state([agy({ windows: [{ kind: 'five_hour', pct: 100, resetsAt: reset }, { kind: 'seven_day', pct: 40, resetsAt: monday() }] })])]
+      ]);
+      const both = lineOf(await renderSegs(120, twoMap));
+      expect(both).toMatch(/✦ Local 5 h \S+ 14%/);
+      expect(both).toMatch(/✦ VM 5 h \S+ 100%/);
+
+      const vmAlert = { id: 'agy5', harness: 'agy' as const, account: null, window: { kind: 'five_hour' as const, pct: 100, resetsAt: reset }, level: 'full' as const, at: at(0) };
+      const withAlert = lineOf(await renderSegs(120, twoMap, { alerts: [vmAlert] }));
+      expect(withAlert).toMatch(/✦ Local 5 h \S+ 14%/);
+      expect(withAlert).toContain('Antigravity CLI · 5 h atteinte');
+      expect(withAlert).not.toContain('✦ VM');
+    });
+
+    it('loading, stale, unreachable, expired and Gemini/3P alerts in FR and EN', async () => {
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ status: 'loading', readAt: null, windows: [] })])]])))).toBe('✦ lecture…');
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ status: 'stale', readAt: at(-18) })])]])))).toMatch(/✦ 5 h .* il y a 18 min/);
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ status: 'unreachable', readAt: at(-12) })])]])))).toMatch(/✦ 5 h .* injoignable/);
+      expect(lineOf(await renderSegs(120, new Map([['local', state([agy({ status: 'expired', windows: [] })])]])))).toContain('session expirée : reconnectez-vous dans Antigravity CLI');
+      expect(lineOf(await renderSegs(80, new Map([['local', state([agy({ status: 'expired', windows: [] })])]])))).toContain('reconnectez-vous');
+
+      const { alertText } = await import('../src/tui/ui/UsageLine.js');
+      const { fr } = await import('../src/tui/i18n/fr.js');
+      const { en } = await import('../src/tui/i18n/en.js');
+      const now = Date.now();
+      const gemAlert = { id: 'ag5', harness: 'agy' as const, account: null, window: { kind: 'five_hour' as const, pct: 86, resetsAt: at(65) }, level: 'threshold' as const, at: at(0) };
+      const p5Alert = { id: 'a3p5', harness: 'agy' as const, account: null, window: { kind: 'pool' as const, pool: 'third_party_5h' as const, pct: 100, resetsAt: at(65) }, level: 'full' as const, at: at(-5) };
+      const pwAlert = { id: 'a3pw', harness: 'agy' as const, account: null, window: { kind: 'pool' as const, pool: 'third_party_week' as const, pct: 88, resetsAt: monday() }, level: 'threshold' as const, at: at(-10) };
+
+      expect(alertText(gemAlert, fr as never, 'fr', now)).toMatch(/^Antigravity CLI · 5 h à 86 % · remise \d\d:\d\d$/);
+      expect(alertText(p5Alert, fr as never, 'fr', now)).toMatch(/^Antigravity CLI · Claude\/GPT 5 h atteinte · reprend \d\d:\d\d$/);
+      expect(alertText(pwAlert, fr as never, 'fr', now)).toMatch(/^Antigravity CLI · Claude\/GPT semaine à 88 % · remise /);
+      expect(alertText(p5Alert, en as never, 'en', now)).toMatch(/^Antigravity CLI · Claude\/GPT 5 h reached · resumes \d\d:\d\d$/);
+      expect(alertText(pwAlert, en as never, 'en', now)).toMatch(/^Antigravity CLI · Claude\/GPT week at 88 % · resets /);
+    });
+
+    it('screens: worst alert on foot line and Settings detail (with pools, Gemini-only, PAYG, FR & EN)', async () => {
+      const tui = await startTui({ sessions: sessions() });
+      try {
+        await tui.resize(160, 34);
+        const hot = agy({
+          windows: [
+            { kind: 'five_hour', pct: 86, resetsAt: at(65) },
+            { kind: 'seven_day', pct: 22, resetsAt: monday() },
+            { kind: 'pool', pool: 'third_party_5h', pct: 100, resetsAt: at(65) },
+            { kind: 'pool', pool: 'third_party_week', pct: 45, resetsAt: monday() }
+          ]
+        });
+        tui.daemon.push(state([hot], [
+          { id: 'ag5', harness: 'agy', account: null, window: { kind: 'five_hour', pct: 86, resetsAt: at(65) }, level: 'threshold', at: at(0) },
+          { id: 'a3p5', harness: 'agy', account: null, window: { kind: 'pool', pool: 'third_party_5h', pct: 100, resetsAt: at(65) }, level: 'full', at: at(-5) }
+        ]));
+        await until(() => tui.frame().includes('Claude/GPT 5 h atteinte'));
+        expect(tui.frame()).toMatch(/Antigravity CLI · Claude\/GPT 5 h atteinte · reprend \d\d:\d\d \+1/);
+
+        // Open Settings: full detail with Gemini & Tiers labels.
+        await tui.press('4');
+        await until(() => tui.frame().includes('Gemini 5 h'));
+        const s = tui.frame();
+        expect(s).toMatch(/Antigravity CLI · Local +lu il y a \d+ (s|min)/);
+        expect(s).toMatch(/Gemini 5 h +█+░* +86 %/);
+        expect(s).toMatch(/Gemini sem\. +█+░* +22 %/);
+        expect(s).toMatch(/Tiers 5 h +█+ +100 %/);
+        expect(s).toMatch(/Tiers sem\. +█+░* +45 %/);
+
+        // Gemini-only (no pools): uses standard « Semaine » label.
+        tui.daemon.push(state([agy({ windows: [{ kind: 'seven_day', pct: 34, resetsAt: monday() }] })]));
+        await until(() => /Semaine +█+░* +34 %/.test(tui.frame()));
+        expect(tui.frame()).not.toContain('Gemini sem.');
+
+        // PAYG: shows « sans quota fixe ».
+        tui.daemon.push(state([agy({ windows: [] })]));
+        await until(() => tui.frame().includes('sans quota fixe'));
+      } finally { await tui.cleanup(); }
+
+      // English Settings detail.
+      const tuiEn = await startTui({ sessions: sessions(), lang: 'en' });
+      try {
+        await tuiEn.resize(160, 34);
+        await tuiEn.press('4');
+        tuiEn.daemon.push(state([agy()]));
+        await until(() => tuiEn.frame().includes('Gemini 5 h'));
+        const s = tuiEn.frame();
+        expect(s).toMatch(/Gemini 5 h +[█░]+ +7 %/);
+        expect(s).toMatch(/Gemini wk +[█░]+ +2 %/);
+        expect(s).toMatch(/3P 5 h +░+ +0 %/);
+        expect(s).toMatch(/3P wk +░+ +0 %/);
+
+        tuiEn.daemon.push(state([agy({ windows: [] })]));
+        await until(() => tuiEn.frame().includes('no fixed quota'));
+      } finally { await tuiEn.cleanup(); }
+    });
+  });
 });

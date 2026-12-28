@@ -2,8 +2,9 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { PhoneHarnessUsage, PhoneServerMessage } from '@ledge/protocol';
 import { copy } from '../../src/copy';
-import { indicators, modelName, overWindows, resetLabel, span, usageTone } from '../../src/model/usage';
+import { footLimit, indicators, modelName, overWindows, resetLabel, span, usageTone } from '../../src/model/usage';
 import { Usage } from '../../src/screens/Usage';
+import { HarnessLogo, windowLabel } from '../../src/ui/Limits';
 import { session } from '../model/fixtures';
 import { snapshot } from '../state/helpers';
 import { setup } from './setup';
@@ -130,5 +131,115 @@ describe('Cursor Agent in Réglages › Usage', () => {
 
   it('expired says Cursor Agent', () => {
     expect(within(point([cursor({ status: 'expired', windows: [] })])).getByText('Lecture impossible : reconnecte Cursor Agent sur le PC.')).toBeTruthy();
+  });
+});
+
+describe('Antigravity CLI in Réglages › Usage', () => {
+  const weekReset = new Date(NOW + 8 * 86_400_000).toISOString();
+  const agy = (o: Partial<PhoneHarnessUsage> = {}): PhoneHarnessUsage => ({
+    harness: 'agy', status: 'ok', readAt: at(-2),
+    windows: [
+      { kind: 'five_hour', pct: 7, resetsAt: at(60) },
+      { kind: 'seven_day', pct: 2, resetsAt: weekReset },
+      { kind: 'pool', pool: 'third_party_5h', pct: 0, resetsAt: null },
+      { kind: 'pool', pool: 'third_party_week', pct: 0, resetsAt: null }
+    ],
+    ...o
+  });
+
+  it('normal 2 groups: Gemini spark gradients, both group sub-headers, and 5 h / Semaine rows inside each group', () => {
+    const region = point([agy()]);
+    const limits = within(region).getByRole('group', { name: copy.limits.limitsLabel });
+    const a = limits.querySelector('[data-harness="agy"]')!;
+    expect(a.textContent).toContain('Antigravity CLI');
+    const svg = a.querySelector('svg.harness-agy')!;
+    expect(svg).not.toBeNull();
+    const grads = [...svg.querySelectorAll('linearGradient')];
+    expect(grads).toHaveLength(3);
+    expect(svg.querySelectorAll('path')).toHaveLength(4);
+    for (const g of grads) expect(svg.querySelector(`path[fill="url(#${g.id})"]`)).not.toBeNull();
+    expect(a.textContent).toContain(copy.limits.grpGemini);
+    expect(a.textContent).toContain(copy.limits.grpThird);
+    expect(a.textContent).not.toContain(copy.limits.poolThird5);
+    expect(a.textContent).not.toContain(copy.limits.poolThirdWeek);
+    expect(within(a as HTMLElement).getAllByText(copy.limits.five)).toHaveLength(2);
+    expect(within(a as HTMLElement).getAllByText(copy.limits.week)).toHaveLength(2);
+    expect(within(region).queryByRole('status')).toBeNull();
+  });
+
+  it('multiple agy logos get distinct SVG gradient ids', () => {
+    const { container } = render(<><HarnessLogo harness="agy" /><HarnessLogo harness="agy" /></>);
+    const ids = [...container.querySelectorAll('linearGradient')].map(g => g.id);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
+  });
+
+  it('windowLabel names third-party pools for alerts and foot', () => {
+    expect(windowLabel({ kind: 'pool', pool: 'third_party_5h', pct: 0, resetsAt: null })).toBe(copy.limits.poolThird5);
+    expect(windowLabel({ kind: 'pool', pool: 'third_party_week', pct: 0, resetsAt: null })).toBe(copy.limits.poolThirdWeek);
+  });
+
+  it('Gemini-only (Free / Team): renders rows directly without group sub-headers', () => {
+    const region = point([agy({ windows: [{ kind: 'seven_day', pct: 34, resetsAt: weekReset }] })]);
+    const a = within(region).getByRole('group', { name: copy.limits.limitsLabel }).querySelector('[data-harness="agy"]')!;
+    expect(a.textContent).toContain('Semaine');
+    expect(a.textContent).toContain('34 %');
+    expect(a.textContent).not.toContain(copy.limits.grpGemini);
+    expect(a.textContent).not.toContain(copy.limits.grpThird);
+  });
+
+  it('PAYG (ok with no windows): shows the PAYG note and not Cursor\'s unread message', () => {
+    const region = point([agy({ windows: [] })]);
+    expect(within(region).getByText(copy.limits.agyNoQuota)).toBeTruthy();
+    expect(within(region).queryByText(copy.limits.unread)).toBeNull();
+  });
+
+  it('over threshold on Gemini: amber gauge and alert banner', () => {
+    const region = point([agy({
+      windows: [
+        { kind: 'five_hour', pct: 86, resetsAt: at(60) },
+        { kind: 'seven_day', pct: 44, resetsAt: weekReset },
+        { kind: 'pool', pool: 'third_party_5h', pct: 24, resetsAt: at(90) },
+        { kind: 'pool', pool: 'third_party_week', pct: 11, resetsAt: weekReset }
+      ]
+    })]);
+    expect(within(region).getByRole('status')).toHaveTextContent(/^Antigravity CLI · 5 h à 86 %/);
+    const a = within(region).getByRole('group', { name: copy.limits.limitsLabel }).querySelector('[data-harness="agy"]')!;
+    expect([...a.querySelectorAll('b')].find(b => b.textContent === '86 %')?.className).toContain('text-attention');
+  });
+
+  it('over threshold / reached on Claude & GPT pools: alert banner names Claude/GPT and prioritizes reached', () => {
+    const reached3p = point([agy({
+      windows: [
+        { kind: 'five_hour', pct: 12, resetsAt: at(60) },
+        { kind: 'seven_day', pct: 19, resetsAt: weekReset },
+        { kind: 'pool', pool: 'third_party_5h', pct: 100, resetsAt: at(90) },
+        { kind: 'pool', pool: 'third_party_week', pct: 85, resetsAt: weekReset }
+      ]
+    })]);
+    expect(within(reached3p).getByRole('status')).toHaveTextContent(/^Antigravity CLI · Claude\/GPT 5 h atteinte/);
+    const a = within(reached3p).getByRole('group', { name: copy.limits.limitsLabel }).querySelector('[data-harness="agy"]')!;
+    expect([...a.querySelectorAll('b')].find(b => b.textContent === '100 %')?.className).toContain('text-approval');
+    expect([...a.querySelectorAll('b')].find(b => b.textContent === '85 %')?.className).toContain('text-attention');
+  });
+
+  it('over threshold on third_party_week alone: alert banner names Claude/GPT sem.', () => {
+    const region = point([agy({
+      windows: [
+        { kind: 'five_hour', pct: 10, resetsAt: at(60) },
+        { kind: 'pool', pool: 'third_party_week', pct: 85, resetsAt: weekReset }
+      ]
+    })]);
+    expect(within(region).getByRole('status')).toHaveTextContent(/^Antigravity CLI · Claude\/GPT sem\. à 85 %/);
+  });
+
+  it('expired says Antigravity CLI', () => {
+    expect(within(point([agy({ status: 'expired', windows: [] })])).getByText('Lecture impossible : reconnecte Antigravity CLI sur le PC.')).toBeTruthy();
+  });
+
+  it('footLimit picks the first Gemini window for agy and null for PAYG', () => {
+    const list = [agy()];
+    expect(footLimit('agy', list, 0.8, NOW, true)).toMatchObject({ harness: 'agy', window: { kind: 'five_hour', pct: 7 }, tone: '' });
+    expect(footLimit('agy', [agy({ windows: [] })], 0.8, NOW, true)).toBeNull();
   });
 });

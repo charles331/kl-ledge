@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { USAGE_ALERT, UsagePrefsSchema, usageAlertId, type HarnessUsage, type UsageAlert, type UsagePrefs, type UsageStateMessage, type UsageWindow } from '@ledge/protocol';
 import { log } from '../../log.js';
+import { AGY_TIMEOUT_MS, parseAgyUsage, runAgyUsage, type AgyUsageRunner } from './agy.js';
 import { USAGE_URL, claudeVersion, parseClaudeUsage, readClaudeAccount, readClaudeToken } from './claude.js';
 import { CURSOR_USAGE_URL, parseCursorUsage, readCursorToken } from './cursor.js';
 import { httpsGet, httpsPost, type HttpsGet, type HttpsPost } from './net.js';
@@ -14,6 +15,11 @@ export const READ_EVERY_MS = 2 * 60_000;
 export const CURSOR_READ_EVERY_MS = 5 * 60_000;
 /** Cursor's values are `stale` past this without a read that succeeded. */
 export const CURSOR_STALE_MS = 15 * 60_000;
+/** Antigravity CLI (`agy usage --json`) is read at most this often. */
+export const AGY_READ_EVERY_MS = 5 * 60_000;
+/** Antigravity CLI's values are `stale` past this without a read that succeeded. */
+export const AGY_STALE_MS = 15 * 60_000;
+export { AGY_TIMEOUT_MS };
 /** After a 429, the wait doubles up to this. */
 export const BACKOFF_MAX_MS = 15 * 60_000;
 /** The longest Retry-After waited: a longer one is waited this long, then the read is tried again. Kept on purpose (decided
@@ -53,6 +59,7 @@ export interface UsageDeps {
   post?: HttpsPost;
   read?: (p: string) => Promise<string>;
   version?: (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
+  agyUsage?: AgyUsageRunner;
 }
 
 /** The threshold, the alerts put away, and when each open alert was first seen. */
@@ -81,6 +88,7 @@ export function createUsage(deps: UsageDeps): UsageService {
   const get = deps.get ?? httpsGet;
   const post = deps.post ?? httpsPost;
   const version = deps.version ?? claudeVersion;
+  const agyUsage = deps.agyUsage ?? runAgyUsage;
   const listeners = new Set<(s: UsageState) => void>();
   const kept = readKept(deps.file);
 
@@ -99,6 +107,9 @@ export function createUsage(deps: UsageDeps): UsageService {
   // Cursor Agent: the same shape, its own state. Its token is read, never refreshed.
   const cur = { listed: false, failed: false, attempted: false, readAt: null as number | null, windows: [] as UsageWindow[], nextAt: 0, backoff: 0,
     refused: false, localExpired: false, account: null as string | null, identity: null as string | null };
+  // Antigravity CLI: read via `agy usage --json`, no account id.
+  const agy = { listed: false, failed: false, attempted: false, readAt: null as number | null, windows: [] as UsageWindow[], nextAt: 0, backoff: 0,
+    refused: false, localExpired: false };
   // Codex.
   let codex: { windows: UsageWindow[]; at: number } | null = null;
   let last = '';
@@ -130,7 +141,7 @@ export function createUsage(deps: UsageDeps): UsageService {
 
   /** A signed-in harness as sent: refused, no window; its local token expired, its last values while under an hour old, else not
    *  listed at all (null); otherwise as read. */
-  const entry = (harness: 'claude' | 'cursor', acct: string | null, s: { localExpired: boolean; refused: boolean; attempted: boolean; failed: boolean; readAt: number | null }, w: UsageWindow[], staleMs: number): HarnessUsage | null => {
+  const entry = (harness: 'claude' | 'cursor' | 'agy', acct: string | null, s: { localExpired: boolean; refused: boolean; attempted: boolean; failed: boolean; readAt: number | null }, w: UsageWindow[], staleMs: number): HarnessUsage | null => {
     const status = statusOf(s, staleMs);
     const at = s.readAt === null ? null : new Date(s.readAt).toISOString();
     if (s.refused) return { harness, account: acct, status, readAt: at, windows: [], cause: 'refused' };
@@ -153,6 +164,10 @@ export function createUsage(deps: UsageDeps): UsageService {
     }
     if (cur.listed) {
       const e = entry('cursor', cur.account, cur, cur.windows, CURSOR_STALE_MS);
+      if (e) out.push(e);
+    }
+    if (agy.listed) {
+      const e = entry('agy', null, agy, agy.windows, AGY_STALE_MS);
       if (e) out.push(e);
     }
     return out;
@@ -301,12 +316,57 @@ export function createUsage(deps: UsageDeps): UsageService {
     log(`usage: Cursor not read (${r.status ? `HTTP ${r.status}` : r.error ?? 'no answer'})`);
   }
 
+  async function readAgy(): Promise<void> {
+    if (now() < agy.nextAt) return;
+    const env = await envOf();
+    let r: Awaited<ReturnType<AgyUsageRunner>>;
+    try {
+      r = await agyUsage(env, AGY_TIMEOUT_MS);
+    } catch (e) {
+      agy.listed = true; agy.attempted = true; agy.failed = true; agy.backoff++;
+      agy.nextAt = now() + Math.min(BACKOFF_MAX_MS, AGY_READ_EVERY_MS * 2 ** agy.backoff);
+      log(`usage: Antigravity CLI read failed: ${(e as Error).message}`);
+      return;
+    }
+    if (r.kind === 'missing') {
+      agy.listed = false; agy.refused = false; agy.failed = false; agy.backoff = 0; agy.windows = []; agy.readAt = null;
+      agy.nextAt = now() + REREAD_MS;
+      return;
+    }
+    agy.listed = true;
+    agy.attempted = true;
+    if (r.kind === 'ok') {
+      const w = parseAgyUsage(r.body);
+      if (w !== null) {
+        agy.windows = w; agy.readAt = now(); agy.failed = false; agy.refused = false; agy.backoff = 0;
+        agy.nextAt = now() + AGY_READ_EVERY_MS;
+        return;
+      }
+      agy.failed = true; agy.backoff++;
+      const wait = Math.min(BACKOFF_MAX_MS, AGY_READ_EVERY_MS * 2 ** agy.backoff);
+      agy.nextAt = now() + wait;
+      log('usage: Antigravity CLI not read (unreadable answer)');
+      return;
+    }
+    if (r.kind === 'auth') {
+      agy.refused = true; agy.failed = false; agy.backoff = 0;
+      agy.nextAt = now() + AGY_READ_EVERY_MS;
+      log('usage: Antigravity CLI session expired');
+      return;
+    }
+    agy.failed = true; agy.backoff++;
+    const wait = Math.min(BACKOFF_MAX_MS, AGY_READ_EVERY_MS * 2 ** agy.backoff);
+    agy.nextAt = now() + wait;
+    log(`usage: Antigravity CLI not read (${r.reason})`);
+  }
+
   async function tick(): Promise<void> {
-    // Each source is read on its own: one throwing never stops the other.
-    if (!reading) reading = (async () => {
-      await readClaude().catch(e => { failed = true; log(`usage: read failed: ${(e as Error).message}`); });
-      await readCursor().catch(e => { cur.failed = true; log(`usage: Cursor read failed: ${(e as Error).message}`); });
-    })().finally(() => { reading = null; });
+    // Each source is read on its own in parallel: one throwing or running slow never stops the others.
+    if (!reading) reading = Promise.all([
+      readClaude().catch(e => { failed = true; log(`usage: read failed: ${(e as Error).message}`); }),
+      readCursor().catch(e => { cur.failed = true; log(`usage: Cursor read failed: ${(e as Error).message}`); }),
+      readAgy().catch(e => { if (agy.listed) agy.failed = true; log(`usage: Antigravity CLI read failed: ${(e as Error).message}`); })
+    ]).then(() => undefined).finally(() => { reading = null; });
     await reading;
     // Acks of windows that started again are no longer needed.
     const before = kept.acks.length;

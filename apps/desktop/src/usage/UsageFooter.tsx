@@ -1,14 +1,31 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { UsageHarness, UsageWindow } from '@ledge/protocol';
-import { HARNESS_PROVIDER, PROVIDER_MARKS } from '@ledge/ui/logos/providers';
+import { GEMINI_WASHES, HARNESS_PROVIDER, PROVIDER_MARKS } from '@ledge/ui/logos/providers';
 import { openUrl } from '../tauri/bridge';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { isUnread, resetIsDate, resetLong, resetShort, shownWindows, span, usageTone, type UsageGroup } from './model';
 
-/** A harness's logo: its provider's own mark (Claude's spark in its orange, OpenAI's, Cursor's cube in the text colour). */
+/** A harness's logo: its provider's own mark (Claude's spark in its orange, Gemini's in its colours, OpenAI's and Cursor's in the text colour). */
 export function HarnessLogo({ harness, size = 15 }: { harness: UsageHarness; size?: number }): JSX.Element {
-  const mark = PROVIDER_MARKS[HARNESS_PROVIDER[harness]];
+  const grad = `agy-g-${useId().replace(/:/g, '')}`;
+  const provider = HARNESS_PROVIDER[harness];
+  const mark = PROVIDER_MARKS[provider];
+  if (provider === 'google') {
+    return (
+      <svg className="harness-logo" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <defs>
+          {GEMINI_WASHES.map((w, i) => (
+            <linearGradient key={i} id={`${grad}-${i}`} gradientUnits="userSpaceOnUse" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2}>
+              <stop stopColor={w.color} /><stop offset={w.end} stopColor={w.color} stopOpacity="0" />
+            </linearGradient>
+          ))}
+        </defs>
+        <path fill={mark.fill} d={mark.d} />
+        {GEMINI_WASHES.map((_, i) => <path key={i} fill={`url(#${grad}-${i})`} d={mark.d} />)}
+      </svg>
+    );
+  }
   return (
     <svg className="harness-logo" width={size} height={size} viewBox="0 0 24 24" fill={mark.fill} fillRule={mark.rule} aria-hidden="true">
       <path d={mark.d} fill={mark.fill} />
@@ -95,7 +112,7 @@ export function UsageFooter(p: UsageFooterProps): JSX.Element | null {
         </span>
       );
     }
-    const s = shownWindows(g, p.threshold);
+    const s = shownWindows(g, Math.min(1, p.threshold));
     const total = s.month ?? (g.harness === 'cursor' ? s.week : undefined);
     const dim = g.status === 'stale' || g.status === 'unreachable';
     const age = g.status === 'unreachable' ? u.unreachable : g.status === 'stale' && g.readAt ? u.ago(span(p.now - Date.parse(g.readAt), lang)) : null;
@@ -104,6 +121,7 @@ export function UsageFooter(p: UsageFooterProps): JSX.Element | null {
         aria-expanded={open === g.key} onClick={() => setOpen(o => (o === g.key ? null : g.key))}>
         {who}
         {g.harness === 'cursor' && isUnread(g, p.now) && <span className="unr">{u.unread}</span>}
+        {g.harness === 'agy' && isUnread(g, p.now) && <span className="unr">{u.agyNoQuota}</span>}
         {g.harness === 'cursor' && total && <Mini label={s.month ? u.month : u.week} w={total} threshold={p.threshold} reset={!two} now={p.now} />}
         {g.harness !== 'cursor' && s.five && <Mini label={u.five} w={s.five} threshold={p.threshold} reset={!(two && multi(g))} now={p.now} />}
         {g.harness !== 'cursor' && s.week && <Mini label={two ? u.weekShort : u.week} w={s.week} threshold={p.threshold} reset={!two} now={p.now} />}
@@ -133,7 +151,8 @@ function UsageDetail({ g, threshold, alertAt, where, now, onSettings }: { g: Usa
   const age = g.readAt ? span(now - Date.parse(g.readAt), lang) : null;
   // Never read: nothing about when (a first failed read says only that it is unreachable).
   const read = !age ? (g.status === 'unreachable' ? null : u.neverRead) : g.status === 'stale' ? u.lastRead(age) : u.read(age);
-  const sub = [u.signedIn(where), ...(g.status === 'unreachable' ? [HOSTS[g.harness] ? u.unreachHost(HOSTS[g.harness]!) : u.unreachable] : []), ...(read ? [read] : [])].join(' · ');
+  const unreach = g.harness === 'agy' ? u.unreachAgy : HOSTS[g.harness] ? u.unreachHost(HOSTS[g.harness]!) : u.unreachable;
+  const sub = [u.signedIn(where), ...(g.status === 'unreachable' ? [unreach] : []), ...(read ? [read] : [])].join(' · ');
   const when = (w: UsageWindow, withIn: boolean) => {
     if (!w.resetsAt) return null;
     const date = resetIsDate(w.resetsAt, now);
@@ -150,33 +169,53 @@ function UsageDetail({ g, threshold, alertAt, where, now, onSettings }: { g: Usa
     return [hint, w.pct >= 100 ? u.resumesOn(at, date) : u.resetAt(at, date)].filter(Boolean).join(' · ');
   };
   const cursor = g.harness === 'cursor';
-  const unread = cursor && isUnread(g, now);
-  const row = (label: string, small: string | null, w: UsageWindow) => {
+  const agy = g.harness === 'agy';
+  const unreadCursor = cursor && isUnread(g, now);
+  const agyPayg = agy && isUnread(g, now);
+  const unread = unreadCursor || agyPayg;
+  const row = (key: string, label: string, small: string | null, w: UsageWindow) => {
     const tone = usageTone(w.pct, threshold);
     return (
-      <div key={label} className={cls('urow', tone)}>
+      <div key={key} className={cls('urow', tone)}>
         <div className="url">{label}{small && <small>{small}</small>}</div>
         <Gauge pct={w.pct} tone={tone} />
         <div className="urp">{w.pct} %</div>
       </div>
     );
   };
+  const agyPoolLabel = (w: UsageWindow) => (w.pool === 'third_party_5h' ? u.session5 : w.pool === 'third_party_week' ? u.week : (w.pool && u.pool[w.pool]) || '');
+  const hasGemini = Boolean(s.five || s.week);
   return (
     <div className="usage-pop" role="dialog" aria-label={u.title(u.harness[g.harness] ?? g.harness)}>
       <h5>{u.title(u.harness[g.harness] ?? g.harness)}</h5>
       <div className="usub">{sub}</div>
-      {unread && <div className="umsg2">{u.unreadMsg}</div>}
-      {s.five && row(u.session5, when(s.five, true), s.five)}
-      {s.month && row(u.monthTotal, when(s.month, true), s.month)}
-      {s.week && (cursor ? row(u.weekCursor, when(s.week, true), s.week) : row(u.weekAll, when(s.week, false), s.week))}
-      {s.models.length > 0 && <div className="usep-row">{u.perModel}</div>}
-      {s.models.map(w => row(u.weekOf(w.model ?? ''), when(w, false), w))}
-      {s.pools.length > 0 && <div className="usep-row">{u.perPool}</div>}
-      {s.pools.map(w => row((w.pool && u.pool[w.pool]) || '', poolWhen(w), w))}
+      {unreadCursor && <div className="umsg2">{u.unreadMsg}</div>}
+      {agyPayg && <div className="umsg2">{u.agyNoQuotaMsg}</div>}
+      {agy ? (
+        !agyPayg && (
+          <>
+            {hasGemini && s.pools.length > 0 && <div className="usep-row first"><span className="ugr">{u.agyGeminiGroup}</span><span className="uhint">{u.agyGeminiHint}</span></div>}
+            {s.five && row('five', u.session5, when(s.five, true), s.five)}
+            {s.week && row('week', s.pools.length > 0 ? u.week : u.weekGemini, when(s.week, false), s.week)}
+            {s.pools.length > 0 && <div className={cls('usep-row', !hasGemini && 'first')}><span className="ugr">{u.agyThirdGroup}</span><span className="uhint">{u.agyThirdHint}</span></div>}
+            {s.pools.map(w => row(`pool:${w.pool}`, agyPoolLabel(w), when(w, w.pool === 'third_party_5h') ?? (w.pct === 0 ? u.untouched : null), w))}
+          </>
+        )
+      ) : (
+        <>
+          {s.five && row('five', u.session5, when(s.five, true), s.five)}
+          {s.month && row('month', u.monthTotal, when(s.month, true), s.month)}
+          {s.week && (cursor ? row('week', u.weekCursor, when(s.week, true), s.week) : row('week', u.weekAll, when(s.week, false), s.week))}
+          {s.models.length > 0 && <div className="usep-row">{u.perModel}</div>}
+          {s.models.map(w => row(`model:${w.model ?? ''}`, u.weekOf(w.model ?? ''), when(w, false), w))}
+          {s.pools.length > 0 && <div className="usep-row">{u.perPool}</div>}
+          {s.pools.map(w => row(`pool:${w.pool ?? ''}`, (w.pool && u.pool[w.pool]) || '', poolWhen(w), w))}
+        </>
+      )}
       <div className="ufoot">
         <span>{unread ? '' : u.alertAt(Math.round(alertAt * 100))}</span>
         <span className="ulinks">
-          {unread && <button type="button" className="ulink" onClick={() => openUrl('https://cursor.com/dashboard?tab=usage')}>{u.dashboard}</button>}
+          {unreadCursor && <button type="button" className="ulink" onClick={() => openUrl('https://cursor.com/dashboard?tab=usage')}>{u.dashboard}</button>}
           <button type="button" className="ulink" onClick={onSettings}>{u.settings}</button>
         </span>
       </div>

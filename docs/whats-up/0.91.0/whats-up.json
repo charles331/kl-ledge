@@ -11,6 +11,17 @@
         "title": "Several requests on one mission",
         "text": "A mission’s card says how many requests wait for you: answer them one after the other from its panel. A permission the agent wrote itself is settled there with its own answers."
       }
+    },
+    {
+      "id": "agy-usage",
+      "title": "Consommation Antigravity CLI",
+      "text": "Ledge suit les limites 5 h et semaine d’Antigravity CLI (modèles Gemini et Claude / GPT) dans la barre d’état, Nouvelle session, le TUI et sur téléphone.",
+      "video": "agy-usage.mp4",
+      "poster": "agy-usage-poster.png",
+      "en": {
+        "title": "Antigravity CLI usage limits",
+        "text": "Ledge tracks Antigravity CLI’s 5 h and weekly limits (Gemini and Claude / GPT models) in the status bar, New session, the TUI and on the phone."
+      }
     }
   ]
 }
