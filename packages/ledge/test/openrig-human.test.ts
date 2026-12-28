@@ -116,6 +116,34 @@ describe('« À toi » reading', () => {
     expect(g.partial).toBeUndefined();
   });
 
+  it('an ask kept from the last full read, not brought back since, says since when (« peut-être réglée »); a full read clears it', async () => {
+    const f = fake();
+    const without1 = { ...ATTENTION, items: ATTENTION.items.filter(i => i.id !== 'queue:qitem-1') };
+    let t = Date.parse('2026-12-28T07:12:00.000Z'), attention: unknown = ATTENTION, up = true;
+    const h = createHumanChannel({ state: async () => RUNNING, run: f.run, now: () => t, http: async (m, u, b) => {
+      if (!up) return { status: 0, json: undefined };
+      if (u.endsWith('/api/attention?view=default')) return { status: 200, json: attention };
+      return f.http(m, u, b);
+    } });
+    const first = await h.list();
+    expect(first.asks.find(a => a.id === 'qitem-1')?.keptSince).toBeUndefined();
+    // A partial read leaves qitem-1 out: kept, marked with the full read's time; the asks it listed are not marked.
+    t += 30 * 60_000; attention = { ...without1, sources: [{ source: 'queue', state: 'partial' }] };
+    const partial = await h.list();
+    expect(partial.asks.find(a => a.id === 'qitem-1')?.keptSince).toBe('2026-12-28T07:12:00.000Z');
+    expect(partial.asks.filter(a => a.id !== 'qitem-1').every(a => a.keptSince === undefined)).toBe(true);
+    // OpenRig not answering at all: every ask known is kept, each since that same full read.
+    up = false; t += 60_000;
+    const down = await h.list();
+    expect(down.asks.length).toBeGreaterThan(0);
+    expect(down.asks.every(a => a.keptSince === '2026-12-28T07:12:00.000Z')).toBe(true);
+    // Listed again by a full read: no mark.
+    up = true; attention = ATTENTION; t += 60_000;
+    const again = await h.list();
+    expect(again.partial).toBeUndefined();
+    expect(again.asks.every(a => a.keptSince === undefined)).toBe(true);
+  });
+
   it('OpenRig unreachable keeps the asks known, partial; stopped clears them', async () => {
     let up = true, running = true;
     const f = fake();

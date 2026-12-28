@@ -517,7 +517,10 @@ export const HumanAskSchema = z.object({
   evidenceRef: z.string().nullable(),
   questions: z.array(HumanQuestionSchema), createdAt: z.string(), updatedAt: z.string(),
   /** Max's proposal for this goal (the ask's `ledge-goal:<id>` tag), and the team it names when its block reads. */
-  goalId: z.string().optional(), team: TeamProposalSchema.optional()
+  goalId: z.string().optional(), team: TeamProposalSchema.optional(),
+  /** « Peut-être réglée » (docs/mockups/ledge-openrig-board-asks.md, 6): the ask is kept from the full read made at this time (ISO), and the
+   *  partial reads since did not bring it back, so it may have been settled meanwhile. Absent: seen by the last read, or an older daemon. */
+  keptSince: z.string().optional()
 });
 export type HumanAsk = z.infer<typeof HumanAskSchema>;
 
@@ -786,6 +789,11 @@ export const OpenRigBoardChangedSchema = z.object({
   /** Read with `parseBoardCards`, which drops a card this reader does not understand. */ cards: z.array(z.unknown()),
   /** How long a task stays in « Livré » after it ended, on this machine (`openrig.archiveAfter`). Absent: an older daemon, 24 h. */
   archiveAfterMs: z.number().int().positive().optional(),
+  /** When this board was read (ISO), absent when OpenRig could not be read (docs/mockups/ledge-openrig-board-asks.md, 5: « lu à 07:42:15 »). */
+  readAt: z.string().optional(),
+  /** When this machine last read the board in full (ISO): « dernière lecture complète à 07:12 » while reads are partial. Absent: none yet,
+   *  or an older daemon. */
+  fullReadAt: z.string().optional(),
   partial: z.boolean().optional(), error: z.string().optional()
 });
 
