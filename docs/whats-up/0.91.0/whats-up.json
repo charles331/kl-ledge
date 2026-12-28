@@ -22,17 +22,6 @@
         "title": "Antigravity CLI usage limits",
         "text": "Ledge tracks Antigravity CLI’s 5 h and weekly limits (Gemini and Claude / GPT models) in the status bar, New session, the TUI and on the phone."
       }
-    },
-    {
-      "id": "agy-waiting",
-      "title": "agy t’attend ? Ledge te le dit",
-      "text": "Même quand Ledge ne peut pas lire la demande, il te prévient et t’ouvre le terminal.",
-      "video": "agy-waiting.mp4",
-      "poster": "agy-waiting-poster.png",
-      "en": {
-        "title": "agy is waiting? Ledge tells you",
-        "text": "Even when Ledge cannot read the request, it tells you and opens the terminal."
-      }
     }
   ]
 }
