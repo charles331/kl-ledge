@@ -363,6 +363,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50),
     /** 3A: the delivered requests the island says once; absent from an older daemon. */ results: z.array(OperatorResultSchema).max(20).optional() }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
+    /** Le `requestId` du message refusé, quand il en portait un : le front qui l'attend sait que sa demande a échoué. */ requestId: z.string().optional(),
     /** Ce que le front doit reconnaître au-delà du texte (NOTE_NOT_TYPED) ; une chaîne libre, qu'un front plus ancien ignore. */ code: z.string().optional() })
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

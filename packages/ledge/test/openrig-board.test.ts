@@ -376,6 +376,24 @@ describe('#162 board: the cost of a read', () => {
 });
 
 describe('#162 board: a card\'s detail', () => {
+  it('a card\'s detail stops at its budget on a slow OpenRig and gives what it read, marked partial', async () => {
+    // A mission of hundreds of rows, each read taking its time: read one after another, the detail took minutes and the panel waited on.
+    const rows = Array.from({ length: 300 }, (_, i) => row(`m${i}`, LEAD, BACK, 'done', '10:00', { tags: ['mission:big'] }));
+    const f = fakeRig({ rows });
+    const slow: typeof f.http = async (m, url, body) => { await new Promise(r => setTimeout(r, 20)); return f.http(m, url, body); };
+    const board = createBoard({ state: async () => stateWith(), http: slow, now: () => NOW, asks: async () => [], journal: async () => [], seen: () => undefined, detailBudgetMs: 300 });
+    const started = Date.now();
+    const d = await board.detail('mission:big');
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(d.error).toBe('partial');
+    expect(d.history.length).toBeGreaterThan(0);
+  });
+
+  it('a card whose row OpenRig does not give back is unreachable, not « not found »', async () => {
+    const { board } = boardOf({ rows: [row('r1', LEAD, BACK, 'in-progress', '10:00')], fail: path => path.startsWith('/api/queue/r1') });
+    expect(await board.detail('r1')).toMatchObject({ id: 'r1', error: 'unreachable', history: [] });
+  });
+
   it('detail(id) returns thread (notes + asks + answers in time order), proofs, history (handoffs)', async () => {
     const r1 = row('r1', PERSON, COORD, 'handed-off', '17:00', { handedOffTo: LEAD, tsUpdated: t('17:05') });
     const r2 = row('r2', COORD, LEAD, 'blocked', '17:05', { handedOffFrom: 'r1', blockedOn: 'ask1', evidenceRef: 'https://ci.example/run/1', tags: ['pr:12', 'branch:fix/code-block', 'review:approved', 'mission:site-v2'], tsUpdated: t('17:40') });

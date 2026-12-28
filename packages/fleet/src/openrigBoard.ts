@@ -17,6 +17,8 @@ export interface OpenRigBoardState {
 }
 
 let next = 0;
+/** How long a card's detail is waited for: longer than the daemon's own budget for reading it from OpenRig. */
+export const CARD_DETAIL_MS = 30_000;
 
 /** The machine can answer: through a fleet, its own connection is ready; otherwise the client's is open. */
 function up(client: DaemonClient, machine: string): boolean {
@@ -81,28 +83,40 @@ export function useCardDetail(client: DaemonClient, machine: string, id: string 
   const key = id === null ? null : `${machine}\u0000${id}`;
   /** What was asked of the card shown, each with its place in the order asked. */
   const asked = useRef(new Map<string, number>());
+  /** The questions not answered yet, each with the timer that gives up on it. */
+  const waiting = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const take = useCallback((key: string, order: number, detail: CardDetail) => setGot(was => {
+    const had = was?.key === key ? was : null;
+    if (had && had.order > order) return had;
+    // `partial` comes with what could be read; any other error comes with nothing.
+    return { key, order, detail: had && detail.error && detail.error !== 'partial' ? { ...had.detail, error: detail.error } : detail };
+  }), []);
   useEffect(() => {
     if (key === null) return;
     asked.current = new Map();
-    return client.onMessage(m => {
+    const off = client.onMessage(m => {
       if (m.type !== 'openrig.cardDetail') return;
       const order = asked.current.get(m.requestId);
       if (order === undefined) return;
+      clearTimeout(waiting.current.get(m.requestId));
+      waiting.current.delete(m.requestId);
       const { type: _t, requestId: _r, machineId: _m, ...detail } = m;
-      setGot(was => {
-        const had = was?.key === key ? was : null;
-        if (had && had.order > order) return had;
-        // `partial` comes with what could be read; any other error comes with nothing.
-        return { key, order, detail: had && detail.error && detail.error !== 'partial' ? { ...had.detail, error: detail.error } : detail };
-      });
+      take(key, order, detail);
     });
-  }, [client, key]);
+    return () => { off(); waiting.current.forEach(clearTimeout); waiting.current.clear(); };
+  }, [client, key, take]);
   useEffect(() => {
-    if (id === null) return;
+    if (id === null || key === null) return;
     const order = ++next, requestId = `openrig-card-${order}`;
     asked.current.set(requestId, order);
+    // A daemon that never answers (a read of OpenRig that does not end, an error it cannot tie to this question) would leave the panel
+    // on « Chargement… »: past CARD_DETAIL_MS, OpenRig did not answer. An answer that comes later is still taken.
+    waiting.current.set(requestId, setTimeout(() => {
+      waiting.current.delete(requestId);
+      take(key, order, { id, thread: [], proofs: [], history: [], error: 'unreachable' });
+    }, CARD_DETAIL_MS));
     client.send({ type: 'openrig.card', requestId, machineId: machine, id });
-  }, [client, machine, id, rev]);
+  }, [client, machine, id, key, rev, take]);
   if (key === null) return { loading: false };
   return got?.key === key ? { loading: false, detail: got.detail } : { loading: true };
 }
