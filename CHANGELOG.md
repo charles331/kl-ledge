@@ -4,6 +4,14 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.92.0 - 2026-12-29
+
+### Nouveautés
+
+- **Prends la main dans le navigateur d'un agent.** Quand une page demande une connexion, « Prendre la main », dans l'onglet Navigateur de Ledge Desktop, te laisse cliquer, taper et coller dans la page de l'agent, sans ouvrir une autre fenêtre. « Rendre la main » (ou Maj Échap) lui rend la page et propose de le prévenir : il continue, connecté. Ce que tu tapes ne va ni dans le fil, ni dans un journal. Pour les agents de cette machine, quand le direct est actif.
+- **Claude sait qu'il peut te le demander.** Au début de sa session, Ledge lui dit qu'il peut laisser une page de connexion ouverte et te proposer de prendre la main.
+- **Les boîtes de dialogue de la page s'affichent dans Ledge** tant que tu as la main : tu y réponds directement.
+
 ## 0.91.0 - 2026-12-28
 
 ### Nouveautés
