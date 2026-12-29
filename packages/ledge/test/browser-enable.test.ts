@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { enableLive, playwrightConfigPath } from '../src/daemon/browser/enable.js';
+import { enableLive, liveConfigured, playwrightConfigPath } from '../src/daemon/browser/enable.js';
 import { isWindows, linuxOnly, needsSymlinks } from './platform.js';
 
 describe('enableLive: « Activer le direct… », the one line Ledge adds to the Playwright config', () => {
@@ -14,6 +14,20 @@ describe('enableLive: « Activer le direct… », the one line Ledge adds to the
   });
   const settings = (env: Record<string, unknown> | undefined) => writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', ...(env ? { env } : {}) }, null, 2));
   const read = () => JSON.parse(readFileSync(config, 'utf8'));
+
+  it('liveConfigured: yes only once the config opens the CDP port; no config, an unreadable one or another flag is a no', async () => {
+    expect(await liveConfigured(home)).toBe(false);
+    settings({ PLAYWRIGHT_MCP_CONFIG: '~/.config/playwright-mcp/config.json' });
+    expect(await liveConfigured(home)).toBe(false);
+    mkdirSync(join(home, '.config', 'playwright-mcp'), { recursive: true });
+    writeFileSync(config, '{"browser":{"launchOptions":{"args":["--disable-software-rasterizer"]}}}');
+    expect(await liveConfigured(home)).toBe(false);
+    writeFileSync(config, '{not json');
+    expect(await liveConfigured(home)).toBe(false);
+    writeFileSync(config, '{"browser":{"launchOptions":{"args":["--disable-software-rasterizer"]}}}');
+    await enableLive('r', home);
+    expect(await liveConfigured(home)).toBe(true);
+  });
 
   it('Claude Code loads no Playwright config: refused, nothing written', async () => {
     expect(await enableLive('r', home)).toEqual({ type: 'browser.enabled', rid: 'r', outcome: 'refused', reason: 'not_configured' });

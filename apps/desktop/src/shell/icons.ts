@@ -62,6 +62,8 @@ export const SHELL_ICONS = {
   splitDown: ['M4 3h16v18H4z', 'M4 12h16'],
   // The « Navigateur » tab and the session head's button: a browser window.
   browser: ['M3 4h18v16H3z', 'M3 9h18', 'M6 6.5h.01', 'M9 6.5h.01'],
+  /** « Prendre la main » (docs/mockups/ledge-browser-take-control.html). */
+  hand: ['M8 13V5.5a1.5 1.5 0 0 1 3 0V12', 'M11 11.5V4a1.5 1.5 0 0 1 3 0v8', 'M14 12V5.5a1.5 1.5 0 0 1 3 0V14', 'M17 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2a7 7 0 0 1-5-2.1L3.7 15.6a1.6 1.6 0 0 1 2.3-2.2L8 15'],
   /** The detached Atelier (#21): out to its own window. */
   detach: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v6H4V6h6'],
   // The IDE shell (docs/mockups/ledge-ide-interactive.html): the activity bar's Projets, the title bar's panel toggles.

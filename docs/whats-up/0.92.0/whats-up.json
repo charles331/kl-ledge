@@ -1,0 +1,16 @@
+{
+  "version": "0.92.0",
+  "items": [
+    {
+      "id": "browser-take-control",
+      "title": "Connectez-vous pour l’agent sans quitter Ledge",
+      "text": "Dans l’onglet Navigateur, « Prendre la main » vous laisse cliquer et taper dans la page de l’agent. Rendez la main : il continue, connecté.",
+      "video": "browser-take-control.mp4",
+      "poster": "browser-take-control-poster.png",
+      "en": {
+        "title": "Sign in for the agent without leaving Ledge",
+        "text": "In the Browser tab, « Take control » lets you click and type in the agent’s page. Give control back: it carries on, signed in."
+      }
+    }
+  ]
+}

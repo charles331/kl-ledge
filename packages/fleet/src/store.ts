@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { isArchived, type BrowserLive, type DaemonInfo, type Recent, type ServerMessage, type Session, type ThreadItem } from '@ledge/protocol';
+import { isArchived, type BrowserDialog, type BrowserHand, type BrowserLive, type DaemonInfo, type Recent, type ServerMessage, type Session, type ThreadItem } from '@ledge/protocol';
 import type { DaemonClient, DaemonStatus } from './client';
 
 /** A daemon `error` reply; `seq` tells two identical messages apart. */
@@ -19,6 +19,10 @@ export interface DaemonState {
   threads: Map<string, ThreadItem[]>;
   /** The agent's browser by session (browser.live), the ones whose state is not `none`. */
   browsers: Map<string, BrowserLive>;
+  /** Who has the hand on a session's page (browser.hand): `you` or `other`, the sessions whose hand is held; none: absent. */
+  hands: Map<string, BrowserHand>;
+  /** The page's open dialog (browser.dialog), only while this front has the hand. */
+  dialogs: Map<string, BrowserDialog>;
   /** The folders of past sessions, most recent first (the launch form's suggestions). */
   recents: Recent[];
   /** The command that runs `ledge` inside WSL, from the snapshot; null until known. */
@@ -34,7 +38,7 @@ export interface DaemonState {
 }
 /** The daemon's last `folder.listing` answer (to this client's `folder.list` or `folder.create`); `seq` tells two apart. */
 export type FolderListing = Omit<Extract<ServerMessage, { type: 'folder.listing' }>, 'type'> & { seq: number };
-const empty = (): DaemonState => ({ sessions: [], archived: [], byId: new Map(), status: 'connecting', previews: new Map(), threads: new Map(), browsers: new Map(), lastError: null, errors: [], recents: [], launcher: null, lastLaunched: null, lastListing: null, daemon: null, snapshotSeq: 0, lastUpdate: null });
+const empty = (): DaemonState => ({ sessions: [], archived: [], byId: new Map(), status: 'connecting', previews: new Map(), threads: new Map(), browsers: new Map(), hands: new Map(), dialogs: new Map(), lastError: null, errors: [], recents: [], launcher: null, lastLaunched: null, lastListing: null, daemon: null, snapshotSeq: 0, lastUpdate: null });
 const archivedOf = (m: Map<string, Session>) => [...m.values()].filter(isArchived).sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? '') || a.id.localeCompare(b.id));
 let state: DaemonState = empty();
 const subs = new Set<() => void>();
@@ -75,13 +79,13 @@ export const daemonStore = {
         // asked again, and Desktop reads it while it is offline. Every other thread is asked again after a snapshot.
         const threads = new Map(state.threads); for (const id of [...threads.keys()]) if (!byId.get(id)?.offline) threads.delete(id);
         // The daemon (and the fleet after each snapshot it publishes) sends again every browser that is not `none`.
-        state = { ...state, ...sessionsOf(byId), previews, threads, browsers: new Map(), recents: m.recents ?? [], launcher: m.launcher ?? null, daemon: m.daemon ?? null, snapshotSeq: state.snapshotSeq + 1 };
+        state = { ...state, ...sessionsOf(byId), previews, threads, browsers: new Map(), hands: new Map(), dialogs: new Map(), recents: m.recents ?? [], launcher: m.launcher ?? null, daemon: m.daemon ?? null, snapshotSeq: state.snapshotSeq + 1 };
         break;
       }
       case 'session.updated': { const byId = new Map(state.byId); byId.set(m.session.id, m.session); state = { ...state, ...sessionsOf(byId) }; break; }
       case 'session.removed': {
         const byId = new Map(state.byId); byId.delete(m.id);
-        state = { ...state, ...sessionsOf(byId), previews: without(state.previews, m.id), threads: without(state.threads, m.id), browsers: without(state.browsers, m.id) };
+        state = { ...state, ...sessionsOf(byId), previews: without(state.previews, m.id), threads: without(state.threads, m.id), browsers: without(state.browsers, m.id), hands: without(state.hands, m.id), dialogs: without(state.dialogs, m.id) };
         break;
       }
       case 'browser.live': {
@@ -90,6 +94,14 @@ export const daemonStore = {
         state = { ...state, browsers };
         break;
       }
+      // The daemon (and the fleet after each snapshot it publishes) sends again every hand held and the holder's dialog.
+      case 'browser.hand': {
+        const hands = new Map(state.hands);
+        if (m.holder === 'none') hands.delete(m.id); else hands.set(m.id, m);
+        state = { ...state, hands, ...(m.holder !== 'you' ? { dialogs: without(state.dialogs, m.id) } : {}) };
+        break;
+      }
+      case 'browser.dialog': state = { ...state, dialogs: m.closed ? without(state.dialogs, m.id) : new Map(state.dialogs).set(m.id, m) }; break;
       case 'session.preview': state = { ...state, previews: new Map(state.previews).set(m.id, m.lines) }; break;
       case 'session.thread': state = { ...state, threads: new Map(state.threads).set(m.id, m.items) }; break;
       case 'session.thread.item': {

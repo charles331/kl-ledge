@@ -156,6 +156,38 @@ describe('SSH application transport', () => {
     await until(() => got.length === 1); expect(got).toEqual([{ type: 'snapshot.request' }]);
     input.end(); await done;
   });
+  // Taking the hand on the agent's page is this machine's only: neither way, and no capability offered.
+  it('bridge: the hand on an agent\'s page never crosses it, either way, and its snapshot does not offer it', async () => {
+    const { wss, port } = await wsServer(), input = new PassThrough(), output = new PassThrough();
+    const got: unknown[] = []; let text = ''; output.on('data', b => { text += String(b); });
+    wss.on('connection', ws => {
+      ws.send(JSON.stringify({ type: 'snapshot', sessions: [], daemon: { version: '0.92.0', install: 'npm', systemd: true, browserLive: true, browserHand: true } }));
+      ws.send(JSON.stringify({ type: 'browser.hand', id: 's', holder: 'you' }));
+      ws.send(JSON.stringify({ type: 'browser.dialog', id: 's', kind: 'confirm', message: 'secret question' }));
+      ws.send(JSON.stringify({ type: 'error', message: 'after' }));
+      ws.on('message', b => got.push(JSON.parse(String(b))));
+    });
+    const done = bridge({ input, output, port });
+    await until(() => text.includes('after'));
+    expect(text).not.toContain('browser'); expect(text).not.toContain('secret');
+    input.write('{"type":"browser.take","id":"s"}\n{"type":"browser.input","id":"s","input":{"kind":"text","text":"secret-typed"}}\n{"type":"browser.dialog.answer","id":"s","accept":true}\n{"type":"browser.give","id":"s"}\n{"type":"snapshot.request"}\n');
+    await until(() => got.length === 1); expect(got).toEqual([{ type: 'snapshot.request' }]);
+    input.end(); await done;
+  });
+  it('serveSsh: the hand on a peer\'s page never reaches the front, and the front\'s hand never reaches the peer', async () => {
+    const { wss, port } = await wsServer();
+    wss.on('connection', ws => serveSsh(ws, 'server', { spawn: () => remote(`out({type:'snapshot',sessions:[],daemon:{version:'0.92.0',install:'npm',systemd:true,browserLive:true,browserHand:true}}); out({type:'browser.hand',id:'s',holder:'other'}); out({type:'browser.dialog',id:'s',kind:'alert',message:'secret'}); process.stdin.setEncoding('utf8'); process.stdin.on('data',data=>{for(const l of data.trim().split('\\n')){const m=JSON.parse(l);out({type:'error',message:m.type});}}); keep();`) }));
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`), got: { type: string; message?: string; daemon?: Record<string, unknown> }[] = [];
+    ws.on('message', b => got.push(JSON.parse(String(b)))); cleanup.push(() => ws.terminate());
+    await until(() => got.length >= 1);
+    expect(got[0]!.daemon).not.toHaveProperty('browserHand');
+    ws.send(JSON.stringify({ type: 'browser.take', id: 's' }));
+    ws.send(JSON.stringify({ type: 'browser.input', id: 's', input: { kind: 'text', text: 'secret-typed' } }));
+    ws.send(JSON.stringify({ type: 'browser.give', id: 's' }));
+    ws.send(JSON.stringify({ type: 'snapshot.request' }));
+    await until(() => got.some(m => m.type === 'error'));
+    expect(got.map(m => m.type)).toEqual(['snapshot', 'error']); expect(got[1]?.message).toBe('snapshot.request');
+  });
   it('bridge: this machine\'s packs never cross it, either way, and its snapshot does not offer them', async () => {
     const { wss, port } = await wsServer(), input = new PassThrough(), output = new PassThrough();
     const got: unknown[] = []; let text = ''; output.on('data', b => { text += String(b); });

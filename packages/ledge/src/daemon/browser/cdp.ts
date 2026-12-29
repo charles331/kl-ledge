@@ -10,6 +10,16 @@ export const CDP_ALLOWED: ReadonlySet<string> = new Set([
   'Page.startScreencast', 'Page.stopScreencast', 'Page.screencastFrameAck', 'Page.captureScreenshot'
 ]);
 
+/**
+ * The commands of the hand (docs/mockups/ledge-browser-take-control.html): what the user does on the agent's page, sent only
+ * for the front that has the hand (live.ts). Clicks, keys and text as typed, the page's own dialogs, the page's CSS size.
+ * Still no script and no navigation.
+ */
+export const CDP_INPUT: ReadonlySet<string> = new Set([
+  'Input.dispatchMouseEvent', 'Input.dispatchKeyEvent', 'Input.insertText',
+  'Page.enable', 'Page.disable', 'Page.handleJavaScriptDialog', 'Page.getLayoutMetrics'
+]);
+
 export class CdpRefused extends Error {
   constructor(readonly method: string) { super(`CDP command not allowed: ${method}`); this.name = 'CdpRefused'; }
 }
@@ -19,6 +29,8 @@ export interface CdpEvent { method: string; params: Record<string, unknown>; ses
 export interface Cdp {
   /** Sends one allowed command; any other is refused here, before anything is sent. */
   call(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<Record<string, unknown>>;
+  /** Sends one command of the hand (CDP_INPUT); any other is refused here. Its error never carries what was sent. */
+  input(method: string, params: Record<string, unknown>, sessionId: string): Promise<Record<string, unknown>>;
   onEvent(fn: (e: CdpEvent) => void): void;
   /** Once, when the connection ends (the browser closed, or `close`). */
   onClose(fn: () => void): void;
@@ -44,16 +56,24 @@ export const connectCdp: ConnectCdp = url => new Promise((resolve, reject) => {
     pending.clear();
     for (const fn of closes) fn();
   };
+  const send = (method: string, params: Record<string, unknown>, sessionId?: string): Promise<Record<string, unknown>> => {
+    if (closed || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('CDP connection closed'));
+    const id = ++next;
+    return new Promise((res, rej) => {
+      const timer = setTimeout(() => { pending.delete(id); rej(new Error(`CDP ${method} timed out`)); }, CALL_MS);
+      pending.set(id, { resolve: res, reject: rej, timer });
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  };
   const cdp: Cdp = {
     call(method, params = {}, sessionId) {
       if (!CDP_ALLOWED.has(method)) return Promise.reject(new CdpRefused(method));
-      if (closed || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('CDP connection closed'));
-      const id = ++next;
-      return new Promise((res, rej) => {
-        const timer = setTimeout(() => { pending.delete(id); rej(new Error(`CDP ${method} timed out`)); }, CALL_MS);
-        pending.set(id, { resolve: res, reject: rej, timer });
-        ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-      });
+      return send(method, params, sessionId);
+    },
+    input(method, params, sessionId) {
+      if (!CDP_INPUT.has(method)) return Promise.reject(new CdpRefused(method));
+      // Chrome's error may quote the parameters (a typed text): only the method is kept.
+      return send(method, params, sessionId).catch(() => { throw new Error(`CDP ${method} failed`); });
     },
     onEvent(fn) { events.push(fn); },
     onClose(fn) { if (closed) fn(); else closes.push(fn); },

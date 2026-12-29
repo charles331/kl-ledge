@@ -12,6 +12,7 @@ import { readPeers, resolveTarget } from '../daemon/peers.js';
 import { messageNote } from '../daemon/crossSession.js';
 import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { homedir } from 'node:os';
 import { AGY_PANE_VAR, CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
 import { presentedKey } from '../auth.js';
 import { sessionBrain } from '../brain/index.js';
@@ -26,6 +27,7 @@ import { paths } from '../paths.js';
 import { toolImages } from './toolImages.js';
 import { agentWhere } from './where.js';
 import { routineLive, routinesOf, scheduleText, targetNames } from '../routine-text.js';
+import { liveConfigured } from '../daemon/browser/enable.js';
 
 import { cap, describeTool, INPUT_MAX, mappedOf, REPLY_MAX, str, toolCallEvent, trimInput, type MappedHook, type Payload } from './hookTool.js';
 
@@ -556,6 +558,8 @@ type Identity = Pick<Session, 'name' | 'tool' | 'project' | 'cwd'> & Partial<Pic
   brain?: string;
   /** The routines that wake it (routines spec §3.3): their names and times, so a `<ledge-routine>` line is not taken for a person. */
   routines?: Routine[];
+  /** Its Playwright browser is shown live in Ledge, where the user can take the hand on the page (a sign-in). */
+  browserHand?: boolean;
 };
 
 /** How many of its open tasks a session is told of when it starts. */
@@ -588,6 +592,9 @@ export function routinesContext(all: readonly Routine[]): string | undefined {
   ].join('\n');
 }
 
+/** Where the live view works: the agent may leave a sign-in page open and hand it to the user. */
+export const BROWSER_HAND_LINE = 'Ton navigateur Playwright se voit en direct dans Ledge (onglet « Navigateur »). Quand une page attend l\'utilisateur (connexion, mot de passe, code, captcha), ne ferme pas ce navigateur et n\'en ouvre pas un autre : laisse la page ouverte et demande-lui de prendre la main dans « Navigateur ». Quand il te rend la main, continue dans la même page.';
+
 /** What a session Ledge launched is told of itself when it starts, resumes or is cleared (#20): its Ledge name, project,
  *  branch and worktree, and how to find the other sessions. A Claude addresses the others by Ledge name: its hook
  *  rewrites that name to the target's live address (Claude's own peer names are not Ledge's). */
@@ -606,6 +613,8 @@ export function identityContext(s: Identity): string {
     ...(s.relieves ? [`Tu as pris la relève de ${s.relieves.name}, dont le contexte était plein : relis son bilan avec \`ledge handover show\`.`] : []),
     ...(s.tasks ? [tasksContext(s.tasks) ?? ''].filter(Boolean) : []),
     ...(s.routines ? [routinesContext(s.routines) ?? ''].filter(Boolean) : []),
+    // Without it, an agent asked to sign in closes its browser and opens a window of its own.
+    ...(s.browserHand ? [BROWSER_HAND_LINE] : []),
     ...(s.brain ? [s.brain] : [])
   ].join('\n');
 }
@@ -876,9 +885,11 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
   const found = await identity(agent, mapped.cwd, known, deadline);
   // The brain is read here, on this machine (no daemon needed); a failure leaves it out, never the identity.
   const brain = found ? await sessionBrain(found.cwd).catch(() => undefined) : undefined;
+  // The hand works on this machine's Linux daemon, for a Claude whose Playwright opens the CDP port (« Activer le direct »).
+  const browserHand = found?.tool === 'claude' && process.platform !== 'win32' && await liveConfigured(homedir());
   const byId = new Map(sessions.map(s => [s.id, s] as const));
   const mine = found ? routinesOf(routines, { cwd: found.cwd, names: targetNames({ name: found.name, relieves: known?.relieves }, id => byId.get(id)) }) : [];
-  const who = found ? { ...found, ...(held.length ? { tasks: held } : {}), ...(known?.relieves ? { relieves: known.relieves } : {}), ...(brain ? { brain } : {}), ...(mine.length ? { routines: mine } : {}) } : undefined;
+  const who = found ? { ...found, ...(held.length ? { tasks: held } : {}), ...(known?.relieves ? { relieves: known.relieves } : {}), ...(brain ? { brain } : {}), ...(mine.length ? { routines: mine } : {}), ...(browserHand ? { browserHand } : {}) } : undefined;
   if (!who) return undefined;
   // Antigravity CLI takes context as a system message added to the conversation.
   if (agent === 'agy') return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: identityContext(who) } }] });

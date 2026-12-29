@@ -60,7 +60,56 @@ describe('the agent’s browser through the fleet', () => {
   });
 });
 
+describe('the hand on the agent’s page through the fleet (docs/mockups/ledge-browser-take-control.html)', () => {
+  const hands = (got: ServerMessage[]) => got.filter(m => m.type === 'browser.hand' || m.type === 'browser.dialog').map(m => `${m.type}:${(m as { id: string }).id}:${m.type === 'browser.hand' ? m.holder : m.closed ? 'closed' : m.kind}`);
+  it('qualifies browser.hand and browser.dialog, sends a held hand and its open dialog again after a snapshot, and forgets them when the hand goes', () => {
+    const { client, got, local } = setup();
+    local.emit({ type: 'browser.hand', id: 'otto', holder: 'you' });
+    local.emit({ type: 'browser.dialog', id: 'otto', kind: 'confirm', message: 'Continuer ?', url: 'https://intranet.exemple.be/' });
+    expect(hands(got)).toEqual(['browser.hand:local:otto:you', 'browser.dialog:local:otto:confirm']);
+    got.length = 0;
+    client.send({ type: 'snapshot.request' });
+    expect(hands(got.slice(got.findIndex(m => m.type === 'snapshot')))).toEqual(['browser.hand:local:otto:you', 'browser.dialog:local:otto:confirm']);
+    // The hand taken by another window: its dialog is no longer this front's; nobody holding it: nothing to send again.
+    local.emit({ type: 'browser.hand', id: 'otto', holder: 'other', ended: 'taken' });
+    got.length = 0;
+    client.send({ type: 'snapshot.request' });
+    expect(hands(got)).toEqual(['browser.hand:local:otto:other']);
+    local.emit({ type: 'browser.hand', id: 'otto', holder: 'none', ended: 'disconnected' });
+    got.length = 0;
+    client.send({ type: 'snapshot.request' });
+    expect(hands(got)).toEqual([]);
+  });
+
+  it('routes take, give, input and the dialog answer to the session’s machine, the session unqualified', () => {
+    const { client, local } = setup();
+    client.send({ type: 'browser.take', id: 'local:otto' });
+    client.send({ type: 'browser.input', id: 'local:otto', input: { kind: 'text', text: 'x' } });
+    client.send({ type: 'browser.dialog.answer', id: 'local:otto', accept: true });
+    client.send({ type: 'browser.give', id: 'local:otto' });
+    expect(local.sent.filter(m => m.type.startsWith('browser.')).map(m => `${m.type}:${(m as { id: string }).id}`)).toEqual(['browser.take:otto', 'browser.input:otto', 'browser.dialog.answer:otto', 'browser.give:otto']);
+  });
+});
+
 describe('the store', () => {
+  it('keeps the hands held and the holder’s dialog, drops a dialog with the hand and both with their session', () => {
+    daemonStore.apply({ type: 'snapshot', sessions: [fakeSession('a'), fakeSession('b')] });
+    daemonStore.apply({ type: 'browser.hand', id: 'a', holder: 'you' });
+    daemonStore.apply({ type: 'browser.hand', id: 'b', holder: 'other' });
+    daemonStore.apply({ type: 'browser.dialog', id: 'a', kind: 'alert', message: 'Bonjour' });
+    expect([...daemonStore.getState().hands.keys()]).toEqual(['a', 'b']);
+    expect(daemonStore.getState().dialogs.get('a')?.kind).toBe('alert');
+    daemonStore.apply({ type: 'browser.dialog', id: 'a', closed: true });
+    expect(daemonStore.getState().dialogs.size).toBe(0);
+    daemonStore.apply({ type: 'browser.dialog', id: 'a', kind: 'confirm', message: 'Sûr ?' });
+    daemonStore.apply({ type: 'browser.hand', id: 'a', holder: 'other', ended: 'taken' });
+    expect(daemonStore.getState().dialogs.size).toBe(0);
+    daemonStore.apply({ type: 'browser.hand', id: 'b', holder: 'none', ended: 'disconnected' });
+    daemonStore.apply({ type: 'session.removed', id: 'a' });
+    expect(daemonStore.getState().hands.size).toBe(0);
+  });
+
+
   it('keeps each session’s browser that is not none, drops it with its session, and lets frames go by without a new state', () => {
     daemonStore.apply({ type: 'snapshot', sessions: [fakeSession('a'), fakeSession('b')] });
     daemonStore.apply(live('a'));

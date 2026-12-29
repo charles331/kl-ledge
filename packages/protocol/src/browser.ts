@@ -17,9 +17,9 @@ import { z } from 'zod';
 /** The live browser is this machine's only (lot 1): a `ledge bridge` and an SSH link carry none of its messages either way. */
 export const isBrowserMessage = (type: string): boolean => type.startsWith('browser.');
 /** A snapshot crossing a bridge or an SSH link: the peer's browsers are not offered, whatever its daemon can do. */
-export function withoutBrowserLive<T extends { type: string; daemon?: { browserLive?: boolean } }>(msg: T): T {
-  if (msg.type !== 'snapshot' || !msg.daemon?.browserLive) return msg;
-  const { browserLive: _, ...daemon } = msg.daemon;
+export function withoutBrowserLive<T extends { type: string; daemon?: { browserLive?: boolean; browserHand?: boolean } }>(msg: T): T {
+  if (msg.type !== 'snapshot' || (!msg.daemon?.browserLive && !msg.daemon?.browserHand)) return msg;
+  const { browserLive: _, browserHand: __, ...daemon } = msg.daemon;
   return { ...msg, daemon };
 }
 
@@ -102,3 +102,78 @@ export const BrowserEnabledSchema = z.object({
   path: z.string().optional()
 });
 export type BrowserEnabled = z.infer<typeof BrowserEnabledSchema>;
+
+// ---- Taking the hand (docs/mockups/ledge-browser-take-control.html, spec 2026-12-29-browser-take-control-design.md)
+
+/** The holder's text fields: never logged, stored, put in the thread or in an error. */
+export const BROWSER_PASTE_MAX = 100_000;
+export const BROWSER_DIALOG_TEXT_MAX = 10_000;
+/** A coordinate on the page, in its CSS px. */
+const coord = z.number().finite().min(0).max(100_000);
+/** CDP's modifier bits: Alt 1, Ctrl 2, Meta 4, Shift 8. */
+const modifiers = z.number().int().min(0).max(15);
+
+/** A mouse event on the page, at a point in its CSS px (`Input.dispatchMouseEvent`). */
+export const BrowserMouseInputSchema = z.object({
+  kind: z.literal('mouse'),
+  type: z.enum(['mousePressed', 'mouseReleased', 'mouseMoved', 'mouseWheel']),
+  x: coord, y: coord,
+  button: z.enum(['none', 'left', 'middle', 'right', 'back', 'forward']).optional(),
+  buttons: z.number().int().min(0).max(31).optional(),
+  clickCount: z.number().int().min(0).max(3).optional(),
+  modifiers: modifiers.optional(),
+  deltaX: z.number().finite().min(-100_000).max(100_000).optional(), deltaY: z.number().finite().min(-100_000).max(100_000).optional()
+});
+/** A key on the page (`Input.dispatchKeyEvent`). */
+export const BrowserKeyInputSchema = z.object({
+  kind: z.literal('key'),
+  type: z.enum(['keyDown', 'keyUp', 'rawKeyDown', 'char']),
+  key: z.string().max(64).optional(), code: z.string().max(64).optional(),
+  text: z.string().max(16).optional(), unmodifiedText: z.string().max(16).optional(),
+  modifiers: modifiers.optional(),
+  windowsVirtualKeyCode: z.number().int().min(0).max(255).optional(),
+  location: z.number().int().min(0).max(3).optional(),
+  autoRepeat: z.boolean().optional()
+});
+/** Text put in the page as typed: a paste, an IME commit (`Input.insertText`). */
+export const BrowserTextInputSchema = z.object({ kind: z.literal('text'), text: z.string().min(1).max(BROWSER_PASTE_MAX) });
+export const BrowserInputEventSchema = z.discriminatedUnion('kind', [BrowserMouseInputSchema, BrowserKeyInputSchema, BrowserTextInputSchema]);
+export type BrowserInputEvent = z.infer<typeof BrowserInputEventSchema>;
+
+/** The front asks for the hand on the session's page; it takes it from another front, and watches the session. */
+export const BrowserTakeSchema = z.object({ type: z.literal('browser.take'), id: z.string().min(1) });
+/** The front gives the hand back (a `browser.unwatch` from the holder does too). Why is the front's business. */
+export const BrowserGiveSchema = z.object({ type: z.literal('browser.give'), id: z.string().min(1) });
+/** What the holder does on the page. From any other front it is dropped; no answer per input. */
+export const BrowserInputSchema = z.object({ type: z.literal('browser.input'), id: z.string().min(1), input: BrowserInputEventSchema });
+/** The holder's answer to the page's dialog; `text` for a prompt only. */
+export const BrowserDialogAnswerSchema = z.object({ type: z.literal('browser.dialog.answer'), id: z.string().min(1), accept: z.boolean(), text: z.string().max(BROWSER_DIALOG_TEXT_MAX).optional() });
+
+/**
+ * Who has the hand on a session's page, as each local front sees it: `you`, another front (`other`), nobody. Sent on each
+ * change, and to a new front for each session whose hand is held. `ended`, to the front that had it: it gave it back
+ * (`given`), another took it (`taken`), the browser closed or the session went (`closed`); to the others, a holder gone
+ * (`disconnected`). `refused`: a `browser.take` while the browser is not live. Re-sent, alone, to a front that sends input
+ * without the hand.
+ */
+export const BrowserHandSchema = z.object({
+  type: z.literal('browser.hand'), id: z.string(),
+  holder: z.enum(['you', 'other', 'none']),
+  ended: z.enum(['given', 'taken', 'closed', 'disconnected']).optional(),
+  refused: z.enum(['not_live']).optional()
+});
+export type BrowserHand = z.infer<typeof BrowserHandSchema>;
+
+/**
+ * The page's own dialog (`alert`, `confirm`, `prompt`, `beforeunload`), which the image does not show and which freezes the
+ * page: to the holder only, while it has the hand. `closed`: answered or gone (no `kind`, no `message` then).
+ */
+export const BrowserDialogSchema = z.object({
+  type: z.literal('browser.dialog'), id: z.string(),
+  kind: z.enum(['alert', 'confirm', 'prompt', 'beforeunload']).optional(),
+  message: z.string().max(BROWSER_DIALOG_TEXT_MAX).optional(),
+  url: url.optional(),
+  defaultPrompt: z.string().max(BROWSER_DIALOG_TEXT_MAX).optional(),
+  closed: z.literal(true).optional()
+});
+export type BrowserDialog = z.infer<typeof BrowserDialogSchema>;
