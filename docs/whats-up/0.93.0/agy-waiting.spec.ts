@@ -5,7 +5,7 @@ import { pane } from './ide';
 import { installCursor, LEDGE_VERSION, Pointer } from './zz-rec';
 import { restPoint, shoot } from './zz-frame';
 
-// « What's up ? » 0.92.0, item `agy-waiting` (docs/mockups/ledge-agy-waiting.html, « Le clip « What's up ? » », approved with the mockup
+// « What's up ? » 0.93.0, item `agy-waiting` (docs/mockups/ledge-agy-waiting.html, « Le clip « What's up ? » », approved with the mockup
 // by the owner). Master copy: it runs from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »).
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(120_000);
