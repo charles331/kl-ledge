@@ -64,11 +64,16 @@ function typed(e: KeyLike): string | undefined {
   return chord ? undefined : e.key;
 }
 
+/** A character typed through AltGr (« @ », « € », « { » on a Belgian or French keyboard), which Windows reports as Ctrl Alt. */
+const viaAltGr = (e: KeyLike): boolean => [...e.key].length === 1 && !e.metaKey && (e.altGraph === true || (e.ctrlKey && e.altKey));
+
 /** The CDP key event for a keydown or keyup: a typing key carries its text (Chrome then fires keypress and input). */
 export function keyInput(type: 'keydown' | 'keyup', e: KeyLike): KeyInput {
+  // Chrome on Linux inserts no character whose event says Ctrl, so AltGr's character goes without Ctrl and Alt (Shift stays).
+  const modifiers = viaAltGr(e) ? modifiersOf(e) & ~3 : modifiersOf(e);
   const base = {
     kind: 'key' as const, key: e.key, code: e.code,
-    modifiers: modifiersOf(e), windowsVirtualKeyCode: e.keyCode, location: e.location, autoRepeat: e.repeat
+    modifiers, windowsVirtualKeyCode: e.keyCode, location: e.location, autoRepeat: e.repeat
   };
   if (type === 'keyup') return { ...base, type: 'keyUp' };
   const text = typed(e);

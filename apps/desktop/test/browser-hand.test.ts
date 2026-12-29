@@ -59,9 +59,13 @@ describe('keys', () => {
     expect(keyInput('keydown', key({ key: 'a', ctrlKey: true }))).toMatchObject({ type: 'rawKeyDown', modifiers: 2 });
     expect(keyInput('keyup', key({ key: 'a', code: 'KeyA', keyCode: 65 }))).toEqual({ kind: 'key', type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 0, windowsVirtualKeyCode: 65, location: 0, autoRepeat: false });
   });
-  it('AltGr types its character (« @ » on a French keyboard, reported as Ctrl Alt)', () => {
-    expect(keyInput('keydown', key({ key: '@', ctrlKey: true, altKey: true }))).toMatchObject({ type: 'keyDown', text: '@' });
-    expect(keyInput('keydown', key({ key: '€', ctrlKey: true, altGraph: true }))).toMatchObject({ type: 'keyDown', text: '€' });
+  it('AltGr types its character (« @ » on a French keyboard, reported as Ctrl Alt), without Ctrl and Alt, which Chrome on Linux refuses to type', () => {
+    expect(keyInput('keydown', key({ key: '@', ctrlKey: true, altKey: true }))).toMatchObject({ type: 'keyDown', text: '@', modifiers: 0 });
+    expect(keyInput('keyup', key({ key: '@', ctrlKey: true, altKey: true }))).toMatchObject({ type: 'keyUp', modifiers: 0 });
+    expect(keyInput('keydown', key({ key: '€', ctrlKey: true, altGraph: true }))).toMatchObject({ type: 'keyDown', text: '€', modifiers: 0 });
+    // Shift stays; a real Ctrl Alt shortcut on a named key keeps its modifiers.
+    expect(keyInput('keydown', key({ key: '|', ctrlKey: true, altKey: true, shiftKey: true }))).toMatchObject({ text: '|', modifiers: 8 });
+    expect(keyInput('keydown', key({ key: 'Delete', code: 'Delete', ctrlKey: true, altKey: true }))).toMatchObject({ type: 'rawKeyDown', modifiers: 3 });
   });
   it('modifiers and buttons as CDP names them', () => {
     expect(modifiersOf({ altKey: true, ctrlKey: true, metaKey: true, shiftKey: true })).toBe(15);
