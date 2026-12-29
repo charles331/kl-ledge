@@ -124,6 +124,25 @@ describe('taking the hand in the agent’s page', () => {
     ]));
   });
 
+  it('a click made before the page’s size is known waits for it, then lands at the right place (the first click is not lost)', async () => {
+    const b = await openOtto();
+    await b.user.click(pane().getByRole('button', { name: 'Take control' }));
+    await waitFor(() => expect(pane().getByText('You have control')).toBeVisible());
+    // The film's frames say no size until the daemon's first still of the held page.
+    act(() => { b.d.frame({ id: 'otto', data: 'RlJBTUU=', at: new Date().toISOString(), page: 'p1' }); });
+    const el = screen.getByTestId('browser-screen');
+    await waitFor(() => expect(el.querySelector('img')).not.toBeNull());
+    vi.spyOn(el.querySelector('img')!, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 640, height: 400, right: 740, bottom: 450, x: 100, y: 50, toJSON: () => ({}) });
+    fireEvent.pointerDown(el, { clientX: 420, clientY: 250, button: 0, buttons: 1, pointerId: 1 });
+    fireEvent.pointerUp(el, { clientX: 420, clientY: 250, button: 0, buttons: 0, pointerId: 1 });
+    fireEvent.keyDown(el, { key: 'a', code: 'KeyA', keyCode: 65 });
+    await new Promise(r => setTimeout(r, 100));
+    expect(inputs(b.d)).toEqual([]);
+    frame(b.d);
+    await waitFor(() => expect(inputs(b.d).map(i => `${i.kind}:${'type' in i ? i.type : ''}`)).toEqual(['mouse:mousePressed', 'mouse:mouseReleased', 'key:keyDown']));
+    expect(inputs(b.d)[0]).toMatchObject({ x: 640, y: 400, clickCount: 1 });
+  });
+
   it('taken by another Ledge window: back to watching, with nothing said and the pane’s size back', async () => {
     const b = await openOtto();
     await take(b);

@@ -5,7 +5,7 @@ import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { SHELL_ICONS } from '../shell/icons';
-import { buttonOf, buttonsOf, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type KeyLike, type MouseButton, type PageSize } from './browserHand';
+import { buttonOf, buttonsOf, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type Box, type KeyLike, type MouseButton, type PageSize } from './browserHand';
 import type { BrowserAction, Frame } from './browserLive';
 
 /**
@@ -39,6 +39,8 @@ const keyOf = (e: KeyboardEvent): KeyLike => ({
   altGraph: e.getModifierState?.('AltGraph') ?? false, isComposing: e.isComposing
 });
 
+type Spot = { x: number; y: number; box: Box };
+
 export function HandSide(p: HandSideProps): JSX.Element {
   const { t } = useI18n();
   const tb = t.session.browser;
@@ -48,6 +50,18 @@ export function HandSide(p: HandSideProps): JSX.Element {
   const size = useRef(p.size);
   if (p.size) size.current = p.size;
   const send = (input: unknown) => client.send({ type: 'browser.input', id: session.id, input } as never);
+  // The frames say the page's CSS size only once the hand is held: what the person does before the first of them waits,
+  // in order, and goes with it (a click is placed then, with the image's place at the time of the click; null: nothing).
+  const waiting = useRef<Array<() => unknown>>([]);
+  const queue = (make: () => unknown) => {
+    if (!size.current) { waiting.current.push(make); return; }
+    const input = make();
+    if (input) send(input);
+  };
+  useEffect(() => {
+    if (!size.current || !waiting.current.length) return;
+    for (const make of waiting.current.splice(0)) { const input = make(); if (input) send(input); }
+  }, [p.size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The hand taken: the image has the focus, so the keys go to the page at once.
   useEffect(() => { screen.current?.focus({ preventScroll: true }); }, []);
@@ -64,7 +78,7 @@ export function HandSide(p: HandSideProps): JSX.Element {
 
   // The keys pressed in the page, so that each gets its key-up, and none stays held when the focus leaves.
   const pressed = useRef(new Map<string, KeyLike>());
-  const releaseAll = () => { for (const k of pressed.current.values()) send(keyInput('keyup', k)); pressed.current.clear(); };
+  const releaseAll = () => { for (const k of pressed.current.values()) queue(() => keyInput('keyup', k)); pressed.current.clear(); };
   useEffect(() => () => releaseAll(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.target !== screen.current) return;
@@ -76,7 +90,7 @@ export function HandSide(p: HandSideProps): JSX.Element {
     if (action === 'paste' || action === 'ignore') return;
     e.preventDefault();
     pressed.current.set(k.code || k.key, k);
-    send(keyInput('keydown', k));
+    queue(() => keyInput('keydown', k));
   };
   const onKeyUp = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.target !== screen.current) return;
@@ -84,33 +98,39 @@ export function HandSide(p: HandSideProps): JSX.Element {
     const k = keyOf(e.nativeEvent), at = k.code || k.key;
     if (!pressed.current.has(at)) return;
     pressed.current.delete(at);
-    send(keyInput('keyup', k));
+    queue(() => keyInput('keyup', k));
   };
   const onPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     if (e.target !== screen.current) return;
     e.preventDefault(); e.stopPropagation();
     const text = e.clipboardData.getData('text/plain');
-    if (text) send({ kind: 'text', text: text.slice(0, PASTE_MAX) });
+    if (text) queue(() => ({ kind: 'text', text: text.slice(0, PASTE_MAX) }));
   };
 
   // The mouse, in the page's CSS px; a press outside the image (the bands beside it) does nothing.
   const point = (x: number, y: number) => (img.current ? pagePoint(x, y, img.current.getBoundingClientRect(), size.current) : null);
+  /** Where a pointer event fell on the image, kept as on screen: placed in the page when it is sent. */
+  const spot = (x: number, y: number): Spot | null => (img.current ? { x, y, box: img.current.getBoundingClientRect() } : null);
+  const place = (s: Spot) => pagePoint(s.x, s.y, s.box, size.current);
   const last = useRef<{ at: number; x: number; y: number; button: MouseButton; count: number } | null>(null);
-  const down = useRef<{ button: MouseButton; count: number; x: number; y: number } | null>(null);
+  const down = useRef<{ button: MouseButton; count: number; at: Spot } | null>(null);
   const moving = useRef<number | null>(null);
   const inDialog = (e: { target: EventTarget }) => e.target instanceof Element && e.target.closest('.browser-dialog, .browser-dim') !== null;
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (inDialog(e)) return;
     e.preventDefault();
     screen.current?.focus({ preventScroll: true });
-    const pt = point(e.clientX, e.clientY);
-    if (!pt) return;
+    const at = spot(e.clientX, e.clientY);
+    // Beside the image (its bands), once the page's size is known: nothing. Before, the press waits and is placed then.
+    if (!at || (size.current && !place(at))) return;
+    // Double and triple clicks are counted on screen: the page's scale does not change between two clicks.
     const button = buttonOf(e.button), now = performance.now(), l = last.current;
-    const count = l && l.button === button && now - l.at < MULTI_CLICK_MS && Math.hypot(l.x - pt.x, l.y - pt.y) < MULTI_CLICK_PX ? Math.min(3, l.count + 1) : 1;
-    last.current = { at: now, ...pt, button, count };
-    down.current = { button, count, ...pt };
+    const count = l && l.button === button && now - l.at < MULTI_CLICK_MS && Math.hypot(l.x - at.x, l.y - at.y) < MULTI_CLICK_PX ? Math.min(3, l.count + 1) : 1;
+    last.current = { at: now, x: at.x, y: at.y, button, count };
+    down.current = { button, count, at };
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    send({ kind: 'mouse', type: 'mousePressed', ...pt, button, buttons: buttonsOf(e.buttons), clickCount: count, modifiers: modifiersOf(e) });
+    const buttons = buttonsOf(e.buttons), modifiers = modifiersOf(e);
+    queue(() => { const pt = place(at); return pt && { kind: 'mouse', type: 'mousePressed', ...pt, button, buttons, clickCount: count, modifiers }; });
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (inDialog(e) || moving.current !== null) return;
@@ -118,6 +138,7 @@ export function HandSide(p: HandSideProps): JSX.Element {
     // One move per frame at most: the page needs the hover, not every pixel.
     moving.current = requestAnimationFrame(() => {
       moving.current = null;
+      // A hover before the page's size is known is not kept: the next one says where the mouse is.
       const pt = point(clientX, clientY);
       if (pt) send({ kind: 'mouse', type: 'mouseMoved', ...pt, button: down.current?.button ?? 'none', buttons: buttonsOf(buttons), modifiers });
     });
@@ -128,15 +149,16 @@ export function HandSide(p: HandSideProps): JSX.Element {
     if (!d) return;
     down.current = null;
     // Released past the image's edge: where it was pressed, so the page still gets its release.
-    const pt = point(e.clientX, e.clientY) ?? { x: d.x, y: d.y };
-    send({ kind: 'mouse', type: 'mouseReleased', ...pt, button: d.button, buttons: buttonsOf(e.buttons), clickCount: d.count, modifiers: modifiersOf(e) });
+    const up = spot(e.clientX, e.clientY), buttons = buttonsOf(e.buttons), modifiers = modifiersOf(e);
+    queue(() => { const pt = (up && place(up)) ?? place(d.at); return pt && { kind: 'mouse', type: 'mouseReleased', ...pt, button: d.button, buttons, clickCount: d.count, modifiers }; });
   };
   const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (inDialog(e)) return;
-    const pt = point(e.clientX, e.clientY);
-    if (!pt) return;
+    const at = spot(e.clientX, e.clientY);
+    if (!at) return;
     const k = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? (img.current?.clientHeight ?? 600) : 1;
-    send({ kind: 'mouse', type: 'mouseWheel', ...pt, deltaX: e.deltaX * k, deltaY: e.deltaY * k, modifiers: modifiersOf(e) });
+    const deltaX = e.deltaX * k, deltaY = e.deltaY * k, modifiers = modifiersOf(e);
+    queue(() => { const pt = place(at); return pt && { kind: 'mouse', type: 'mouseWheel', ...pt, deltaX, deltaY, modifiers }; });
   };
 
   const what = p.agent ? agentText(p.agent, tb) : null;
