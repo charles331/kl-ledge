@@ -24,6 +24,20 @@ export async function playwrightConfigPath(home: string): Promise<string | null>
 }
 
 /**
+ * Whether the Playwright browsers Claude Code starts open the CDP port Ledge watches: the live view, and the hand on
+ * the page, can then work. Any failure to read is a no.
+ */
+export async function liveConfigured(home: string): Promise<boolean> {
+  try {
+    const path = await playwrightConfigPath(home);
+    if (!path) return false;
+    const config: unknown = JSON.parse(await readFile(path, 'utf8'));
+    const args = isObject(config) && isObject(config.browser) && isObject(config.browser.launchOptions) ? config.browser.launchOptions.args : undefined;
+    return Array.isArray(args) && args.some(a => typeof a === 'string' && (a === '--remote-debugging-port' || a.startsWith('--remote-debugging-port=')));
+  } catch { return false; }
+}
+
+/**
  * « Activer le direct… », after the person's confirmation: adds `--remote-debugging-port=0` to the config's
  * `browser.launchOptions.args`, keeping everything else (a missing file is created with that line only). Each agent's
  * Playwright browser then opens a CDP port on 127.0.0.1, which Ledge watches. Playwright reads its config when its server

@@ -3,9 +3,11 @@ import { WebSocketServer } from 'ws';
 import type { BrowserFrame, BrowserLive, Session } from '@ledge/protocol';
 import { Store } from '../src/daemon/store.js';
 import { findBrowsers, type ProcFs } from '../src/daemon/browser/proc.js';
-import { CDP_ALLOWED, CdpRefused, connectCdp, type Cdp, type CdpEvent } from '../src/daemon/browser/cdp.js';
-import { createBrowserLive } from '../src/daemon/browser/live.js';
+import { CDP_ALLOWED, CDP_INPUT, CdpRefused, connectCdp, type Cdp, type CdpEvent } from '../src/daemon/browser/cdp.js';
+import { createBrowserLive, type BrowserSink } from '../src/daemon/browser/live.js';
 import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { paths } from '../src/paths.js';
 
 /** The browser's port file as the code reads it (`join`: `\` on Windows). */
 const portFile = (profile: string) => join(profile, 'DevToolsActivePort');
@@ -130,12 +132,15 @@ describe('connectCdp: only the commands of the allow-list ever leave Ledge', () 
 /** A browser as CDP shows it: its tabs, what Ledge sent it (all through the real allow-list), and its events on demand. */
 function fakeBrowser(pages: { id: string; url: string; title: string }[] = []) {
   const calls: { method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
+  /** The hand's commands (CDP_INPUT), apart. */
+  const inputs: { method: string; params: Record<string, unknown>; sessionId: string }[] = [];
   const listeners: ((e: CdpEvent) => void)[] = [];
   const closes: (() => void)[] = [];
   let closed = false, next = 0, shot = 0;
   /** What the next screenshots show: a new image each time unless the page is set to stand still. */
   const view = { still: null as string | null, hold: false, release: undefined as (() => void) | undefined,
-    /** The next attachToTarget waits for `attached()`. */ holdAttach: false, attached: undefined as (() => void) | undefined };
+    /** The next attachToTarget waits for `attached()`. */ holdAttach: false, attached: undefined as (() => void) | undefined,
+    /** The hand's commands fail, as Chrome's would. */ failInput: false };
   const cdp: Cdp = {
     async call(method, params = {}, sessionId) {
       if (!CDP_ALLOWED.has(method)) throw new CdpRefused(method);
@@ -154,12 +159,20 @@ function fakeBrowser(pages: { id: string; url: string; title: string }[] = []) {
       }
       return {};
     },
+    async input(method, params, sessionId) {
+      if (!CDP_INPUT.has(method)) throw new CdpRefused(method);
+      if (closed) throw new Error('CDP connection closed');
+      inputs.push({ method, params, sessionId });
+      if (method === 'Page.getLayoutMetrics') return { cssLayoutViewport: { clientWidth: 1280, clientHeight: 720 } };
+      if (view.failInput) throw new Error(`CDP ${method} failed`);
+      return {};
+    },
     onEvent(fn) { listeners.push(fn); },
     onClose(fn) { if (closed) fn(); else closes.push(fn); },
     close() { if (closed) return; closed = true; for (const fn of closes) fn(); }
   };
   return {
-    cdp, calls, view,
+    cdp, calls, view, inputs,
     emit(e: CdpEvent) { for (const fn of listeners) fn(e); },
     tab(method: 'Target.targetCreated' | 'Target.targetInfoChanged', id: string, url: string, title = '', type = 'page') {
       const i = pages.findIndex(p => p.id === id);
@@ -186,9 +199,9 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
   const advance = async (ms: number) => { clock += ms; await vi.advanceTimersByTimeAsync(ms); };
   const last = () => emitted.at(-1);
 
-  function service(fs: ProcFs, browser?: ReturnType<typeof fakeBrowser>, panes: Record<string, number> = { 'ledge-otto': 100 }) {
+  function service(fs: ProcFs, browser?: ReturnType<typeof fakeBrowser>, panes: Record<string, number> = { 'ledge-otto': 100 }, fronts?: () => Iterable<BrowserSink>) {
     const connected: string[] = [];
-    const svc = createBrowserLive({ store, panePid: async n => panes[n] ?? null, emit: m => emitted.push(m), procfs: fs, now, intervalMs: 5000, debounceMs: 1000, captureMinMs: 5000, quietMs: 1000, fastMs: 500, stillMs: 3000,
+    const svc = createBrowserLive({ store, panePid: async n => panes[n] ?? null, emit: m => emitted.push(m), procfs: fs, now, intervalMs: 5000, debounceMs: 1000, captureMinMs: 5000, quietMs: 1000, fastMs: 500, stillMs: 3000, ...(fronts ? { fronts } : {}),
       connect: async url => { connected.push(url); if (!browser) throw new Error('ECONNREFUSED'); return browser.cdp; } });
     return { svc, connected };
   }
@@ -344,7 +357,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
       await svc.tick();
       return { svc, b };
     }
-    const sinkOf = () => { const got: (BrowserLive | BrowserFrame)[] = []; return { got, sink: (m: BrowserLive | BrowserFrame) => { got.push(m); } }; };
+    const sinkOf = () => { const got: Parameters<BrowserSink>[0][] = []; return { got, sink: (m: Parameters<BrowserSink>[0]) => { got.push(m); } }; };
 
     it('a front gets the state, the last image, then the film of the agent\'s tab; it stops when nobody watches', async () => {
       const { svc, b } = await liveOtto();
@@ -550,8 +563,192 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
       b.gone();
       const c = sinkOf();
       svc.watch('otto', c.sink);
-      expect(c.got.map(m => m.type === 'browser.frame' ? `frame:${m.live}` : m.state)).toEqual(['closed', 'frame:false']);
+      expect(c.got.map(m => m.type === 'browser.frame' ? `frame:${m.live}` : m.type === 'browser.live' ? m.state : m.type)).toEqual(['closed', 'frame:false']);
       expect(b.methods().filter(m => m === 'Page.startScreencast')).toEqual([]);
+      svc.stop();
+    });
+  });
+
+  // ---- the hand (docs/mockups/ledge-browser-take-control.html)
+  describe('the hand: the user clicks and types in the agent\'s page', () => {
+    /** What every local front got, and the fronts themselves. */
+    const frontOf = () => { const got: Parameters<BrowserSink>[0][] = []; const sink: BrowserSink = m => { got.push(m); }; return { got, sink, hands: () => got.filter(m => m.type === 'browser.hand') }; };
+    const SECRET = 'motdepasse-7Kq!';
+    const logText = () => (existsSync(paths().log) ? readFileSync(paths().log, 'utf8') : '');
+    async function handOtto(n = 2) {
+      store.upsert(session());
+      const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b\n' });
+      const b = fakeBrowser([{ id: 'T1', url: 'http://localhost/login', title: 'Connexion' }]);
+      const fronts = Array.from({ length: n }, frontOf);
+      const { svc } = service(fs, b, { 'ledge-otto': 100 }, () => fronts.map(f => f.sink));
+      await svc.tick();
+      return { svc, b, fronts };
+    }
+    const handSession = (b: ReturnType<typeof fakeBrowser>) => b.inputs.find(i => i.method === 'Page.enable')?.sessionId;
+
+    it('one front takes it: it is told « you », the others « other »; its CDP session follows the agent\'s tab, with its dialogs; a still says the page\'s CSS size', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.take('otto', a!.sink);
+      await advance(10);
+      expect(a!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'you' });
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'other' });
+      expect(b.calls).toContainEqual({ method: 'Target.attachToTarget', params: { targetId: 'T1', flatten: true } });
+      expect(handSession(b)).toBeDefined();
+      // Taking it watches: the still after taking reaches it, with the page's size in CSS px.
+      expect(a!.got.filter(m => m.type === 'browser.frame').at(-1)).toMatchObject({ width: 1280, height: 720 });
+      svc.stop();
+    });
+
+    it('a front without the hand: its input never reaches the page, it is told who has the hand, and nothing typed is logged', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.input('otto', a!.sink, { kind: 'text', text: SECRET });
+      svc.take('otto', a!.sink);
+      await advance(10);
+      svc.input('otto', other!.sink, { kind: 'text', text: SECRET });
+      svc.input('otto', other!.sink, { kind: 'key', type: 'keyDown', key: 'x', text: 'x' });
+      await advance(10);
+      expect(b.inputs.filter(i => i.method.startsWith('Input.'))).toEqual([]);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'other' });
+      expect(JSON.stringify([...a!.got, ...other!.got])).not.toContain(SECRET);
+      expect(logText()).toContain('an input from a front without the hand was dropped');
+      expect(logText()).not.toContain(SECRET);
+      svc.stop();
+    });
+
+    it('the holder\'s click, key and paste reach the agent\'s tab in order, on the hand\'s session; a still follows soon', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink);
+      await advance(10);
+      const shots = () => b.methods().filter(m => m === 'Page.captureScreenshot').length;
+      const before = shots();
+      svc.input('otto', a!.sink, { kind: 'mouse', type: 'mousePressed', x: 210.5, y: 96, button: 'left', clickCount: 1 });
+      svc.input('otto', a!.sink, { kind: 'mouse', type: 'mouseReleased', x: 210.5, y: 96, button: 'left', clickCount: 1 });
+      svc.input('otto', a!.sink, { kind: 'key', type: 'keyDown', key: 'é', code: 'Digit2', text: 'é' });
+      svc.input('otto', a!.sink, { kind: 'text', text: SECRET });
+      svc.input('otto', a!.sink, { kind: 'mouse', type: 'mouseWheel', x: 10, y: 10, deltaY: -120 });
+      await advance(10);
+      const sent = b.inputs.filter(i => i.method.startsWith('Input.'));
+      expect(sent.map(i => [i.method, i.params.type ?? i.params.text])).toEqual([
+        ['Input.dispatchMouseEvent', 'mousePressed'], ['Input.dispatchMouseEvent', 'mouseReleased'], ['Input.dispatchKeyEvent', 'keyDown'], ['Input.insertText', SECRET], ['Input.dispatchMouseEvent', 'mouseWheel']
+      ]);
+      expect(sent[0]!.params).toEqual({ type: 'mousePressed', x: 210.5, y: 96, button: 'left', clickCount: 1 });
+      expect(sent[4]!.params).toMatchObject({ deltaX: 0, deltaY: -120, button: 'none' });
+      expect(new Set(sent.map(i => i.sessionId))).toEqual(new Set([handSession(b)]));
+      await advance(250);
+      expect(shots()).toBeGreaterThan(before);
+      expect(logText()).not.toContain(SECRET);
+      svc.stop();
+    });
+
+    it('a CDP error on an input is logged by its method only, never with what was typed', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink);
+      await advance(10);
+      b.view.failInput = true;
+      svc.input('otto', a!.sink, { kind: 'text', text: SECRET });
+      await advance(10);
+      expect(logText()).toContain('an input got no answer (Input.insertText)');
+      expect(logText()).not.toContain(SECRET);
+      svc.stop();
+    });
+
+    it('taken in another window: the first is told it was taken, the second has it; the page\'s session stays', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.take('otto', a!.sink);
+      await advance(10);
+      const first = handSession(b);
+      svc.take('otto', other!.sink);
+      await advance(10);
+      expect(a!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'other', ended: 'taken' });
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'you' });
+      expect(b.inputs.filter(i => i.method === 'Page.enable').map(i => i.sessionId)).toEqual([first]);
+      // Now the first window's input is the one dropped.
+      svc.input('otto', a!.sink, { kind: 'key', type: 'char', text: 'a' });
+      svc.input('otto', other!.sink, { kind: 'key', type: 'char', text: 'b' });
+      await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Input.dispatchKeyEvent').map(i => i.params.text)).toEqual(['b']);
+      svc.stop();
+    });
+
+    it('how it ends: given back, the holder\'s socket gone, the browser closing, unwatching; a take while not live is refused', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.take('otto', a!.sink); await advance(10);
+      svc.give('otto', a!.sink); await advance(10);
+      expect(a!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none', ended: 'given' });
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none' });
+      expect(b.inputs.map(i => i.method)).toContain('Page.disable');
+      // A give from a front that does not hold it changes nothing.
+      svc.take('otto', a!.sink); await advance(10);
+      svc.give('otto', other!.sink); await advance(10);
+      expect(a!.hands().at(-1)).toMatchObject({ holder: 'you' });
+      // The holder's socket goes: the others are told it is nobody's, and why.
+      svc.unwatchAll(a!.sink); await advance(10);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none', ended: 'disconnected' });
+      // Unwatching gives it back too.
+      svc.take('otto', other!.sink); await advance(10);
+      svc.unwatch('otto', other!.sink); await advance(10);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none', ended: 'given' });
+      // The browser closes under the holder.
+      svc.take('otto', other!.sink); await advance(10);
+      b.destroy('T1'); b.gone(); await advance(10);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none', ended: 'closed' });
+      // Not live any more: refused.
+      svc.take('otto', other!.sink); await advance(10);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'none', refused: 'not_live' });
+      svc.take('nobody', other!.sink);
+      expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'nobody', holder: 'none', refused: 'not_live' });
+      svc.stop();
+    });
+
+    it('the page\'s dialog goes to the holder only, holds the stills, is answered by it, and closes', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.take('otto', a!.sink); await advance(250);
+      const sid = handSession(b)!;
+      b.emit({ method: 'Page.javascriptDialogOpening', sessionId: sid, params: { type: 'confirm', message: 'Une session est déjà ouverte ailleurs. La fermer ?', url: 'http://localhost/login', hasBrowserHandler: false } });
+      expect(a!.got.at(-1)).toEqual({ type: 'browser.dialog', id: 'otto', kind: 'confirm', message: 'Une session est déjà ouverte ailleurs. La fermer ?', url: 'http://localhost/login' });
+      expect(other!.got.some(m => m.type === 'browser.dialog')).toBe(false);
+      // A click while it is open: no still, which the dialog would hold for 10 s.
+      const shots = b.methods().filter(m => m === 'Page.captureScreenshot').length;
+      svc.input('otto', a!.sink, { kind: 'mouse', type: 'mouseMoved', x: 1, y: 1 });
+      await advance(500);
+      expect(b.methods().filter(m => m === 'Page.captureScreenshot').length).toBe(shots);
+      svc.answer('otto', other!.sink, true);
+      svc.answer('otto', a!.sink, true, 'ignored for a confirm');
+      await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Page.handleJavaScriptDialog')).toEqual([{ method: 'Page.handleJavaScriptDialog', params: { accept: true }, sessionId: sid }]);
+      b.emit({ method: 'Page.javascriptDialogClosed', sessionId: sid, params: { result: true, userInput: '' } });
+      expect(a!.got.at(-1)).toEqual({ type: 'browser.dialog', id: 'otto', closed: true });
+      svc.stop();
+    });
+
+    it('a sign-in window opens: the hand follows it, and comes back to the page before when it closes', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink); await advance(10);
+      clock += 1000;
+      b.tab('Target.targetCreated', 'T2', 'http://localhost/sso', 'SSO');
+      await advance(10);
+      const attached = () => b.calls.filter(c => c.method === 'Target.attachToTarget' && c.params.flatten && b.inputs.some(i => i.method === 'Page.enable')).map(c => c.params.targetId);
+      expect(attached()).toContain('T2');
+      const last = b.inputs.filter(i => i.method === 'Page.enable').at(-1)!.sessionId;
+      svc.input('otto', a!.sink, { kind: 'key', type: 'char', text: '4' });
+      await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Input.dispatchKeyEvent').at(-1)!.sessionId).toBe(last);
+      b.destroy('T2');
+      await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Page.enable').length).toBe(3);
+      expect(a!.hands().at(-1)).toMatchObject({ holder: 'you' });
+      svc.stop();
+    });
+
+    it('a new front is told who has the hand; every command sent is in one of the two closed lists', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink); await advance(10);
+      const late = frontOf();
+      expect(svc.hands(late.sink)).toEqual([{ type: 'browser.hand', id: 'otto', holder: 'other' }]);
+      svc.input('otto', a!.sink, { kind: 'text', text: 'x' }); await advance(250);
+      for (const m of b.methods()) expect(CDP_ALLOWED.has(m)).toBe(true);
+      for (const i of b.inputs) expect(CDP_INPUT.has(i.method)).toBe(true);
+      expect([...CDP_INPUT].some(m => /^(Runtime|Page\.navigate|Target\.createTarget)/.test(m))).toBe(false);
       svc.stop();
     });
   });

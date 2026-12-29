@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { formatWho } from '../src/cli/who.js';
 import { CAPTURE_RAW_MAX, MESSAGE_MAX } from '@ledge/protocol';
-import { mapClaudeHook, mapHook, mapCursorHook, runHook, codexLedgeId, underCodexDaemon, identityContext, tasksContext, routinesContext, REPLY_MAX, INPUT_MAX, questionReplyText, toolOutput, trimInput } from '../src/cli/hook.js';
+import { mapClaudeHook, mapHook, mapCursorHook, runHook, codexLedgeId, underCodexDaemon, identityContext, BROWSER_HAND_LINE, tasksContext, routinesContext, REPLY_MAX, INPUT_MAX, questionReplyText, toolOutput, trimInput } from '../src/cli/hook.js';
 import type { Routine, Session, Weekday } from '@ledge/protocol';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
@@ -581,6 +581,27 @@ describe('session identity (SessionStart additionalContext)', () => {
     // And how to give work that must not get lost.
     for (const t of [text, codex]) expect(t).toContain('`ledge task give <nom> "<titre>" "<détail>"`');
     for (const t of [text, codex]) expect(t).toContain('`ledge task give ledge "<question>" "<options, ta recommandation>"`');
+  });
+
+  it('the hand on its browser: told only where the live view works, a Claude whose Playwright opens the CDP port', async () => {
+    expect(identityContext({ name: 'Pim', tool: 'claude', project: 'x', cwd: '/w', browserHand: true })).toContain(BROWSER_HAND_LINE);
+    expect(BROWSER_HAND_LINE).toContain('prendre la main dans « Navigateur »');
+    expect(identityContext({ name: 'Pim', tool: 'claude', project: 'x', cwd: '/w' })).not.toContain('Navigateur');
+    const store = new Store();
+    store.upsert(pim());
+    const srv = await startServer({ store, tmux: {} as never, port: 0 });
+    const home = mkdtempSync(join(tmpdir(), 'ledge-hand-home-')), was = process.env.HOME;
+    mkdirSync(join(home, '.claude'));
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { PLAYWRIGHT_MCP_CONFIG: '~/pw.json' } }));
+    process.env.LEDGE_SESSION = '7f3a'; process.env.HOME = home;
+    const start = async () => context(await runHook('SessionStart', JSON.stringify({ session_id: 'u-1', cwd: '/w/ledge-wt', source: 'startup' }), { port: srv.port })).additionalContext;
+    try {
+      writeFileSync(join(home, 'pw.json'), '{"browser":{"launchOptions":{"args":[]}}}');
+      expect(await start()).not.toContain(BROWSER_HAND_LINE);
+      writeFileSync(join(home, 'pw.json'), '{"browser":{"launchOptions":{"args":["--remote-debugging-port=0"]}}}');
+      if (process.platform === 'win32') expect(await start()).not.toContain(BROWSER_HAND_LINE);
+      else expect(await start()).toContain(BROWSER_HAND_LINE);
+    } finally { await srv.close(); if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }
   });
 
   it('a launched session is told its current Ledge name (a rename wins over LEDGE_NAME), with the daemon\'s branch', async () => {

@@ -1,11 +1,11 @@
-import { BROWSER_FRAME_MAX, BROWSER_TITLE_MAX, BROWSER_URL_MAX, type BrowserClosedHow, type BrowserFrame, type BrowserLive, type BrowserState, type Session } from '@ledge/protocol';
+import { BROWSER_DIALOG_TEXT_MAX, BROWSER_FRAME_MAX, BROWSER_TITLE_MAX, BROWSER_URL_MAX, type BrowserClosedHow, type BrowserDialog, type BrowserFrame, type BrowserHand, type BrowserInputEvent, type BrowserLive, type BrowserState, type Session } from '@ledge/protocol';
 import type { Store } from '../store.js';
 import { log } from '../../log.js';
 import { connectCdp, type Cdp, type CdpEvent, type ConnectCdp } from './cdp.js';
 import { findBrowsers, processTable, realProcFs, type ProcFs } from './proc.js';
 
-/** What a front watching a session receives: its browser's state, the last image, the film. */
-export type BrowserSink = (m: BrowserLive | BrowserFrame) => void;
+/** What a front receives: a session's browser's state, the last image, the film; who has the hand, the page's dialogs. */
+export type BrowserSink = (m: BrowserLive | BrowserFrame | BrowserHand | BrowserDialog) => void;
 
 export interface BrowserLiveDeps {
   store: Store;
@@ -13,6 +13,10 @@ export interface BrowserLiveDeps {
   panePid: (tmuxSession: string) => Promise<number | null>;
   /** Every change of a session's browser, for the local fronts. */
   emit: (m: BrowserLive) => void;
+  /** The local fronts now, each by its sink: each is told who has the hand, as it sees it. */
+  fronts?: () => Iterable<BrowserSink>;
+  /** After the holder's input, a still image this soon: the film can stay silent (an open drop-down list). */
+  handStillMs?: number;
   procfs?: ProcFs;
   connect?: ConnectCdp;
   now?: () => number;
@@ -47,6 +51,20 @@ interface Track {
   captureTimer?: NodeJS.Timeout; stillTimer?: NodeJS.Timeout;
   lastCaptureAt: number; capturing: boolean;
   sent?: string;
+  hand?: Hand;
+}
+
+/**
+ * The user's hand on the session's page: its holder (one front), the CDP session its input goes on (the agent's tab in
+ * front, followed), the page's open dialog, the page's CSS size. Inputs wait for `ready`, in order, and never for each other.
+ */
+interface Hand {
+  holder: BrowserSink;
+  targetId?: string; sessionId?: string;
+  ready: Promise<void>;
+  dialog?: { kind: NonNullable<BrowserDialog['kind']>; message: string; url?: string; defaultPrompt?: string };
+  size?: { width: number; height: number };
+  stillTimer?: NodeJS.Timeout;
 }
 
 /** The agent's tabs: pages, not Chrome's own (its omnibox popup, devtools, extensions). */
@@ -73,6 +91,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   const quietMs = deps.quietMs ?? 1000;
   const fastMs = deps.fastMs ?? 500;
   const stillMs = deps.stillMs ?? 3000;
+  const handStillMs = deps.handStillMs ?? 200;
+  const fronts = deps.fronts ?? (() => []);
   const tracks = new Map<string, Track>();
   const pokes = new Map<string, NodeJS.Timeout>();
   /** A pane's program lives as long as its session: asked of tmux once, again only when it is gone from the processes. */
@@ -134,10 +154,13 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     }
     publish(t);
     void refilm(t);
+    if (t.hand) { if (t.state === 'live' && t.cdp) followHand(t); else release(t, 'closed'); }
   }
 
   function onEvent(t: Track, e: CdpEvent): void {
     if (e.method === 'Page.screencastFrame') return onFrame(t, e);
+    if (e.method === 'Page.javascriptDialogOpening' || e.method === 'Page.javascriptDialogClosed') return onDialog(t, e);
+    if (e.method === 'Target.detachedFromTarget' && t.hand && e.params.sessionId === t.hand.sessionId) { delete t.hand.sessionId; delete t.hand.targetId; delete t.hand.dialog; return followHand(t); }
     if (e.method === 'Target.detachedFromTarget' && t.film && e.params.sessionId === t.film.sessionId) { stopStill(t); delete t.film; return void refilm(t); }
     const info = e.params.targetInfo as { targetId?: string; type?: string; url?: string; title?: string } | undefined;
     if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
@@ -245,6 +268,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   }
 
   function forget(id: string, t: Track): void {
+    if (t.hand) release(t, 'closed');
     t.cdp?.close(); stopStill(t);
     if (t.captureTimer) clearTimeout(t.captureTimer);
     tracks.delete(id);
@@ -296,6 +320,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   async function capture(t: Track): Promise<void> {
     // While a front watches, the film's frames are the image kept; an image being taken already (the film's), taken after it.
     if (t.film || !t.cdp) return;
+    // A page dialog holds every screenshot until it is answered.
+    if (t.hand?.dialog) return;
     if (t.capturing) return scheduleCapture(t);
     t.capturing = true;
     try {
@@ -329,7 +355,9 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
 
   function frame(t: Track, data: string, of: { url?: string; title?: string; page?: string }, width?: number, height?: number): void {
     const at = iso();
-    const w = width && width > 0 ? Math.round(width) : undefined, h = height && height > 0 ? Math.round(height) : undefined;
+    let w = width && width > 0 ? Math.round(width) : undefined, h = height && height > 0 ? Math.round(height) : undefined;
+    // While the hand is held every image says the page's CSS size, which the holder's clicks are placed in.
+    if (t.hand) { if (w && h) t.hand.size = { width: w, height: h }; else if (t.hand.size) { w = t.hand.size.width; h = t.hand.size.height; } }
     send(t, { type: 'browser.frame', id: t.id, data, at, ...(w ? { width: w } : {}), ...(h ? { height: h } : {}), ...(of.page ? { page: of.page } : {}), live: true });
     t.image = { data, at, url: of.url, title: of.title, ...(of.page ? { page: of.page } : {}), ...(w ? { width: w } : {}), ...(h ? { height: h } : {}) };
     // The image's date reaches the other fronts at the pace of the images kept without a viewer.
@@ -386,7 +414,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   async function still(t: Track): Promise<void> {
     const f = t.film;
     if (!f) return;
-    if (t.capturing || now() - f.lastCastAt < quietMs) return scheduleStill(t, quietMs);
+    if (t.capturing || t.hand?.dialog || now() - f.lastCastAt < quietMs) return scheduleStill(t, quietMs);
     t.capturing = true;
     let changed = false;
     try {
@@ -397,6 +425,109 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     if (t.film !== f) return;
     f.delay = changed ? fastMs : Math.min(f.delay * 2, stillMs);
     scheduleStill(t, f.delay);
+  }
+
+  // ---- the hand: the user clicks and types in the agent's page (docs/mockups/ledge-browser-take-control.html)
+
+  /** Who has the hand on `t`, as `front` sees it. */
+  const handFor = (t: Track, front: BrowserSink, extra: Pick<BrowserHand, 'ended' | 'refused'> = {}): BrowserHand =>
+    ({ type: 'browser.hand', id: t.id, holder: !t.hand ? 'none' : t.hand.holder === front ? 'you' : 'other', ...extra });
+
+  /** Every local front is told who has the hand now; `lost`, the front that had it, why it ended. */
+  function tellHand(t: Track, why?: { ended: NonNullable<BrowserHand['ended']>; lost?: BrowserSink }): void {
+    for (const f of fronts()) {
+      const ended = why && f === why.lost ? why.ended : why?.ended === 'disconnected' ? 'disconnected' : undefined;
+      f(handFor(t, f, ended ? { ended } : {}));
+    }
+  }
+
+  const dialogMessage = (t: Track, d: NonNullable<Hand['dialog']>): BrowserDialog =>
+    ({ type: 'browser.dialog', id: t.id, kind: d.kind, message: d.message, ...(d.url !== undefined ? { url: d.url } : {}), ...(d.defaultPrompt !== undefined ? { defaultPrompt: d.defaultPrompt } : {}) });
+
+  /** The hand's CDP session follows the agent's tab in front (a sign-in popup, then the page before it), with its dialogs. */
+  function followHand(t: Track): void {
+    const h = t.hand, top = active(t);
+    if (!h || !top || h.targetId === top[0]) return;
+    const targetId = top[0];
+    h.ready = h.ready.then(async () => {
+      const cdp = t.cdp;
+      if (t.hand !== h || !cdp || h.targetId === targetId) return;
+      if (h.sessionId) { const old = h.sessionId; delete h.sessionId; delete h.dialog; await cdp.call('Target.detachFromTarget', { sessionId: old }).catch(() => {}); }
+      try {
+        const { sessionId } = await cdp.call('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string };
+        if (t.hand !== h) { await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {}); return; }
+        h.sessionId = sessionId; h.targetId = targetId;
+        await cdp.input('Page.enable', {}, sessionId);
+        await readSize(t, h);
+      } catch (e) { log(`browser of ${t.id}: the hand could not follow the page (${(e as Error).message})`); }
+      handStill(t, 0);
+    });
+  }
+
+  /** The page's CSS size, which a still does not say. */
+  async function readSize(t: Track, h: Hand): Promise<void> {
+    if (!t.cdp || !h.sessionId) return;
+    const m = await t.cdp.input('Page.getLayoutMetrics', {}, h.sessionId).catch(() => null) as { cssLayoutViewport?: { clientWidth?: number; clientHeight?: number } } | null;
+    const v = m?.cssLayoutViewport;
+    if (v && typeof v.clientWidth === 'number' && typeof v.clientHeight === 'number' && v.clientWidth > 0 && v.clientHeight > 0) h.size = { width: Math.round(v.clientWidth), height: Math.round(v.clientHeight) };
+  }
+
+  /** A still soon after the holder's input, whatever the film does; none while a dialog holds the page. */
+  function handStill(t: Track, delay = handStillMs): void {
+    const h = t.hand;
+    if (!h || stopped) return;
+    if (h.stillTimer) clearTimeout(h.stillTimer);
+    h.stillTimer = setTimeout(() => {
+      delete h.stillTimer;
+      if (t.hand !== h || h.dialog) return;
+      if (t.capturing) return handStill(t);
+      t.capturing = true;
+      void (async () => {
+        await readSize(t, h);
+        const img = await shoot(t);
+        if (img && t.hand === h && img.data !== t.image?.data) frame(t, img.data, img);
+      })().catch(e => log(`browser of ${t.id}: no image after input (${(e as Error).message})`)).finally(() => { t.capturing = false; });
+    }, delay);
+    h.stillTimer.unref?.();
+  }
+
+  function onDialog(t: Track, e: CdpEvent): void {
+    const h = t.hand;
+    if (!h || e.sessionId !== h.sessionId) return;
+    if (e.method === 'Page.javascriptDialogClosed') {
+      if (!h.dialog) return;
+      delete h.dialog;
+      h.holder({ type: 'browser.dialog', id: t.id, closed: true });
+      return handStill(t);
+    }
+    const p = e.params as { type?: unknown; message?: unknown; url?: unknown; defaultPrompt?: unknown };
+    const kind = p.type === 'alert' || p.type === 'confirm' || p.type === 'prompt' || p.type === 'beforeunload' ? p.type : 'alert';
+    h.dialog = {
+      kind, message: cut(typeof p.message === 'string' ? p.message : '', BROWSER_DIALOG_TEXT_MAX)!,
+      ...(typeof p.url === 'string' ? { url: cut(p.url, BROWSER_URL_MAX) } : {}),
+      ...(typeof p.defaultPrompt === 'string' && kind === 'prompt' ? { defaultPrompt: cut(p.defaultPrompt, BROWSER_DIALOG_TEXT_MAX) } : {})
+    };
+    h.holder(dialogMessage(t, h.dialog));
+  }
+
+  /** The hand ends: its CDP session is let go; every front is told, the one that had it why. */
+  function release(t: Track, ended: NonNullable<BrowserHand['ended']>, lost?: BrowserSink): void {
+    const h = t.hand;
+    if (!h) return;
+    delete t.hand;
+    if (h.stillTimer) clearTimeout(h.stillTimer);
+    const cdp = t.cdp, sessionId = h.sessionId;
+    if (cdp && sessionId) void cdp.input('Page.disable', {}, sessionId).catch(() => {}).then(() => cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {}));
+    if (h.dialog && ended !== 'disconnected') h.holder({ type: 'browser.dialog', id: t.id, closed: true });
+    tellHand(t, { ended, lost: ended === 'disconnected' ? undefined : lost ?? h.holder });
+  }
+
+  /** CDP's own parameters for one input of the holder: what it typed goes nowhere else. */
+  function cdpInput(i: BrowserInputEvent): [string, Record<string, unknown>] {
+    const defined = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+    if (i.kind === 'mouse') return ['Input.dispatchMouseEvent', defined({ type: i.type, x: i.x, y: i.y, button: i.button ?? 'none', buttons: i.buttons, clickCount: i.clickCount, modifiers: i.modifiers, ...(i.type === 'mouseWheel' ? { deltaX: i.deltaX ?? 0, deltaY: i.deltaY ?? 0 } : {}) })];
+    if (i.kind === 'key') return ['Input.dispatchKeyEvent', defined({ type: i.type, key: i.key, code: i.code, text: i.text, unmodifiedText: i.unmodifiedText, modifiers: i.modifiers, windowsVirtualKeyCode: i.windowsVirtualKeyCode, nativeVirtualKeyCode: i.windowsVirtualKeyCode, location: i.location, autoRepeat: i.autoRepeat })];
+    return ['Input.insertText', { text: i.text }];
   }
 
   return {
@@ -437,11 +568,61 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     },
     unwatch(id: string, sink: BrowserSink): void {
       const t = tracks.get(id);
+      if (t?.hand?.holder === sink) release(t, 'given');
       if (!t?.watchers.delete(sink)) return;
       void refilm(t);
     },
-    /** A front gone: it watches nothing any more. */
-    unwatchAll(sink: BrowserSink): void { for (const t of tracks.values()) if (t.watchers.delete(sink)) void refilm(t); },
+    /** A front gone: it watches nothing any more, and the hand it had is nobody's. */
+    unwatchAll(sink: BrowserSink): void {
+      for (const t of tracks.values()) {
+        if (t.hand?.holder === sink) release(t, 'disconnected');
+        if (t.watchers.delete(sink)) void refilm(t);
+      }
+    },
+    /** The front takes the hand on the session's page, from another front if one had it; it then watches the session. */
+    take(id: string, sink: BrowserSink): void {
+      const t = tracks.get(id);
+      if (!t || !store.get(id) || t.state !== 'live' || !t.cdp) return sink(t ? handFor(t, sink, { refused: 'not_live' }) : { type: 'browser.hand', id, holder: 'none', refused: 'not_live' });
+      if (!t.watchers.has(sink)) this.watch(id, sink);
+      const had = t.hand, before = had?.holder;
+      if (before === sink) return sink(handFor(t, sink));
+      // Taken from another front: the page's CDP session and its dialog stay, the holder changes.
+      const hand: Hand = had ?? { holder: sink, ready: Promise.resolve() };
+      hand.holder = sink; t.hand = hand;
+      tellHand(t, before ? { ended: 'taken', lost: before } : undefined);
+      followHand(t);
+      if (hand.dialog) sink(dialogMessage(t, hand.dialog));
+      handStill(t, 0);
+    },
+    /** The holder gives the hand back. From another front: told who has it, nothing else. */
+    give(id: string, sink: BrowserSink): void {
+      const t = tracks.get(id);
+      if (!t) return sink({ type: 'browser.hand', id, holder: 'none' });
+      if (t.hand?.holder !== sink) return sink(handFor(t, sink));
+      release(t, 'given');
+    },
+    /** One input of the holder, on the page, in order, without waiting for the one before (a click may open a dialog). */
+    input(id: string, sink: BrowserSink, input: BrowserInputEvent): void {
+      const t = tracks.get(id), h = t?.hand;
+      if (!t || !h || h.holder !== sink) { log(`browser of ${id}: an input from a front without the hand was dropped`); return sink(t ? handFor(t, sink) : { type: 'browser.hand', id, holder: 'none' }); }
+      const [method, params] = cdpInput(input);
+      void h.ready.then(() => {
+        const cdp = t.cdp;
+        if (t.hand !== h || !cdp || !h.sessionId) return;
+        cdp.input(method, params, h.sessionId).catch(() => log(`browser of ${id}: an input got no answer (${method})`));
+      });
+      handStill(t);
+    },
+    /** The holder's answer to the page's dialog. */
+    answer(id: string, sink: BrowserSink, accept: boolean, text?: string): void {
+      const t = tracks.get(id), h = t?.hand;
+      if (!t || !h || h.holder !== sink) return sink(t ? handFor(t, sink) : { type: 'browser.hand', id, holder: 'none' });
+      if (!h.dialog || !h.sessionId || !t.cdp) return;
+      const params: Record<string, unknown> = { accept, ...(text !== undefined && h.dialog.kind === 'prompt' ? { promptText: text } : {}) };
+      void t.cdp.input('Page.handleJavaScriptDialog', params, h.sessionId).catch(() => log(`browser of ${id}: the dialog was not answered`));
+    },
+    /** For a new front: each session whose hand someone holds. */
+    hands(sink: BrowserSink): BrowserHand[] { return [...tracks.values()].filter(t => t.hand).map(t => handFor(t, sink)); },
     /** Each session's browser that is not `none`, for a new front. */
     states(): BrowserLive[] { return [...tracks.values()].filter(t => t.state !== 'none').map(message); }
   };
