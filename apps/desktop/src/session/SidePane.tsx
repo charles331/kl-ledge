@@ -81,6 +81,8 @@ export interface SidePaneProps {
   items: readonly ThreadItem[] | undefined; seat: boolean;
   /** « dans le fil » on a capture: its tool row lit in the thread; `covered` as for onLight. */
   onShowInThread(toolId: string, covered: boolean): void;
+  /** « Envoyer » after the hand on the agent's page is given back: the reply field's path. */
+  onTell?(text: string, back: (text: string) => void): boolean;
   /** For a subagent tab (D6): live clock, session age label, navigation and thread callbacks. */
   now?: number; since?: string; dispatch?: (a: NavAction) => void;
   onChange?: (path: string) => void; onCapture?: (toolId: string, index: number) => void;
@@ -181,7 +183,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
           : tab.kind === 'diff' ? <DiffTab key={active} path={tab.path} head={head} files={files} cwd={session.cwd} onAllChanges={p.onAllChanges} />
           : tab.kind === 'plan' ? <PlanTab key={active} entry={plan(tab.key)} path={pathOf(tab)} head={head} onDocument={p.onDocument} />
           : tab.kind === 'browser' ? <BrowserPane key={`${active}:${session.id}`} captures={p.captures} focus={p.captureFocus} client={p.client} session={session} helperName={p.helperName} items={p.items} seat={p.seat}
-              head={head} onShowInThread={id => p.onShowInThread(id, covered())} onClose={() => p.onClose(active)} />
+              head={head} onShowInThread={id => p.onShowInThread(id, covered())} onClose={() => p.onClose(active)} split={split} onSplit={onSplit} onTell={p.onTell} />
           : tab.kind === 'helper' && p.dispatch ? <HelperPane key={active} client={p.client} session={session} helperId={tab.id} items={p.items}
               now={p.now ?? Date.now()} since={p.since ?? ''} dispatch={p.dispatch} buttons={buttons}
               onChange={p.onChange ?? (() => {})} onCapture={p.onCapture} onDocument={p.onDocument} planOpen={p.planOpen ?? null} onPlan={p.onPlan ?? (() => {})} />

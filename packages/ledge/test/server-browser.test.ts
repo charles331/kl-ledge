@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { paths } from '../src/paths.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserFrame, BrowserLive, Session } from '@ledge/protocol';
@@ -19,16 +20,21 @@ const LIVE: BrowserLive = { type: 'browser.live', id: 'a', state: 'live', tabs: 
 
 /** The service as the server drives it: what it was asked, and the fronts that watch. */
 function fakeService() {
-  const pokes: string[] = [], watched: [string, BrowserSink][] = [], gone: BrowserSink[] = [];
+  const pokes: string[] = [], watched: [string, BrowserSink][] = [], gone: BrowserSink[] = [], hand: unknown[][] = [];
   const svc: BrowserLiveService = {
     tick: async () => {}, start() {}, stop() {},
     poke(id) { pokes.push(id); },
     watch(id, sink) { watched.push([id, sink]); sink(LIVE); },
     unwatch() {},
     unwatchAll(sink) { gone.push(sink); },
-    states: () => [LIVE]
+    states: () => [LIVE],
+    take(id, sink) { hand.push(['take', id]); sink({ type: 'browser.hand', id, holder: 'you' }); },
+    give(id) { hand.push(['give', id]); },
+    input(id, _sink, input) { hand.push(['input', id, input.kind]); },
+    answer(id, _sink, accept) { hand.push(['answer', id, accept]); },
+    hands: () => []
   };
-  return { svc, pokes, watched, gone };
+  return { svc, pokes, watched, gone, hand };
 }
 
 describe('server: the agent\'s browser, live', () => {
@@ -82,6 +88,31 @@ describe('server: the agent\'s browser, live', () => {
     c.send({ type: 'browser.enable', rid: 'r2', confirmed: true });
     expect(await c.next('browser.enabled')).toEqual({ type: 'browser.enabled', rid: 'r2', outcome: 'enabled', path: config });
     expect(JSON.parse(readFileSync(config, 'utf8')).browser.launchOptions.args).toEqual(['--disable-software-rasterizer', '--remote-debugging-port=0']);
+    c.close(); await srv.close();
+  });
+
+  it('the hand: the capability, take, input, answer and give reach the service from a local front; a refused one is logged by its type only', async () => {
+    const f = fakeService();
+    const srv = await startServer({ store, tmux, port: 0, home, browserLive: f.svc, daemon: { version: '0.92.0', install: 'npm', systemd: false } });
+    const c = await connect({ port: srv.port });
+    const snap = await c.next('snapshot') as { daemon?: { browserHand?: boolean } };
+    expect(snap.daemon?.browserHand).toBe(true);
+    c.send({ type: 'browser.take', id: 'a' });
+    expect(await c.next('browser.hand')).toEqual({ type: 'browser.hand', id: 'a', holder: 'you' });
+    c.send({ type: 'browser.input', id: 'a', input: { kind: 'text', text: 'secret-typed-1' } });
+    c.send({ type: 'browser.dialog.answer', id: 'a', accept: false });
+    c.send({ type: 'browser.give', id: 'a' });
+    await vi.waitFor(() => expect(f.hand).toEqual([['take', 'a'], ['input', 'a', 'text'], ['answer', 'a', false], ['give', 'a']]));
+    // An input the schema refuses (a key that is a sentence): its error and the log name the type, never what was typed.
+    const SECRET = 'secret-typed-2-much-too-long-for-a-key';
+    c.send({ type: 'browser.input', id: 'a', input: { kind: 'key', type: 'keyDown', text: SECRET } } as never);
+    const err = await c.next('error');
+    expect(err).toMatchObject({ request: 'browser.input', code: 'invalid' });
+    expect(JSON.stringify(err)).not.toContain(SECRET);
+    const logged = existsSync(paths().log) ? readFileSync(paths().log, 'utf8') : '';
+    expect(logged).toContain('invalid message: browser.input');
+    expect(logged).not.toContain(SECRET);
+    expect(logged).not.toContain('secret-typed-1');
     c.close(); await srv.close();
   });
 });

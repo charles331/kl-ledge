@@ -21,7 +21,7 @@ import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQue
 import { OpenRigRoleDetailSchema, OpenRigRoleDuplicateSchema, OpenRigRoleDuplicatedSchema, OpenRigRoleFileContentSchema, OpenRigRoleFileSchema, OpenRigRoleListSchema, OpenRigRoleSchema, OpenRigRolesSchema, OpenRigRoleWriteSchema, OpenRigRoleWrittenSchema } from './openrigRoles.js';
 import { DocumentReadSchema, DocumentContentSchema, DocumentErrorSchema } from './documents.js';
 import { MockupsListSchema, MockupsListingSchema } from './mockups.js';
-import { BrowserEnableSchema, BrowserEnabledSchema, BrowserFrameSchema, BrowserLiveSchema, BrowserUnwatchSchema, BrowserWatchSchema } from './browser.js';
+import { BrowserDialogAnswerSchema, BrowserDialogSchema, BrowserEnableSchema, BrowserEnabledSchema, BrowserFrameSchema, BrowserGiveSchema, BrowserHandSchema, BrowserInputSchema, BrowserLiveSchema, BrowserTakeSchema, BrowserUnwatchSchema, BrowserWatchSchema } from './browser.js';
 import { TermExitSchema, TermInputSchema, TermOpenedSchema, TermOutputSchema, TermResizeSchema, TermShellSchema, TermSizeSchema, TermUnwatchSchema, TermWatchSchema } from './term.js';
 import { SshAliasSchema } from './ssh.js';
 import { MachinesSchema } from './machines.js';
@@ -192,6 +192,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.role.write`: writes the coordinator's role (#163). */ openrigRoleWrite: z.boolean().optional(),
   /** Takes `session.broadcast` (its `ledge bridge` too, on this machine): a client sends it only when this is set. */ broadcast: z.boolean().optional(),
   /** Sends `browser.live` and answers `browser.watch`, `browser.unwatch` and `browser.enable`: the agent's browser, live. */ browserLive: z.boolean().optional(),
+  /** Takes `browser.take`, `browser.give`, `browser.input` and `browser.dialog.answer`: the user's hand on the agent's page. */ browserHand: z.boolean().optional(),
   /** Answers `term.watch` and `term.shell`: the pane and the shells as a tmux control stream, xterm.js the only emulator. */ terminalStream: z.boolean().optional(),
   /** Sends `usage.state` (each harness's account limits, the alerts, the threshold) and takes `usage.set` and `usage.ack`. */ usage: z.boolean().optional(),
   /** `term.watch` also streams an OpenRig seat (`@` in its tmux name), through a control client on the seat's own tmux server.
@@ -220,6 +221,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   BrowserLiveSchema,
   BrowserFrameSchema,
   BrowserEnabledSchema,
+  BrowserHandSchema,
+  BrowserDialogSchema,
   TermOpenedSchema,
   TermOutputSchema,
   TermSizeSchema,
@@ -389,6 +392,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   BrowserWatchSchema,
   BrowserUnwatchSchema,
   BrowserEnableSchema,
+  BrowserTakeSchema,
+  BrowserGiveSchema,
+  BrowserInputSchema,
+  BrowserDialogAnswerSchema,
   TermWatchSchema,
   TermShellSchema,
   TermUnwatchSchema,

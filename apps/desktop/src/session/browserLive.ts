@@ -156,8 +156,10 @@ export function useBrowserFrames(client: DaemonClient, id: string, on: boolean, 
         clearTimeout(timer); timer = setTimeout(count, FPS_WINDOW_MS);
       }
     });
-    client.send({ type: 'browser.watch', id });
     return () => { off(); clearTimeout(timer); times.current = []; setFps(null); client.send({ type: 'browser.unwatch', id }); };
-  }, [client, id, on, state, snapshotSeq]);
+  }, [client, id, on]);
+  // Watched again, without an unwatch first, when the state changes or a snapshot arrives (a reconnection): an unwatch from the
+  // front that has the hand gives it back (docs/mockups/ledge-browser-take-control.html), and a second watch is harmless.
+  useEffect(() => { if (on) client.send({ type: 'browser.watch', id }); }, [client, id, on, state, snapshotSeq]);
   return { frame, fps };
 }

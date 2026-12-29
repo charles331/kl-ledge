@@ -827,6 +827,25 @@ details.rig-raw pre,.rig-bad .rawbox{margin:6px 0 0;padding:8px 10px;border:1px 
 .browser-confirm p{margin:0}
 .browser-confirm code{font:11px 'Geist Mono',monospace}
 .browser-confirm-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+/* Taking the hand in the agent's page (docs/mockups/ledge-browser-take-control.html): blue instead of red, the band under the
+   address, the page's own dialog drawn over the image, and the message to the agent once the hand is given back. */
+.browser-screen.hand{border:2px solid var(--info);cursor:default;outline:none;background:var(--well)}
+.browser-screen.hand:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--info) 30%,transparent)}
+.browser-hand-badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--info);background:color-mix(in srgb,var(--info) 12%,transparent);border:1px solid color-mix(in srgb,var(--info) 40%,transparent);white-space:nowrap}
+.browser-band{display:flex;align-items:center;gap:8px;flex-shrink:0;padding:7px 10px;border-radius:var(--radius-md);font-size:12px;line-height:17px;color:var(--muted-foreground);background:color-mix(in srgb,var(--info) 8%,transparent)}
+.browser-band.warn{color:var(--warning);background:color-mix(in srgb,var(--warning) 12%,transparent)}
+.browser-band kbd{font:11px 'Geist Mono',monospace;padding:1px 5px;border:1px solid var(--border);border-radius:4px;background:var(--well);color:var(--foreground);white-space:nowrap}
+.browser-band svg{flex:none}
+.browser-tell{display:flex;flex-direction:column;gap:8px;flex-shrink:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--card);font-size:12.5px}
+.browser-tell strong{font-weight:500}
+.browser-tell-row{display:flex;gap:8px;flex-wrap:wrap}
+.browser-tell input,.browser-dialog input{flex:1 1 200px;min-width:0;height:30px;padding:0 10px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--background);color:var(--foreground);font:inherit}
+.browser-tell .ledge-btn,.browser-dialog .ledge-btn{height:30px!important;font-size:12px!important;padding:0 10px!important;gap:6px!important}
+.browser-dialog{position:absolute;z-index:2;left:50%;top:24px;transform:translateX(-50%);width:min(360px,calc(100% - 32px));display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--popover);color:var(--popover-foreground);box-shadow:var(--shadow-overlay,0 12px 32px rgb(0 0 0/.35));font-size:12.5px;line-height:18px;cursor:default}
+.browser-dialog p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+.browser-dialog-btns{display:flex;justify-content:flex-end;gap:8px}
+.browser-dim{position:absolute;inset:0;z-index:1;background:rgb(0 0 0/.35)}
+.browser-driver{white-space:nowrap}
 
 /* The heading's line: model · effort · context · duration (docs/mockups/ledge-harness-usage.html, « En-tête de session »). */
 .session-meta{position:relative;display:inline-block;font-size:11.5px;overflow:visible;white-space:nowrap;line-height:1}

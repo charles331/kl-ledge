@@ -641,7 +641,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
           {p.ide && !barInField && sessionBar(false)}
         </div>
         {paneShown && (
-          <SidePane tabs={tabs} active={activeTab!} onActive={setActiveTab} onClose={closeTab} split={p.split} onSplit={onSplit}
+          <SidePane tabs={tabs} active={activeTab!} onActive={setActiveTab} onClose={closeTab} split={p.split} onSplit={onSplit} onTell={(text, back) => p.decisions.reply(session, text, back)}
             onAllChanges={p.onAllChanges} onDocument={openDoc} session={session} files={files} client={p.client} plans={plans} convs={convs}
             onLight={lightMessage} captures={captures} captureFocus={captureFocus} items={items} seat={seat !== null} helperName={helperName} onShowInThread={showCapture}
             onOpenPeer={(peer, item) => p.dispatch({ type: 'open', id: peer.id, ...(item !== undefined && { item }) })}

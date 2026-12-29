@@ -9,6 +9,8 @@ import { SHELL_ICONS } from '../shell/icons';
 import { cls } from '../shell/cls';
 import { openUrl } from '../tauri/bridge';
 import { BrowserTab, type CaptureFocus } from './BrowserTab';
+import { HandSide, TellBox } from './BrowserHand';
+import { actedSince, handSplit, type PageSize } from './browserHandInput';
 import type { Capture } from './captures';
 import { clock } from './exchanges';
 import {
@@ -26,6 +28,10 @@ export interface BrowserPaneProps {
   head(title: string, path: string, extra?: ReactNode): ReactNode;
   onShowInThread(toolId: string): void;
   onClose(): void;
+  /** The pane's share of the page: taking the hand enlarges it, giving it back restores it. */
+  split?: number; onSplit?(v: number): void;
+  /** « Envoyer » in « Main rendue. Prévenir Otto ? »: the text sent by the reply field's path; `back` gives it back if refused. */
+  onTell?(text: string, back: (text: string) => void): boolean;
 }
 
 /** How long « Otto a rouvert son navigateur » stays (design-ux 6). */
@@ -67,6 +73,51 @@ export function BrowserPane(p: BrowserPaneProps): JSX.Element {
   const watching = shown === 'direct' && (kind === 'live' || kind === 'closed');
   const { frame, fps } = useBrowserFrames(p.client, session.id, watching, browser?.state, pageOf(browser), wantedPage(browser));
 
+  // Taking the hand (docs/mockups/ledge-browser-take-control.html): offered when the session's daemon takes it, on this machine.
+  // The daemon decides who holds it; this front only shows what it says.
+  const canHand = useDaemonSelector(s => s.daemon?.browserHand === true) && isLocal(session);
+  const connected = useDaemonSelector(s => s.status === 'open');
+  const holder = useDaemonSelector(s => s.hands.get(session.id)?.holder);
+  const dialog = useDaemonSelector(s => s.dialogs.get(session.id));
+  const held = connected && holder === 'you' && kind === 'live';
+  // « Main rendue. Prévenir Otto ? » with its text (null: not shown); `lost`: the browser closed while this front held it.
+  const [tell, setTell] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  // The hand going back by the button or Maj Échap: only those offer the message.
+  const offer = useRef(false);
+  const since = useRef<number | null>(null);
+  const before = useRef<number | null>(null);
+  const resize = useRef(p.onSplit);
+  resize.current = p.onSplit;
+  useEffect(() => {
+    if (held) {
+      since.current = Date.now(); setTell(null); setLost(false);
+      if (p.split !== undefined && resize.current) { before.current = p.split; resize.current(handSplit(p.split)); }
+      return;
+    }
+    if (since.current === null) return;
+    since.current = null;
+    if (before.current !== null) { resize.current?.(before.current); before.current = null; }
+    if (offer.current) setTell(tb.tellText);
+    offer.current = false;
+  }, [held]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => p.client.onMessage(m => { if (m.type === 'browser.hand' && m.id === session.id && m.ended === 'closed') setLost(true); }), [p.client, session.id]);
+  useEffect(() => { if (kind === 'live' && !held) setLost(false); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const take = () => { setTell(null); p.client.send({ type: 'browser.take', id: session.id }); };
+  const giveBack = (offerIt: boolean) => { offer.current = offerIt; p.client.send({ type: 'browser.give', id: session.id }); };
+  // « Captures », the pane closed or another session: the hand goes back, without the message (the tab hidden: HandSide).
+  useEffect(() => { if (held && shown !== 'direct') giveBack(false); }, [held, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  useEffect(() => () => {
+    if (heldNow.current) p.client.send({ type: 'browser.give', id: session.id });
+    if (before.current !== null) resize.current?.(before.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const sendTell = (text: string) => {
+    setTell(null);
+    if (p.onTell && !p.onTell(text, back => setTell(back))) setTell(text);
+  };
+
   if (!hasDirect(kind)) return <BrowserTab captures={captures} focus={p.focus} client={p.client} session={session} helperName={p.helperName} head={p.head} onShowInThread={p.onShowInThread} onClose={p.onClose} />;
 
   const sw = (
@@ -89,14 +140,24 @@ export function BrowserPane(p: BrowserPaneProps): JSX.Element {
     <>
       {head(tb.tab, '')}
       <div className="side-body browser-live">
-        {kind === 'live' ? <LiveSide key={pageOf(browser)} session={session} browser={browser!} frame={frame} fps={fps} seat={p.seat} reopened={reopened} action={p.seat ? null : lastActionOf(p.items)} onShowInThread={p.onShowInThread} />
-          : kind === 'closed' ? <ClosedSide session={session} browser={browser!} frame={frame} seat={p.seat} />
+        {kind === 'live' && held ? <HandSide session={session} client={p.client} frame={handFrame(browser!, frame)} size={sizeOf(frame)} dialog={dialog}
+            address={<UrlLine url={browser!.url} title={browser!.title} seat={p.seat} closed={false} image />}
+            agent={p.seat ? null : actedSince(lastActionOf(p.items), since.current)} onGive={giveBack} />
+          : kind === 'live' ? <LiveSide key={pageOf(browser)} session={session} browser={browser!} frame={frame} fps={fps} seat={p.seat} reopened={reopened} action={p.seat ? null : lastActionOf(p.items)} onShowInThread={p.onShowInThread}
+            onTake={canHand ? take : undefined}
+            tell={tell !== null ? <TellBox key={tell} session={session} initial={tell} onSend={sendTell} onSkip={() => setTell(null)} /> : null} />
+          : kind === 'closed' ? <ClosedSide session={session} browser={browser!} frame={frame} seat={p.seat} lost={lost} />
           : kind === 'off' ? <OffSide session={session} client={p.client} />
           : <RemoteSide session={session} onCaptures={() => setSide('captures')} />}
       </div>
     </>
   );
 }
+
+/** While the hand is held, the film's image of the page followed (a late frame of another page never shows). */
+const handFrame = (b: BrowserLive, f: Frame | null): Frame | null => (!f ? null : b.page === undefined || f.page === undefined || f.page === b.page ? f : null);
+/** The page's CSS size, which frames carry while the hand is held: clicks are mapped onto it. */
+const sizeOf = (f: Frame | null): PageSize | null => (f?.width && f.height ? { width: f.width, height: f.height } : null);
 
 /** The address line: the page's address and title; for an OMP seat (or a page without address), « Navigateur de l'agent ». */
 function UrlLine({ url, title, seat, closed, image }: { url?: string; title?: string; seat: boolean; closed: boolean; image: boolean }): JSX.Element {
@@ -119,7 +180,7 @@ function UrlLine({ url, title, seat, closed, image }: { url?: string; title?: st
   );
 }
 
-function LiveSide({ session, browser, frame, fps, seat, reopened, action, onShowInThread }: { session: Session; browser: BrowserLive; frame: Frame | null; fps: number | null; seat: boolean; reopened: boolean; action: BrowserAction | null; onShowInThread(toolId: string): void }): JSX.Element {
+function LiveSide({ session, browser, frame, fps, seat, reopened, action, onShowInThread, onTake, tell }: { session: Session; browser: BrowserLive; frame: Frame | null; fps: number | null; seat: boolean; reopened: boolean; action: BrowserAction | null; onShowInThread(toolId: string): void; onTake?(): void; tell: ReactNode }): JSX.Element {
   const { t } = useI18n();
   const tb = t.session.browser;
   // Live, a frame of the film (since the page last changed, useBrowserFrames); the image the daemon kept only when it is of
@@ -142,15 +203,16 @@ function LiveSide({ session, browser, frame, fps, seat, reopened, action, onShow
         <span className="browser-driver"><SessionBot session={session} size={14} />{tb.driver(session.name)}</span>
         <span className="spacer" />
         {fps !== null && <span className="browser-fps mono">{tb.fps(fps)}</span>}
+        {onTake && <Button variant="outline" size="sm" onClick={onTake} title={tb.takeTitle}><Icon d={SHELL_ICONS.hand} size={13} />{tb.take}</Button>}
       </div>
       <UrlLine url={browser.url} title={browser.title} seat={seat} closed={false} image />
       <div className={cls('browser-screen live', !shown && 'wait')} title={tb.readOnly(session.name)} data-testid="browser-screen">
         {shown ? <img src={shown.src} alt={tb.live} draggable={false} /> : late && <span className="muted">{tb.waiting}</span>}
         {reopened && <div className="browser-toast" role="status"><i className="live-dot" aria-hidden="true" />{tb.reopened(session.name)}</div>}
       </div>
-      {seat
+      {tell ?? (seat
         ? <div className="browser-last"><span className="muted">{tb.using(session.name, clock(browser.since ?? new Date().toISOString()))}</span></div>
-        : action && <LastAction action={action} onShowInThread={onShowInThread} />}
+        : action && <LastAction action={action} onShowInThread={onShowInThread} />)}
     </>
   );
 }
@@ -175,7 +237,7 @@ function LastAction({ action, onShowInThread }: { action: BrowserAction; onShowI
   );
 }
 
-function ClosedSide({ session, browser, frame, seat }: { session: Session; browser: BrowserLive; frame: Frame | null; seat: boolean }): JSX.Element {
+function ClosedSide({ session, browser, frame, seat, lost }: { session: Session; browser: BrowserLive; frame: Frame | null; seat: boolean; lost: boolean }): JSX.Element {
   const { t } = useI18n();
   const tb = t.session.browser;
   const url = browser.url ?? browser.image?.url;
@@ -193,6 +255,7 @@ function ClosedSide({ session, browser, frame, seat }: { session: Session; brows
         {open && <Button variant="outline" size="sm" onClick={() => openUrl(url)}><Icon d={ICONS.external.d} size={13} />{tb.openMine}</Button>}
       </div>
       <UrlLine url={url} title={title} seat={seat} closed image={image} />
+      {lost && <div className="browser-band warn" role="status"><Icon d={ICONS.warning.d} size={14} /><span>{tb.handClosed(session.name)}</span></div>}
       <div className={cls('browser-screen closed', !image && 'wait')} data-testid="browser-screen">
         {image ? <><img src={frame.src} alt={tb.closed} draggable={false} /><span className="browser-stamp">{tb.lastImage(clock(browser.image!.at))}</span></> : <span className="muted">{tb.noImage}</span>}
       </div>

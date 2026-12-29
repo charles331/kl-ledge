@@ -1,4 +1,4 @@
-import { openRigUpdateActs, joinPath, samePath, broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type OperatorResult, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive } from '@ledge/protocol';
+import { openRigUpdateActs, joinPath, samePath, broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type OperatorResult, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive, type BrowserHand, type BrowserDialog } from '@ledge/protocol';
 import { createDaemonClient, type DaemonClient, type DaemonStatus } from './client';
 import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, qualify, shellCommand, splitId, terminalCommand, type BroadcastResult, type MachineConfig, type MobileError, type MachineState } from './machines';
 import type { TokenSource } from './token';
@@ -10,7 +10,10 @@ import type { RemoteProjects } from './machines';
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 type Peer = { config: MachineConfig; client: DaemonClient; status: DaemonStatus; fresh: boolean; snapshot: Snapshot | null; previews: Map<string, string[]>;
   /** Its sessions' browser (browser.live), the ones not `none`: sent again after each snapshot the fleet publishes. */
-  browsers: Map<string, BrowserLive>; off: (() => void)[]; error?: string; restarting?: boolean };
+  browsers: Map<string, BrowserLive>;
+  /** Who has the hand on a session's page (browser.hand, held only) and the page's open dialog (browser.dialog), as its daemon
+   *  told this front: sent again after each snapshot the fleet publishes, like `browsers`. */
+  hands: Map<string, BrowserHand>; dialogs: Map<string, BrowserDialog>; off: (() => void)[]; error?: string; restarting?: boolean };
 const toWire = (list: MachineConfig[]): Machine[] => list.map(({ id, label, ssh, disabled }) => ({ id, label, ...(ssh ? { ssh } : {}), ...(disabled ? { disabled: true } : {}) }));
 /** The commands tracked as a machine's operation in flight (`operations`, set in `send`): their answer, their refusal or the machine's drop ends it. */
 const OPERATIONS: ReadonlySet<string> = new Set(['session.launch']);
@@ -415,6 +418,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     emit({ type: 'snapshot', sessions: [...peers.values()].filter(p => available(p) || stale(p)).flatMap(p => p.snapshot!.sessions.map(s => session(p, s))), recents: available(peers.get(selected)) ? peers.get(selected)!.snapshot!.recents : [], launcher: primary?.launcher, daemon: primary?.daemon });
     for (const p of peers.values()) if (available(p) || stale(p)) for (const [id, lines] of p.previews) emit({ type: 'session.preview', id: qualify(p.config.id, id), lines });
     for (const p of peers.values()) if (available(p)) for (const b of p.browsers.values()) emit({ ...b, id: qualify(p.config.id, b.id) });
+    for (const p of peers.values()) if (available(p)) { for (const h of p.hands.values()) emit({ ...h, id: qualify(p.config.id, h.id) }); for (const d of p.dialogs.values()) emit({ ...d, id: qualify(p.config.id, d.id) }); }
     const next = status(); if (next !== lastStatus) { lastStatus = next; statuses.forEach(fn => fn(next)); }
     listeners.forEach(fn => fn());
     recordClones();
@@ -491,7 +495,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'update.failed') p.restarting = false;
     if (m.type === 'snapshot') {
       if (p.config.ssh && m.sshAlias !== p.config.ssh) { p.error = 'Update the local Ledge daemon: SSH transport is unavailable'; p.client.close(); publish(); return; }
-      p.snapshot = m; p.fresh = true; p.error = undefined; p.restarting = false; p.previews.clear(); p.browsers.clear(); publish();
+      p.snapshot = m; p.fresh = true; p.error = undefined; p.restarting = false; p.previews.clear(); p.browsers.clear(); p.hands.clear(); p.dialogs.clear(); publish();
       if (machine === 'local') askTasks(p);
       // Its routines, asked again at each snapshot (a reconnection), from a daemon that announces them only.
       if (m.daemon?.routines) p.client.send({ type: 'routine.list', rid: `routines-${++routineSeq}` });
@@ -499,11 +503,15 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     }
     // A session's traffic is relayed as it came, qualified; a peer without a snapshot yet has nothing to relay against.
     if (m.type === 'session.updated') { if (p.snapshot) p.snapshot = { ...p.snapshot, sessions: [...p.snapshot.sessions.filter(s => s.id !== m.session.id), m.session] }; if (available(p)) emit({ type: 'session.updated', session: session(p, m.session) }); refresh(); return; }
-    if (m.type === 'session.removed') { if (p.snapshot) p.snapshot = { ...p.snapshot, sessions: p.snapshot.sessions.filter(s => s.id !== m.id) }; p.previews.delete(m.id); p.browsers.delete(m.id); emit({ ...m, id: qualify(machine, m.id) }); refresh(); return; }
+    if (m.type === 'session.removed') { if (p.snapshot) p.snapshot = { ...p.snapshot, sessions: p.snapshot.sessions.filter(s => s.id !== m.id) }; p.previews.delete(m.id); p.browsers.delete(m.id); p.hands.delete(m.id); p.dialogs.delete(m.id); emit({ ...m, id: qualify(machine, m.id) }); refresh(); return; }
     if (m.type === 'recents') { if (p.snapshot) p.snapshot = { ...p.snapshot, recents: m.recents }; if (machine === selected && available(p)) emit(m); refresh(); return; }
     // The agent's browser (docs/mockups/ledge-browser-live.html): its state kept to send again after a snapshot, its frames relayed as they come.
     if (m.type === 'browser.live') { if (m.state === 'none') p.browsers.delete(m.id); else p.browsers.set(m.id, m); if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     if (m.type === 'browser.frame') { if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
+    // The hand on the agent's page (docs/mockups/ledge-browser-take-control.html): a held hand and an open dialog kept to send
+    // again after a snapshot; a dialog goes with the hand.
+    if (m.type === 'browser.hand') { if (m.holder === 'none') p.hands.delete(m.id); else p.hands.set(m.id, m); if (m.holder !== 'you') p.dialogs.delete(m.id); if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
+    if (m.type === 'browser.dialog') { if (m.closed) p.dialogs.delete(m.id); else p.dialogs.set(m.id, m); if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     // The agent screen (spec 2026-11-04): the same bytes, with the session qualified, from whichever machine runs it.
     if (m.type === 'term.opened' || m.type === 'term.output' || m.type === 'term.size' || m.type === 'term.exit') { if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     if (m.type === 'session.preview') { p.previews.set(m.id, m.lines); if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
@@ -761,7 +769,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   }
   function add(c: MachineConfig) {
     const client = makeClient({ url: machineUrl(c, configs[0]!), token: opts.token });
-    const p: Peer = { config: c, client, status: 'connecting', fresh: false, snapshot: null, previews: new Map(), browsers: new Map(), off: [] }; peers.set(c.id, p);
+    const p: Peer = { config: c, client, status: 'connecting', fresh: false, snapshot: null, previews: new Map(), browsers: new Map(), hands: new Map(), dialogs: new Map(), off: [] }; peers.set(c.id, p);
     p.off.push(client.onMessage(m => receive(p, m)), client.onStatus(s => {
       const shown = shows(p);
       p.status = s;

@@ -402,7 +402,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
   const SEATS_EVERY_MS = 30_000;
   /** The agents' own browsers, live (docs/mockups/ledge-browser-live.html); its changes go to the local fronts once they exist. */
   let emitBrowser: (m: ServerMessage) => void = () => {};
-  const browserLive = opts.browserLive ?? createBrowserLive({ store, panePid: async name => (tmux.panePid ? tmux.panePid(name) : null), emit: m => emitBrowser(m) });
+  const browserLive = opts.browserLive ?? createBrowserLive({ store, panePid: async name => (tmux.panePid ? tmux.panePid(name) : null), emit: m => emitBrowser(m), fronts: () => shellReplies });
   // An OMP seat drives its browser through `eval`: its result is a moment to keep an image.
   const ompSeats = opts.ompSeats ?? createOmpSeats({ store, onTool: (id, tool) => { if (tool === 'eval' || /browser/i.test(tool)) browserLive.poke(id); } });
   ompSeats.start();
@@ -1103,7 +1103,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, packs: true, packsFile: true, packsGallery: true, packsShare: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, mockups: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, packs: true, packsFile: true, packsGallery: true, packsShare: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigNews: true, openrigPersonClass: true, mockups: true, openrigBoard: true, openrigTasks: true, openrigArchive: true, openrigInfra: true, openrigSeats: true, openrigMap: true, ...(platform === 'win32' ? {} : { openrigSpecs: true }), ...(updates ? { openrigUpdate: true } : {}), browserLive: true, browserHand: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1116,6 +1116,7 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
     const on = notices.current(); if (on) reply({ type: 'operator.state', ...on }); // what the island should show (urgent asks, decisions)
     if (forge) reply(forge.state()); // the pull and merge requests of the sessions' branches
     for (const m of browserLive.states()) reply(m); // last: the agents' browsers that are not `none`
+    for (const m of browserLive.hands(reply)) reply(m); // and whose page someone has the hand on
   };
   const preview = (id: string, lines: string[]) => {
     if (!store.get(id)) return;
@@ -2180,6 +2181,11 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       case 'snapshot.request': return sendSnapshot(reply);
       case 'browser.watch': return browserLive.watch(msg.id, reply);
       case 'browser.unwatch': return browserLive.unwatch(msg.id, reply);
+      // The user's hand on the agent's page: this machine's fronts only (a bridge, an SSH link and the phone carry none).
+      case 'browser.take': return browserLive.take(msg.id, reply);
+      case 'browser.give': return browserLive.give(msg.id, reply);
+      case 'browser.input': return browserLive.input(msg.id, reply, msg.input);
+      case 'browser.dialog.answer': return browserLive.answer(msg.id, reply, msg.accept, msg.text);
       case 'term.watch': {
         if (!panes) return reply({ type: 'term.exit', id: msg.id, why: 'failed' });
         const s = store.get(msg.id);
@@ -3069,7 +3075,10 @@ export async function startServer(opts: { store: Store; /** Tests: where `packs.
       let raw: unknown;
       try { raw = JSON.parse(String(data)); msg = parseClientMessage(raw); }
       catch (e) {
-        log(`invalid message: ${(e as Error).message}`);
+        const kind = (raw as { type?: unknown } | undefined)?.type;
+        // A browser message refused: its type only, since zod's text can quote a value, and what the user typed in the
+        // agent's page goes in no log.
+        log(typeof kind === 'string' && kind.startsWith('browser.') ? `invalid message: ${kind.slice(0, 64)}` : `invalid message: ${(e as Error).message}`);
         // The type and the id it carried, when it has them: a newer front's value this daemon does not know is refused by
         // name, for that very session, at once (not left to the front's own timeout).
         // Only a session's id: a mobile.* id names a pairing or a device, never a session a front would fail.

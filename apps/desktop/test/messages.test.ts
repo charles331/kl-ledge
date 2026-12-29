@@ -55,6 +55,9 @@ describe('the bundle', () => {
 
   it('the built main chunk carries neither language: each comes in a chunk of its own', async () => {
     const { build } = await import('vite');
+    // The « What's up ? » manifests are embedded in the main chunk on purpose and quote the UI's words (0.91.0 names « Nouvelle
+    // session »): this build leaves them out, so only the catalogue is looked at.
+    vi.stubEnv('LEDGE_WHATS_UP_DIR', resolve(__dirname, 'no-whats-up'));
     const out = await build({ root: resolve(__dirname, '..'), mode: 'production', logLevel: 'silent', build: { write: false } }) as Rollup.RollupOutput;
     const chunks = out.output.filter((o): o is Rollup.OutputChunk => o.type === 'chunk');
     const main = chunks.find(c => c.isEntry)!;
@@ -67,5 +70,6 @@ describe('the bundle', () => {
       expect(main.code.includes(s), `the main chunk carries « ${s} »`).toBe(false);
       expect(holding(s)).toEqual(['fr']);
     }
+    vi.unstubAllEnvs();
   }, 60_000);
 });
