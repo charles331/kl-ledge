@@ -1,6 +1,7 @@
 # Taking the hand in the agent's browser
 
-Status: approach approved by the owner on 2026-12-29 ("oui"). The mockup awaits the owner's approval.
+Status: approach approved by the owner on 2026-12-29 ("oui"), then the mockup the same day ("ok pour la maquette c'est gooh"), asked
+together with the new wording of « Activer le direct… » below.
 Mockup: `docs/mockups/ledge-browser-take-control.html` (sources in `docs/mockups/browser-take-control/`).
 
 ## Why
@@ -44,7 +45,7 @@ The mockup is the reference for screens and texts. The rules that do not show in
 - New messages are `browser.*`, so `isBrowserMessage` keeps them off bridges and SSH links; the phone never receives them.
   A test covers both.
 - The text of « Activer le direct… » says Ledge watches « sans jamais cliquer ni taper ». It is no longer true and must be
-  reworded, with the owner's agreement on the words: « sans cliquer ni taper, sauf quand vous prenez la main ».
+  reworded, in the words put to the owner with the mockup: « sans cliquer ni taper, sauf quand vous prenez la main ».
 - The live view keeps the last image in memory. It can show an address typed in a form; a password field shows dots.
 
 ## What was tried (2026-12-29)
