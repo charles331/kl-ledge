@@ -140,7 +140,8 @@ function fakeBrowser(pages: { id: string; url: string; title: string }[] = []) {
   /** What the next screenshots show: a new image each time unless the page is set to stand still. */
   const view = { still: null as string | null, hold: false, release: undefined as (() => void) | undefined,
     /** The next attachToTarget waits for `attached()`. */ holdAttach: false, attached: undefined as (() => void) | undefined,
-    /** The hand's commands fail, as Chrome's would. */ failInput: false };
+    /** The hand's commands fail, as Chrome's would. */ failInput: false,
+    /** attachToTarget to these targets fails (a popup closed before the attach). */ failAttach: new Set<string>() };
   const cdp: Cdp = {
     async call(method, params = {}, sessionId) {
       if (!CDP_ALLOWED.has(method)) throw new CdpRefused(method);
@@ -148,6 +149,7 @@ function fakeBrowser(pages: { id: string; url: string; title: string }[] = []) {
       calls.push({ method, params, ...(sessionId ? { sessionId } : {}) });
       if (method === 'Target.getTargets') return { targetInfos: pages.map(p => ({ targetId: p.id, type: 'page', url: p.url, title: p.title })) };
       if (method === 'Target.attachToTarget') {
+        if (view.failAttach.has(String(params.targetId))) throw new Error('No target with given id found');
         const sessionId = `S${++next}`;
         if (view.holdAttach) { view.holdAttach = false; await new Promise<void>(r => { view.attached = r; }); }
         return { sessionId };
@@ -662,6 +664,17 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
       expect(a!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'other', ended: 'taken' });
       expect(other!.hands().at(-1)).toEqual({ type: 'browser.hand', id: 'otto', holder: 'you' });
       expect(b.inputs.filter(i => i.method === 'Page.enable').map(i => i.sessionId)).toEqual([first]);
+      // An input of the first window still waiting for the page's session when the second takes it does not go out.
+      b.view.holdAttach = true;
+      clock += 1000;
+      b.tab('Target.targetCreated', 'T3', 'http://localhost/sso', 'SSO');
+      await advance(10);
+      svc.input('otto', other!.sink, { kind: 'key', type: 'char', text: 'w' });
+      svc.take('otto', a!.sink);
+      b.view.attached!();
+      await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Input.dispatchKeyEvent').map(i => i.params.text)).toEqual([]);
+      svc.take('otto', other!.sink); await advance(10);
       // Now the first window's input is the one dropped.
       svc.input('otto', a!.sink, { kind: 'key', type: 'char', text: 'a' });
       svc.input('otto', other!.sink, { kind: 'key', type: 'char', text: 'b' });
@@ -737,6 +750,78 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
       await advance(10);
       expect(b.inputs.filter(i => i.method === 'Page.enable').length).toBe(3);
       expect(a!.hands().at(-1)).toMatchObject({ holder: 'you' });
+      svc.stop();
+    });
+
+    it('taken on a still page already watched: the holder still gets an image with the page\'s size, so its first click can be placed', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      b.view.still = '/9j/static';
+      svc.watch('otto', a!.sink);
+      await vi.waitFor(() => expect(b.methods()).toContain('Page.startScreencast'));
+      const film = b.calls.find(c => c.method === 'Page.startScreencast')!;
+      b.emit({ method: 'Page.screencastFrame', sessionId: film.sessionId, params: { data: '/9j/static', sessionId: 1, metadata: { deviceWidth: 1280, deviceHeight: 720 } } });
+      await advance(5000);
+      const before = a!.got.length;
+      svc.take('otto', a!.sink);
+      await advance(1000);
+      const after = a!.got.slice(before).filter(m => m.type === 'browser.frame');
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.at(-1)).toMatchObject({ data: '/9j/static', width: 1280, height: 720 });
+      svc.stop();
+    });
+
+    it('a sign-in window closed before the hand could follow it: the hand comes back to the page before, and its keys reach it', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink); await advance(10);
+      b.view.failAttach.add('T2');
+      clock += 1000;
+      b.tab('Target.targetCreated', 'T2', 'http://localhost/sso', 'SSO');
+      await advance(10);
+      b.destroy('T2');
+      await advance(10);
+      clock += 1000;
+      b.retitle('T1', 'Connexion · 2');
+      await advance(10);
+      svc.input('otto', a!.sink, { kind: 'key', type: 'char', text: 'y' });
+      await advance(10);
+      const sent = b.inputs.filter(i => i.method === 'Input.dispatchKeyEvent');
+      expect(sent.map(i => i.params.text)).toEqual(['y']);
+      expect(sent[0]!.sessionId).toBe(b.inputs.filter(i => i.method === 'Page.enable').at(-1)!.sessionId);
+      expect(a!.hands().at(-1)).toMatchObject({ holder: 'you' });
+      svc.stop();
+    });
+
+    it('the hand\'s session goes while a dialog is open: the holder is told the dialog is gone', async () => {
+      const { svc, b, fronts: [a] } = await handOtto(1);
+      svc.take('otto', a!.sink); await advance(10);
+      const sid = handSession(b)!;
+      b.emit({ method: 'Page.javascriptDialogOpening', sessionId: sid, params: { type: 'alert', message: 'Session expirée' } });
+      b.emit({ method: 'Target.detachedFromTarget', params: { sessionId: sid } });
+      expect(a!.got.at(-1)).toEqual({ type: 'browser.dialog', id: 'otto', closed: true });
+      svc.stop();
+    });
+
+    it('the hand ends with a dialog open: its session is kept, the next taker gets the dialog and answers it there; the dialog\'s end lets it go', async () => {
+      const { svc, b, fronts: [a, other] } = await handOtto();
+      svc.take('otto', a!.sink); await advance(250);
+      const sid = handSession(b)!;
+      b.emit({ method: 'Page.javascriptDialogOpening', sessionId: sid, params: { type: 'confirm', message: 'Quitter ?' } });
+      svc.give('otto', a!.sink); await advance(10);
+      expect(a!.got.filter(m => m.type === 'browser.dialog').at(-1)).toEqual({ type: 'browser.dialog', id: 'otto', closed: true });
+      expect(b.calls.filter(c => c.method === 'Target.detachFromTarget').map(c => c.params.sessionId)).not.toContain(sid);
+      // No screenshot while it is open: Chrome holds them until it is answered.
+      const shots = b.methods().filter(m => m === 'Page.captureScreenshot').length;
+      svc.take('otto', other!.sink); await advance(500);
+      expect(other!.got.filter(m => m.type === 'browser.dialog').at(-1)).toEqual({ type: 'browser.dialog', id: 'otto', kind: 'confirm', message: 'Quitter ?' });
+      expect(b.methods().filter(m => m === 'Page.captureScreenshot').length).toBe(shots);
+      svc.answer('otto', other!.sink, true); await advance(10);
+      expect(b.inputs.filter(i => i.method === 'Page.handleJavaScriptDialog').at(-1)).toEqual({ method: 'Page.handleJavaScriptDialog', params: { accept: true }, sessionId: sid });
+      // Given back again, then the agent answers it: the kept session is let go.
+      b.emit({ method: 'Page.javascriptDialogOpening', sessionId: sid, params: { type: 'alert', message: 'Encore' } });
+      svc.give('otto', other!.sink); await advance(10);
+      b.emit({ method: 'Page.javascriptDialogClosed', sessionId: sid, params: { result: true } });
+      await advance(10);
+      expect(b.calls.filter(c => c.method === 'Target.detachFromTarget').map(c => c.params.sessionId)).toContain(sid);
       svc.stop();
     });
 

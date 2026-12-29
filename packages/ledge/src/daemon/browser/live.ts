@@ -52,6 +52,11 @@ interface Track {
   lastCaptureAt: number; capturing: boolean;
   sent?: string;
   hand?: Hand;
+  /**
+   * The hand ended while the page's dialog was open: its CDP session is kept, since Chrome lets only a session enabled
+   * when the dialog opened see and answer it. The next taker gets it; the dialog's end lets it go.
+   */
+  left?: Hand;
 }
 
 /**
@@ -64,6 +69,8 @@ interface Hand {
   ready: Promise<void>;
   dialog?: { kind: NonNullable<BrowserDialog['kind']>; message: string; url?: string; defaultPrompt?: string };
   size?: { width: number; height: number };
+  /** The holder has had an image that says the page's CSS size: Desktop places no click before it. */
+  sized?: boolean;
   stillTimer?: NodeJS.Timeout;
 }
 
@@ -155,12 +162,14 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     publish(t);
     void refilm(t);
     if (t.hand) { if (t.state === 'live' && t.cdp) followHand(t); else release(t, 'closed'); }
+    if (t.left && (t.state !== 'live' || !t.cdp)) delete t.left;
   }
 
   function onEvent(t: Track, e: CdpEvent): void {
     if (e.method === 'Page.screencastFrame') return onFrame(t, e);
     if (e.method === 'Page.javascriptDialogOpening' || e.method === 'Page.javascriptDialogClosed') return onDialog(t, e);
-    if (e.method === 'Target.detachedFromTarget' && t.hand && e.params.sessionId === t.hand.sessionId) { delete t.hand.sessionId; delete t.hand.targetId; delete t.hand.dialog; return followHand(t); }
+    if (e.method === 'Target.detachedFromTarget' && t.left && e.params.sessionId === t.left.sessionId) { delete t.left; return; }
+    if (e.method === 'Target.detachedFromTarget' && t.hand && e.params.sessionId === t.hand.sessionId) { delete t.hand.sessionId; delete t.hand.targetId; dropDialog(t, t.hand); return followHand(t); }
     if (e.method === 'Target.detachedFromTarget' && t.film && e.params.sessionId === t.film.sessionId) { stopStill(t); delete t.film; return void refilm(t); }
     const info = e.params.targetInfo as { targetId?: string; type?: string; url?: string; title?: string } | undefined;
     if (e.method === 'Target.targetCreated' || e.method === 'Target.targetInfoChanged') {
@@ -269,6 +278,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
 
   function forget(id: string, t: Track): void {
     if (t.hand) release(t, 'closed');
+    delete t.left;
     t.cdp?.close(); stopStill(t);
     if (t.captureTimer) clearTimeout(t.captureTimer);
     tracks.delete(id);
@@ -321,7 +331,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     // While a front watches, the film's frames are the image kept; an image being taken already (the film's), taken after it.
     if (t.film || !t.cdp) return;
     // A page dialog holds every screenshot until it is answered.
-    if (t.hand?.dialog) return;
+    if (t.hand?.dialog || t.left?.dialog) return;
     if (t.capturing) return scheduleCapture(t);
     t.capturing = true;
     try {
@@ -357,7 +367,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     const at = iso();
     let w = width && width > 0 ? Math.round(width) : undefined, h = height && height > 0 ? Math.round(height) : undefined;
     // While the hand is held every image says the page's CSS size, which the holder's clicks are placed in.
-    if (t.hand) { if (w && h) t.hand.size = { width: w, height: h }; else if (t.hand.size) { w = t.hand.size.width; h = t.hand.size.height; } }
+    if (t.hand) { if (w && h) t.hand.size = { width: w, height: h }; else if (t.hand.size) { w = t.hand.size.width; h = t.hand.size.height; } if (w && h) t.hand.sized = true; }
     send(t, { type: 'browser.frame', id: t.id, data, at, ...(w ? { width: w } : {}), ...(h ? { height: h } : {}), ...(of.page ? { page: of.page } : {}), live: true });
     t.image = { data, at, url: of.url, title: of.title, ...(of.page ? { page: of.page } : {}), ...(w ? { width: w } : {}), ...(h ? { height: h } : {}) };
     // The image's date reaches the other fronts at the pace of the images kept without a viewer.
@@ -414,7 +424,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
   async function still(t: Track): Promise<void> {
     const f = t.film;
     if (!f) return;
-    if (t.capturing || t.hand?.dialog || now() - f.lastCastAt < quietMs) return scheduleStill(t, quietMs);
+    if (t.capturing || t.hand?.dialog || t.left?.dialog || now() - f.lastCastAt < quietMs) return scheduleStill(t, quietMs);
     t.capturing = true;
     let changed = false;
     try {
@@ -452,7 +462,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     h.ready = h.ready.then(async () => {
       const cdp = t.cdp;
       if (t.hand !== h || !cdp || h.targetId === targetId) return;
-      if (h.sessionId) { const old = h.sessionId; delete h.sessionId; delete h.dialog; await cdp.call('Target.detachFromTarget', { sessionId: old }).catch(() => {}); }
+      // The target goes with its session: a failed attach must not leave the old tab taken for the one followed.
+      if (h.sessionId) { const old = h.sessionId; delete h.sessionId; delete h.targetId; dropDialog(t, h); await cdp.call('Target.detachFromTarget', { sessionId: old }).catch(() => {}); }
       try {
         const { sessionId } = await cdp.call('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string };
         if (t.hand !== h) { await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {}); return; }
@@ -485,13 +496,36 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       void (async () => {
         await readSize(t, h);
         const img = await shoot(t);
-        if (img && t.hand === h && img.data !== t.image?.data) frame(t, img.data, img);
+        if (t.hand !== h) return;
+        // The same bytes are sent again until the holder has the page's size: a still page repaints nothing.
+        if (img && (img.data !== t.image?.data || !h.sized)) frame(t, img.data, img);
+        else if (!img && !h.sized && t.image) frame(t, t.image.data, t.image);
       })().catch(e => log(`browser of ${t.id}: no image after input (${(e as Error).message})`)).finally(() => { t.capturing = false; });
     }, delay);
     h.stillTimer.unref?.();
   }
 
+  /** The hand's session goes while its dialog was open: the holder's card goes too. */
+  function dropDialog(t: Track, h: Hand): void {
+    if (!h.dialog) return;
+    delete h.dialog;
+    if (t.hand === h) h.holder({ type: 'browser.dialog', id: t.id, closed: true });
+  }
+
+  /** Lets go of a session kept for a dialog nobody holds. */
+  function dropLeft(t: Track): void {
+    const l = t.left, cdp = t.cdp;
+    if (!l) return;
+    delete t.left;
+    if (cdp && l.sessionId) { const sessionId = l.sessionId; void cdp.input('Page.disable', {}, sessionId).catch(() => {}).then(() => cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {})); }
+  }
+
   function onDialog(t: Track, e: CdpEvent): void {
+    if (t.left && e.sessionId === t.left.sessionId) {
+      // The dialog left open was answered (by the agent, or the page went): its session is let go, the images go on.
+      if (e.method === 'Page.javascriptDialogClosed') { dropLeft(t); void refilm(t); }
+      return;
+    }
     const h = t.hand;
     if (!h || e.sessionId !== h.sessionId) return;
     if (e.method === 'Page.javascriptDialogClosed') {
@@ -517,8 +551,10 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     delete t.hand;
     if (h.stillTimer) clearTimeout(h.stillTimer);
     const cdp = t.cdp, sessionId = h.sessionId;
-    if (cdp && sessionId) void cdp.input('Page.disable', {}, sessionId).catch(() => {}).then(() => cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {}));
     if (h.dialog && ended !== 'disconnected') h.holder({ type: 'browser.dialog', id: t.id, closed: true });
+    // Chrome shows an open dialog to no session enabled after it: the one that sees it is kept for the next taker.
+    if (h.dialog && sessionId && cdp && ended !== 'closed') { t.left = h; return tellHand(t, { ended, lost: ended === 'disconnected' ? undefined : lost ?? h.holder }); }
+    if (cdp && sessionId) void cdp.input('Page.disable', {}, sessionId).catch(() => {}).then(() => cdp.call('Target.detachFromTarget', { sessionId }).catch(() => {}));
     tellHand(t, { ended, lost: ended === 'disconnected' ? undefined : lost ?? h.holder });
   }
 
@@ -586,9 +622,10 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       if (!t.watchers.has(sink)) this.watch(id, sink);
       const had = t.hand, before = had?.holder;
       if (before === sink) return sink(handFor(t, sink));
-      // Taken from another front: the page's CDP session and its dialog stay, the holder changes.
-      const hand: Hand = had ?? { holder: sink, ready: Promise.resolve() };
-      hand.holder = sink; t.hand = hand;
+      // Taken from another front, or left with a dialog open: the page's CDP session and its dialog stay, the holder changes.
+      const hand: Hand = had ?? t.left ?? { holder: sink, ready: Promise.resolve() };
+      delete t.left;
+      hand.holder = sink; hand.sized = false; t.hand = hand;
       tellHand(t, before ? { ended: 'taken', lost: before } : undefined);
       followHand(t);
       if (hand.dialog) sink(dialogMessage(t, hand.dialog));
@@ -608,7 +645,8 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
       const [method, params] = cdpInput(input);
       void h.ready.then(() => {
         const cdp = t.cdp;
-        if (t.hand !== h || !cdp || !h.sessionId) return;
+        // Taken by another front meanwhile: what the first one did before that does not reach the page.
+        if (t.hand !== h || h.holder !== sink || !cdp || !h.sessionId) return;
         cdp.input(method, params, h.sessionId).catch(() => log(`browser of ${id}: an input got no answer (${method})`));
       });
       handStill(t);
