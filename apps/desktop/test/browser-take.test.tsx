@@ -4,7 +4,7 @@ import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import type { BrowserLive, ClientMessage, ServerMessage, ThreadItem } from '@ledge/protocol';
 import { boot, closeDaemons } from './helpers';
 import { resetBrowserLive } from '../src/session/browserLive';
-import { HAND_SPLIT } from '../src/session/browserHand';
+import { HAND_SPLIT } from '../src/session/browserHandInput';
 
 // jsdom has no PointerEvent: a MouseEvent that carries a pointerId stands in, so a test's clicks keep their coordinates.
 if (typeof window.PointerEvent === 'undefined') {

@@ -10,7 +10,7 @@ import { cls } from '../shell/cls';
 import { openUrl } from '../tauri/bridge';
 import { BrowserTab, type CaptureFocus } from './BrowserTab';
 import { HandSide, TellBox } from './BrowserHand';
-import { actedSince, handSplit, type PageSize } from './browserHand';
+import { actedSince, handSplit, type PageSize } from './browserHandInput';
 import type { Capture } from './captures';
 import { clock } from './exchanges';
 import {

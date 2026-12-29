@@ -5,7 +5,7 @@ import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { SHELL_ICONS } from '../shell/icons';
-import { buttonOf, buttonsOf, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type Box, type KeyLike, type MouseButton, type PageSize } from './browserHand';
+import { buttonOf, buttonsOf, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type Box, type KeyLike, type MouseButton, type PageSize } from './browserHandInput';
 import type { BrowserAction, Frame } from './browserLive';
 
 /**

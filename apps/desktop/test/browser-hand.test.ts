@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPLIT_MAX } from '../src/session/prefs';
-import { actedSince, buttonOf, HAND_SPLIT, handSplit, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type KeyLike } from '../src/session/browserHand';
+import { actedSince, buttonOf, HAND_SPLIT, handSplit, hostOf, keyAction, keyInput, modifiersOf, pagePoint, type KeyLike } from '../src/session/browserHandInput';
 import type { BrowserAction } from '../src/session/browserLive';
 
 const key = (k: Partial<KeyLike> & { key: string }): KeyLike => ({ code: '', keyCode: 0, location: 0, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...k });
