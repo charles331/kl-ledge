@@ -1641,7 +1641,7 @@ export const fr = {
       tellTitle: (n: string) => `Main rendue. Prévenir ${n} ?`, tellText: 'C’est fait, je suis connecté.', tellLabel: (n: string) => `Message pour ${n}`,
       tellSkip: 'Sans message', tellSend: 'Envoyer',
       dialogAsks: (host: string) => `${host} demande`, dialogPage: 'Message de la page', dialogCancel: 'Annuler', dialogOk: 'OK',
-      /* A page that asks before it is left (beforeunload) gives no message: Ledge's own (Guillaume (a), 12-29). */
+      /* A page that asks before it is left (beforeunload) gives no message: Ledge's own (the owner's choice (a), 12-29). */
       dialogLeave: { body: 'Quitter cette page ? Ce que vous y avez saisi peut être perdu.', stay: 'Rester', leave: 'Quitter' },
       enabled: 'Direct activé pour les prochaines sessions.', enabledBody: 'Les sessions démarrées ensuite montreront leur navigateur en direct. Celle-ci garde ses captures.',
       refused: { not_configured: 'Claude Code ne charge aucune config Playwright : rien à modifier.', invalid_config: 'La config Playwright n’est pas lisible : Ledge n’y touche pas.', write_failed: 'Ledge n’a pas pu écrire la config.' },

@@ -5,7 +5,7 @@ import { fakeDaemon, session, twoProjects } from './daemon';
 import { installCursor, Pointer } from './zz-rec';
 import { restPoint, shoot } from './zz-frame';
 
-// « What's up ? » 0.92.0, item `browser-take-control` (story approved by Guillaume 2026-12-29, register « vous »:
+// « What's up ? » 0.92.0, item `browser-take-control` (story approved by the owner 2026-12-29, register « vous »:
 // shared-docs browser-take-control/design-answers.md, « What's up clip »).
 // Master copy: it runs from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
 //   V=0.92.0 ID=browser-take-control E2E=apps/desktop/e2e
